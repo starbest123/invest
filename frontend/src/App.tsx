@@ -438,7 +438,7 @@ export const App: React.FC<{
       setCompanies(comps);
       setParticipants(parts);
       setFiscalYears(fys);
-      const subs = comps.filter((c) => c.type === "subsidiary");
+      const subs = comps.filter((c) => c.type === "subsidiary" && c.is_active !== false);
       if (subs.length > 0) {
         const firstSubId = String(subs[0].id);
         setCapAllocSubId((prev) => prev || firstSubId);
@@ -809,6 +809,7 @@ export const App: React.FC<{
   const isAdmin = user.is_admin;
   const parentCompany = companies.find((c) => c.type === "parent");
   const subsidiaries = companies.filter((c) => c.type === "subsidiary");
+  const activeSubsidiaries = companies.filter((c) => c.type === "subsidiary" && c.is_active !== false);
 
   const openBudgetDetail = async (budgetId: number, keepMessages = false) => {
     if (!keepMessages) {
@@ -1083,7 +1084,7 @@ export const App: React.FC<{
               setSuccessMsg={setSuccessMsg}
               token={token}
               loadCommonData={loadCommonData}
-              subsidiaries={subsidiaries}
+              subsidiaries={activeSubsidiaries}
               splitSubId={splitSubId}
               setSplitSubId={setSplitSubId}
               splitEffort={splitEffort}
@@ -1095,6 +1096,7 @@ export const App: React.FC<{
               splitRef={splitRef}
               setSplitRef={markRefManual("splitRef")}
               companies={companies}
+              setScreen={setScreen}
             />
           )}
 
@@ -1104,7 +1106,7 @@ export const App: React.FC<{
           {screen === "S04" && (
             <ParticipantsScreen
               guard={submitGuard}
-              subsidiaries={subsidiaries}
+              subsidiaries={activeSubsidiaries}
               isAdmin={isAdmin}
               partName={partName}
               setPartName={setPartName}
@@ -1158,6 +1160,7 @@ export const App: React.FC<{
               allocModalRows={allocModalRows}
               setAllocModalRows={setAllocModalRows}
               subsidiaries={subsidiaries}
+              activeSubsidiaries={activeSubsidiaries}
               clearMessages={clearMessages}
               allocModalPartId={allocModalPartId}
               allocModalSourceCmId={allocModalSourceCmId}
@@ -1216,7 +1219,7 @@ export const App: React.FC<{
                   guard={submitGuard}
                   newBudgetSubId={newBudgetSubId}
                   setNewBudgetSubId={setNewBudgetSubId}
-                  subsidiaries={subsidiaries}
+                  subsidiaries={activeSubsidiaries}
                   newBudgetFyId={newBudgetFyId}
                   setNewBudgetFyId={setNewBudgetFyId}
                   fiscalYears={fiscalYears}
@@ -1344,7 +1347,7 @@ export const App: React.FC<{
               isAdmin={isAdmin}
               loanLenderId={loanLenderId}
               setLoanLenderId={setLoanLenderId}
-              subsidiaries={subsidiaries}
+              subsidiaries={activeSubsidiaries}
               loanBorrowerId={loanBorrowerId}
               setLoanBorrowerId={setLoanBorrowerId}
               loanAmount={loanAmount}
@@ -1399,7 +1402,7 @@ export const App: React.FC<{
               setAssetDate={(value) => updateDate("assetDate", value)}
               assetLife={assetLife}
               setAssetLife={setAssetLife}
-              subsidiaries={subsidiaries}
+              subsidiaries={activeSubsidiaries}
               clearMessages={clearMessages}
               token={token}
               setSuccessMsg={setSuccessMsg}

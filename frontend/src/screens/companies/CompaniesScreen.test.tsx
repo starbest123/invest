@@ -128,13 +128,108 @@ describe("CompaniesScreen — archive button & ReasonDialog with exact backend p
     expect(confirmBtn).toBeEnabled();
     fireEvent.click(confirmBtn);
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
-    expect(fetchSpy).toHaveBeenCalledWith(
-      expect.stringContaining("/api/companies/6/archive/"),
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ reason: "أرشفة شركة بدون رأس مال" }),
-      })
+    await waitFor(() =>
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining("/api/companies/6/archive/"),
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ reason: "أرشفة شركة بدون رأس مال", acknowledge_assets: false }),
+        })
+      )
+    );
+    fetchSpy.mockRestore();
+  });
+
+  it("displays archive blockers with navigation link, asset ack checkbox, and unarchive flow", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/archive-check/")) {
+        return new Response(
+          JSON.stringify({
+            can_archive: false,
+            requires_asset_ack: true,
+            blockers: [
+              { kind: "capital", label: "رأس مال مخصّص متبقٍ: 100,000.00 د.ج", amount: "100000.00", screen: "S05" },
+            ],
+            assets: [
+              { id: 10, name: "سيارة نقل", category: "معدات النقل", original_value: "200000.00", net_value: "150000.00" },
+            ],
+            assets_total_net: "150000.00",
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ id: 2, is_active: true }), { status: 200 });
+    });
+
+    const setScreen = vi.fn();
+    const loadCommonData = vi.fn().mockResolvedValue(undefined);
+    const guard = {
+      isBusy: () => false,
+      run: async (_key: string, fn: () => Promise<void>) => fn(),
+    };
+
+    render(
+      <CompaniesScreen
+        guard={guard}
+        parentCompany={exactBackendCompanies[0]}
+        participants={[]}
+        isAdmin={true}
+        compName=""
+        setCompName={() => undefined}
+        compType="subsidiary"
+        setCompType={() => undefined}
+        compSector=""
+        setCompSector={() => undefined}
+        compFounded=""
+        setCompFounded={() => undefined}
+        clearMessages={() => undefined}
+        setErrorMsg={() => undefined}
+        setSuccessMsg={() => undefined}
+        token="tok"
+        loadCommonData={loadCommonData}
+        subsidiaries={exactBackendCompanies.filter((c) => c.type === "subsidiary" && c.is_active)}
+        splitSubId="4"
+        setSplitSubId={() => undefined}
+        splitEffort="0.6"
+        setSplitEffort={() => undefined}
+        splitMoney="0.4"
+        setSplitMoney={() => undefined}
+        splitDate=""
+        setSplitDate={() => undefined}
+        splitRef=""
+        setSplitRef={() => undefined}
+        companies={exactBackendCompanies}
+        setScreen={setScreen}
+      />
+    );
+
+    // 1. Click archive on PHONIST -> shows blocker & asset ack checkbox
+    fireEvent.click(screen.getAllByRole("button", { name: "أرشفة" })[0]);
+    expect(await screen.findByText(/رأس مال مخصّص متبقٍ/)).toBeInTheDocument();
+    expect(screen.getByText(/سيارة نقل/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "تأكيد العملية الموثقة" })).toBeDisabled();
+
+    // Clicking "معالجة ←" navigates to S05
+    fireEvent.click(screen.getByRole("button", { name: "معالجة ←" }));
+    expect(setScreen).toHaveBeenCalledWith("S05");
+
+    // 2. Click unarchive on archived KDS (id=2)
+    fireEvent.click(screen.getByRole("button", { name: "إلغاء الأرشفة" }));
+    expect(screen.getByText("تأكيد إلغاء أرشفة الشركة: KDS")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/السبب الإلزامي/), {
+      target: { value: "إعادة تفعيل بقرار المدير" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "تأكيد العملية الموثقة" }));
+
+    await waitFor(() =>
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining("/api/companies/2/unarchive/"),
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ reason: "إعادة تفعيل بقرار المدير" }),
+        })
+      )
     );
     fetchSpy.mockRestore();
   });

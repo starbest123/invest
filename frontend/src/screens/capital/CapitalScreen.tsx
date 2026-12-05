@@ -38,6 +38,7 @@ export interface CapitalScreenProps {
     React.SetStateAction<{ subsidiary_id: string; amount: string }[]>
   >;
   subsidiaries: any[];
+  activeSubsidiaries?: any[];
   clearMessages: () => void;
   allocModalPartId: string;
   allocModalSourceCmId: number | null;
@@ -102,6 +103,7 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
   allocModalRows,
   setAllocModalRows,
   subsidiaries,
+  activeSubsidiaries,
   clearMessages,
   allocModalPartId,
   allocModalSourceCmId,
@@ -211,6 +213,7 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
         initialParticipationId={wizardPartId}
         participants={participants}
         subsidiaries={subsidiaries}
+        activeSubsidiaries={activeSubsidiaries}
         capitalOverview={capitalOverview}
         globalFyLabel={globalFyLabel}
         token={token}

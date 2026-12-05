@@ -137,15 +137,19 @@ export async function apiFetch<T = unknown>(
 
   if (!response.ok) {
     let errorDetail = "حدث خطأ أثناء تنفيذ العملية.";
+    let errorData: any = null;
     try {
       const data = await response.json();
+      errorData = data;
       if (data && typeof data.detail === "string") {
         errorDetail = data.detail;
       }
     } catch {
       // keep default Arabic error message
     }
-    throw new Error(errorDetail);
+    const err: any = new Error(errorDetail);
+    err.data = errorData;
+    throw err;
   }
 
   return (await response.json()) as T;
