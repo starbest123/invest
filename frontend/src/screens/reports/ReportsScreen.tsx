@@ -1,5 +1,6 @@
 import React from "react";
 
+import { apiDownloadBlob } from "../../api";
 import { DataTable } from "../../components/DataTable";
 import { PartnerStatementView } from "../../components/PartnerStatementView";
 
@@ -89,6 +90,25 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   entitlements = [],
 }) => {
   const [showStatement, setShowStatement] = React.useState(false);
+  const [exporting, setExporting] = React.useState<"excel" | "pdf" | null>(null);
+  const [exportError, setExportError] = React.useState("");
+
+  const handleExport = async (format: "excel" | "pdf") => {
+    setExportError("");
+    setExporting(format);
+    try {
+      const ext = format === "excel" ? "xlsx" : "pdf";
+      await apiDownloadBlob(
+        buildReportQuery(selectedReportType, format),
+        `report_${selectedReportType}.${ext}`,
+        token
+      );
+    } catch (err: any) {
+      setExportError(err?.message || "تعذر تصدير التقرير، يرجى المحاولة مرة أخرى.");
+    } finally {
+      setExporting(null);
+    }
+  };
 
   return (
             <div>
@@ -116,24 +136,30 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                       طباعة كشف الحساب
                     </button>
                   )}
-                  <a
+                  <button
+                    type="button"
                     className="btn btn-secondary"
-                    href={buildReportQuery(selectedReportType, "excel")}
-                    target="_blank"
-                    rel="noreferrer"
+                    disabled={exporting !== null}
+                    onClick={() => handleExport("excel")}
                   >
-                    تصدير جدول بيانات
-                  </a>
-                  <a
+                    {exporting === "excel" ? "جارٍ التصدير..." : "تصدير جدول بيانات"}
+                  </button>
+                  <button
+                    type="button"
                     className="btn"
-                    href={buildReportQuery(selectedReportType, "pdf")}
-                    target="_blank"
-                    rel="noreferrer"
+                    disabled={exporting !== null}
+                    onClick={() => handleExport("pdf")}
                   >
-                    تصدير وثيقة مطبوعة
-                  </a>
+                    {exporting === "pdf" ? "جارٍ التصدير..." : "تصدير وثيقة مطبوعة"}
+                  </button>
                 </div>
               </div>
+
+              {exportError && (
+                <div className="banner banner-error" role="alert" style={{ marginBottom: "0.75rem" }}>
+                  {exportError}
+                </div>
+              )}
 
               {/* Unified 6-Filter Bar (spec.md §15) */}
               <div className="panel">
