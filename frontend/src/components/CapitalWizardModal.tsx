@@ -38,9 +38,11 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
   const [allocMap, setAllocMap] = React.useState<Record<string, string>>({});
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState("");
+  const submittingRef = React.useRef(false);
 
   React.useEffect(() => {
     if (!open) return;
+    submittingRef.current = false;
     setStep(1);
     setPartId(String(moneyParticipants[0]?.id ?? ""));
     setAmount("");
@@ -53,6 +55,15 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
     setBusy(false);
     setErr("");
   }, [open, moneyParticipants, subsidiaries, globalFyLabel]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !submittingRef.current) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -112,11 +123,19 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
   const newPct = nextPool > 0 ? (newPartCap / nextPool) * 100 : 0;
 
   const handleConfirm = async () => {
-    if (busy) return;
+    if (submittingRef.current || busy) return;
+    submittingRef.current = true;
     setBusy(true);
     setErr("");
     try {
-      const addRes: any = await apiFetch(
+      const allocRows = subsidiaries
+        .map((s) => ({
+          subsidiary_id: Number(s.id),
+          amount: Number(allocMap[String(s.id)] || 0),
+        }))
+        .filter((r) => r.amount > 0);
+
+      await apiFetch(
         "/api/capital/add/",
         {
           method: "POST",
@@ -125,42 +144,21 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
             amount: amtNum.toFixed(2),
             effective_on: effDate,
             decision_ref: decRef.trim(),
+            allocations: allocRows.map((r) => ({
+              subsidiary_id: r.subsidiary_id,
+              amount: r.amount.toFixed(2),
+            })),
           }),
         },
         token,
       );
 
-      const allocRows = subsidiaries
-        .map((s) => ({
-          subsidiary_id: Number(s.id),
-          amount: Number(allocMap[String(s.id)] || 0),
-        }))
-        .filter((r) => r.amount > 0);
-
-      if (allocRows.length > 0) {
-        await apiFetch(
-          "/api/capital/allocate/",
-          {
-            method: "POST",
-            body: JSON.stringify({
-              participation_id: Number(partId),
-              source_capital_movement_id: addRes?.capital_movement_id ?? undefined,
-              effective_on: effDate,
-              decision_ref: `${decRef.trim()}-تخصيص`,
-              allocations: allocRows.map((r) => ({
-                subsidiary_id: r.subsidiary_id,
-                amount: r.amount.toFixed(2),
-              })),
-            }),
-          },
-          token,
-        );
-      }
-
       await onCompleted("تم تسجيل إيداع رأس المال وتخصيصه بنجاح.");
       onClose();
     } catch (e: any) {
       setErr(e?.message || "تعذر إتمام العملية.");
+    } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   };
