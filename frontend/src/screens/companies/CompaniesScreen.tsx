@@ -8,6 +8,7 @@ import {
   formatRatioPercent,
   ImpactSummary,
   PercentInput,
+  ReasonDialog,
   StatusBadge,
   SubmitReason,
   Timeline,
@@ -80,6 +81,8 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
   companies,
 }) => {
   const [nameError, setNameError] = useState("");
+  const [archiveTarget, setArchiveTarget] = useState<any | null>(null);
+  const [archiveReason, setArchiveReason] = useState("");
 
   const companyReasons = [
     ...(compName.trim() ? [] : ["أدخل اسم الشركة."]),
@@ -336,6 +339,41 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
             يُمنع حذف أي شركة مرتبطة بسجلات مالية؛ يُستبدل بالأرشفة الموثقة
           </span>
         </div>
+        {isAdmin && archiveTarget && (
+          <ReasonDialog
+            title={`تأكيد أرشفة الشركة: ${archiveTarget.name}`}
+            reason={archiveReason}
+            setReason={setArchiveReason}
+            busy={guard.isBusy(`company-archive-${archiveTarget.id}`)}
+            onCancel={() => {
+              setArchiveTarget(null);
+              setArchiveReason("");
+            }}
+            onConfirm={() =>
+              guard.run(`company-archive-${archiveTarget.id}`, async () => {
+                const reasonText = archiveReason.trim();
+                if (!reasonText) return;
+                clearMessages();
+                try {
+                  await apiFetch(
+                    `/api/companies/${archiveTarget.id}/archive/`,
+                    {
+                      method: "POST",
+                      body: JSON.stringify({ reason: reasonText }),
+                    },
+                    token
+                  );
+                  setSuccessMsg(`تمت أرشفة الشركة ${archiveTarget.name}.`);
+                  setArchiveTarget(null);
+                  setArchiveReason("");
+                  await loadCommonData(token);
+                } catch (err: any) {
+                  setErrorMsg(err.message);
+                }
+              })
+            }
+          />
+        )}
         <DataTable caption="الشركات" head={<>
               <th>المعرف</th>
               <th>الاسم</th>
@@ -384,27 +422,11 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
                         className="btn btn-secondary"
                         style={{ padding: "0.25rem 0.6rem", fontSize: "0.78rem" }}
                         disabled={guard.isBusy(`company-archive-${c.id}`)}
-                        onClick={() =>
-                          guard.run(`company-archive-${c.id}`, async () => {
+                        onClick={() => {
                           clearMessages();
-                          try {
-                            await apiFetch(
-                              `/api/companies/${c.id}/archive/`,
-                              {
-                                method: "POST",
-                                body: JSON.stringify({
-                                  reason: `أرشفة ${c.name}`,
-                                }),
-                              },
-                              token
-                            );
-                            setSuccessMsg(`تمت أرشفة الشركة ${c.name}.`);
-                            await loadCommonData(token);
-                          } catch (err: any) {
-                            setErrorMsg(err.message);
-                          }
-                          })
-                        }
+                          setArchiveTarget(c);
+                          setArchiveReason("");
+                        }}
                       >
                         أرشفة
                       </button>
