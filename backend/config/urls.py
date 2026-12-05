@@ -58,6 +58,11 @@ urlpatterns = [
         api.company_archive_view,
         name="api-company-archive",
     ),
+    path(
+        "api/companies/<int:company_id>/unarchive/",
+        api.company_unarchive_view,
+        name="api-company-unarchive",
+    ),
     path("api/participants/", api.participants_view, name="api-participants"),
     path("api/capital/", api.capital_overview_view, name="api-capital-overview"),
     path("api/capital/add/", api.capital_add_view, name="api-capital-add"),

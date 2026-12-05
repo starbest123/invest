@@ -302,6 +302,40 @@ def archive_company(
 
 
 @transaction.atomic
+def unarchive_company(
+    *,
+    company: Company,
+    actor: Any = None,
+    reason: str = "",
+    decision_ref: str = "",
+) -> Company:
+    """Restore an archived company to active status (admin-only, mandatory reason)."""
+    reason_clean = reason.strip()
+    if not reason_clean:
+        raise CompanyArchiveBlockedError("سبب إلغاء الأرشفة إلزامي.")
+    if company.is_active:
+        raise CompanyArchiveBlockedError(f"الشركة '{company.name}' نشطة بالفعل.")
+
+    old_archived_at = company.archived_at.isoformat() if company.archived_at else None
+    company.is_active = True
+    company.archived_at = None
+    company.updated_by = actor
+    company.save(update_fields=["is_active", "archived_at", "updated_by", "updated_at"])
+
+    audit(
+        actor=actor,
+        action="unarchive_company",
+        obj=company,
+        old={"is_active": False, "archived_at": old_archived_at},
+        new={"is_active": True, "archived_at": None},
+        reason=reason_clean,
+        decision_ref=decision_ref,
+        effective_on=timezone.now().date(),
+    )
+    return company
+
+
+@transaction.atomic
 def delete_company(*, company: Company) -> None:
     """Delete a company only if it has no linked participations, splits, or effort assignments."""
     if company.effort_assignments.exists() or company.splits.exists():

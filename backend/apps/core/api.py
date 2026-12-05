@@ -1865,6 +1865,25 @@ def company_archive_view(request: Request, company_id: int) -> Response:
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsAdminRole])
+def company_unarchive_view(request: Request, company_id: int) -> Response:
+    """Restore an archived company to active status (admin only, mandatory reason)."""
+    from apps.companies.services import unarchive_company
+
+    sub = get_object_or_404(Company, pk=company_id)
+    try:
+        comp = unarchive_company(
+            company=sub,
+            actor=request.user,
+            reason=str(request.data.get("reason", "")),
+            decision_ref=str(request.data.get("decision_ref", "")),
+        )
+        return Response({"id": comp.pk, "is_active": comp.is_active})
+    except (CoreDomainError, KeyError, ValueError) as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsAdminRole])
 def asset_approve_view(request: Request, asset_id: int) -> Response:
     """Approve an entered asset (admin only)."""
     asset = get_object_or_404(Asset, pk=asset_id)

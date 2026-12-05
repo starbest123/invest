@@ -228,3 +228,33 @@ def test_archive_blocks_until_capital_loans_budgets_distributions_entitlements_s
     log = AuditLog.objects.filter(action="archive_company", object_id=sub.pk).latest("id")
     assert log.new_value["assets_acknowledged"] is True
     assert len(log.new_value["assets_snapshot"]) == 1
+
+
+@pytest.mark.django_db
+def test_unarchive_company_is_admin_only_requires_reason_and_logs_audit() -> None:
+    admin, _fy, sub, _other, _part1 = _bootstrap_archive_fixture()
+    user_model = get_user_model()
+    partner_user = user_model.objects.create_user(username="unarch_partner", password="StrongPass123!")
+    AppUser.objects.create(user=partner_user, role=AppUser.Role.EFFORT_PARTNER)
+
+    admin_client = APIClient()
+    admin_client.force_authenticate(user=admin)
+    assert admin_client.post(f"/api/companies/{sub.pk}/archive/", {"reason": "أرشفة تجريبية"}, format="json").status_code == 200
+
+    # Effort partner -> 403 Forbidden
+    partner_client = APIClient()
+    partner_client.force_authenticate(user=partner_user)
+    assert partner_client.post(f"/api/companies/{sub.pk}/unarchive/", {"reason": "إعادة تفعيل"}, format="json").status_code == 403
+
+    # Empty reason -> 400 Bad Request
+    r_empty = admin_client.post(f"/api/companies/{sub.pk}/unarchive/", {"reason": "   "}, format="json")
+    assert r_empty.status_code == 400
+
+    # Valid unarchive -> 200 OK + AuditLog
+    r_ok = admin_client.post(f"/api/companies/{sub.pk}/unarchive/", {"reason": "استئناف النشاط بقرار مجلس الإدارة"}, format="json")
+    assert r_ok.status_code == 200
+    assert r_ok.data["is_active"] is True
+    sub.refresh_from_db()
+    assert sub.is_active is True
+    assert sub.archived_at is None
+    assert AuditLog.objects.filter(action="unarchive_company", object_id=sub.pk, reason="استئناف النشاط بقرار مجلس الإدارة").exists()
