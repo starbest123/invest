@@ -143,7 +143,7 @@ export const App: React.FC<{
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [showConsistencyDetails, setShowConsistencyDetails] = useState<boolean>(false);
   const [profitsSectionTab, setProfitsSectionTab] = useState<"distributions" | "entitlements">("distributions");
-  const [adminSectionTab, setAdminSectionTab] = useState<"settings" | "import" | "users">("settings");
+  const [adminSectionTab, setAdminSectionTab] = useState<"settings" | "years" | "users" | "import">("settings");
   const [appUsers, setAppUsers] = useState<any[]>([]);
   const [newUserUsername, setNewUserUsername] = useState<string>("");
   const [newUserPassword, setNewUserPassword] = useState<string>("");
@@ -1558,10 +1558,10 @@ export const App: React.FC<{
               </button>
               <button
                 type="button"
-                className={`tab-btn ${adminSectionTab === "import" ? "active" : ""}`}
-                onClick={() => setAdminSectionTab("import")}
+                className={`tab-btn ${adminSectionTab === "years" ? "active" : ""}`}
+                onClick={() => setAdminSectionTab("years")}
               >
-                ب. السنوات التجارية والاستيراد
+                ب. السنوات التجارية
               </button>
               <button
                 type="button"
@@ -1569,6 +1569,13 @@ export const App: React.FC<{
                 onClick={() => setAdminSectionTab("users")}
               >
                 ج. حسابات شركاء الجهد
+              </button>
+              <button
+                type="button"
+                className={`tab-btn ${adminSectionTab === "import" ? "active" : ""}`}
+                onClick={() => setAdminSectionTab("import")}
+              >
+                د. الاستيراد والترحيل
               </button>
             </div>
           )}
@@ -1594,8 +1601,9 @@ export const App: React.FC<{
           {/* ===================================================================
               S17. السنوات التجارية والاستيراد والترحيل من 2025
           =================================================================== */}
-          {(screen === "S16" || screen === "S17") && isAdmin && adminSectionTab === "import" && (
+          {(screen === "S16" || screen === "S17") && isAdmin && (adminSectionTab === "years" || adminSectionTab === "import") && (
             <AdminImportScreen
+              mode={adminSectionTab}
               guard={submitGuard}
               token={token}
               fiscalYears={fiscalYears}

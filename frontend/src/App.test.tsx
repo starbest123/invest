@@ -1125,20 +1125,33 @@ describe("Task 21 — no prefilled financial defaults", () => {
     {
       name: "S17 fiscal year POST /api/fiscal-years/",
       screen: "S17",
-      button: "فتح سنة تجارية",
+      button: "تأكيد فتح السنة",
       url: /^\/api\/fiscal-years\/?$/,
       method: "POST",
+      setup: async () => {
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: "د. الاستيراد والترحيل" })
+          ).toHaveClass("active")
+        );
+        fireEvent.click(screen.getByRole("button", { name: "ب. السنوات التجارية" }));
+        fireEvent.change(await screen.findByLabelText("سنة تجارية جديدة"), {
+          target: { value: "2027" },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "فتح سنة تجارية" }));
+      },
     },
     {
       name: "S17 import POST /api/imports/",
       screen: "S17",
-      button: "تنفيذ الاستيراد المتوازن",
+      button: "تأكيد الاستيراد",
       url: /^\/api\/imports\/?$/,
       method: "POST",
       setup: async () => {
         fireEvent.change(await screen.findByLabelText(/بيانات دفعة الترحيل/), {
           target: { value: "{}" },
         });
+        fireEvent.click(screen.getByRole("button", { name: "تنفيذ الاستيراد المتوازن" }));
       },
     },
     {
@@ -1150,12 +1163,21 @@ describe("Task 21 — no prefilled financial defaults", () => {
       setup: async () => {
         await waitFor(() =>
           expect(
-            screen.getByRole("button", { name: "ب. السنوات التجارية والاستيراد" })
+            screen.getByRole("button", { name: "د. الاستيراد والترحيل" })
           ).toHaveClass("active")
         );
         fireEvent.click(
           screen.getByRole("button", { name: "ج. حسابات شركاء الجهد" })
         );
+        fireEvent.change(await screen.findByLabelText("الشخص (شريك الجهد)"), {
+          target: { value: "1" },
+        });
+        fireEvent.change(screen.getByLabelText("اسم المستخدم"), {
+          target: { value: "ali_effort" },
+        });
+        fireEvent.change(screen.getByLabelText("كلمة المرور"), {
+          target: { value: "Pass1234!" },
+        });
       },
     },
   ];

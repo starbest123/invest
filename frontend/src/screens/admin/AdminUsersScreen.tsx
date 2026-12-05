@@ -1,7 +1,7 @@
-import React from "react";
+import React, { useState } from "react";
 import { apiFetch } from "../../api";
 import { SubmitGuard } from "../../hooks/useSubmitGuard";
-import { StatusBadge } from "../../components/SharedComponents";
+import { FieldError, StatusBadge } from "../../components/SharedComponents";
 import { DataTable } from "../../components/DataTable";
 
 export interface AdminUsersScreenProps {
@@ -37,6 +37,26 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
   setSuccessMsg,
   setErrorMsg,
 }) => {
+  const [personError, setPersonError] = useState("");
+  const [usernameError, setUsernameError] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+
+  const linkedPersonIds = new Set(
+    appUsers.map((au) => au.person_id).filter((id) => id !== null && id !== undefined)
+  );
+  const eligibleEffortPartners = (() => {
+    const seen = new Set<number>();
+    const list: any[] = [];
+    for (const p of participants) {
+      if (p.kind === "money_only") continue;
+      if (linkedPersonIds.has(p.person_id)) continue;
+      if (seen.has(p.person_id)) continue;
+      seen.add(p.person_id);
+      list.push(p);
+    }
+    return list;
+  })();
+
   return (
             <div>
               <div className="page-header">
@@ -50,21 +70,33 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
 
               <div className="panel">
                 <h3>إنشاء حساب شريك جهد جديد</h3>
+                {eligibleEffortPartners.length === 0 && (
+                  <div className="alert-info" style={{ marginBottom: "0.75rem" }}>
+                    جميع شركاء الجهد المسجلين مرتبطون بحسابات دخول حالياً.
+                  </div>
+                )}
                 <div className="form-row">
                   <div className="form-field">
                     <label htmlFor="new-user-person">الشخص (شريك الجهد)</label>
                     <select
                       id="new-user-person"
                       value={newUserPersonId}
-                      onChange={(e) => setNewUserPersonId(e.target.value)}
+                      aria-invalid={personError ? true : undefined}
+                      aria-describedby={personError ? "new-user-person-error" : undefined}
+                      className={personError ? "input-invalid" : undefined}
+                      onChange={(e) => {
+                        setNewUserPersonId(e.target.value);
+                        setPersonError("");
+                      }}
                     >
-                      <option value="">اختر الشخص...</option>
-                      {participants.map((p) => (
+                      <option value="">اختر شريك الجهد...</option>
+                      {eligibleEffortPartners.map((p) => (
                         <option key={p.person_id} value={String(p.person_id)}>
                           {p.full_name}
                         </option>
                       ))}
                     </select>
+                    {personError && <FieldError id="new-user-person-error">{personError}</FieldError>}
                   </div>
                   <div className="form-field">
                     <label htmlFor="new-user-username">اسم المستخدم</label>
@@ -72,9 +104,16 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
                       id="new-user-username"
                       dir="ltr"
                       value={newUserUsername}
-                      onChange={(e) => setNewUserUsername(e.target.value)}
+                      aria-invalid={usernameError ? true : undefined}
+                      aria-describedby={usernameError ? "new-user-username-error" : undefined}
+                      className={usernameError ? "input-invalid" : undefined}
+                      onChange={(e) => {
+                        setNewUserUsername(e.target.value);
+                        setUsernameError("");
+                      }}
                       placeholder="مثال: علي_أحمد"
                     />
+                    {usernameError && <FieldError id="new-user-username-error">{usernameError}</FieldError>}
                   </div>
                   <div className="form-field">
                     <label htmlFor="new-user-password">كلمة المرور</label>
@@ -82,16 +121,37 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
                       id="new-user-password"
                       type="password"
                       value={newUserPassword}
-                      onChange={(e) => setNewUserPassword(e.target.value)}
+                      aria-invalid={passwordError ? true : undefined}
+                      aria-describedby={passwordError ? "new-user-password-error" : undefined}
+                      className={passwordError ? "input-invalid" : undefined}
+                      onChange={(e) => {
+                        setNewUserPassword(e.target.value);
+                        setPasswordError("");
+                      }}
                     />
+                    {passwordError && <FieldError id="new-user-password-error">{passwordError}</FieldError>}
                   </div>
                   <button
                     type="button"
                     className="btn"
                     disabled={guard.isBusy("user-create")}
-                    onClick={() =>
-                      guard.run("user-create", async () => {
+                    onClick={() => {
                       clearMessages();
+                      let hasErr = false;
+                      if (!newUserPersonId) {
+                        setPersonError("اختر شريك جهد غير مرتبط بحساب.");
+                        hasErr = true;
+                      }
+                      if (!newUserUsername.trim()) {
+                        setUsernameError("أدخل اسم المستخدم.");
+                        hasErr = true;
+                      }
+                      if (!newUserPassword) {
+                        setPasswordError("أدخل كلمة المرور.");
+                        hasErr = true;
+                      }
+                      if (hasErr) return;
+                      void guard.run("user-create", async () => {
                       try {
                         await apiFetch(
                           "/api/users/",
@@ -99,21 +159,22 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
                             method: "POST",
                             body: JSON.stringify({
                               person_id: Number(newUserPersonId),
-                              username: newUserUsername,
+                              username: newUserUsername.trim(),
                               password: newUserPassword,
                             }),
                           },
                           token
                         );
                         setSuccessMsg("تم إنشاء حساب شريك الجهد بنجاح.");
+                        setNewUserPersonId("");
                         setNewUserUsername("");
                         setNewUserPassword("");
                         setAppUsers(await apiFetch("/api/users/", {}, token));
                       } catch (err: any) {
                         setErrorMsg(err.message);
                       }
-                      })
-                    }
+                      });
+                    }}
                   >
                     إنشاء الحساب
                   </button>
