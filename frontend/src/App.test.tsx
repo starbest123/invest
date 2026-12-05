@@ -335,7 +335,7 @@ describe("Financial Screens (Success + Rejection + Role Visibility)", () => {
       }
       return new Response(JSON.stringify([]), { status: 200 });
     });
-    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(globalThis, "fetch").mockImplementation(fetchMock);
 
     render(<App initialUser={adminUser} initialToken="tok" initialScreen="S05" />);
     fireEvent.click(await screen.findByRole("button", { name: "تخصيص الآن" }));
@@ -2463,7 +2463,7 @@ describe("Task 22 — empty dates, current fiscal year, and date-driven refs", (
   it.each(emptyDateCases)("$screen $tab date fields start empty", async ({ screen: initialScreen, ids, tab }) => {
     install();
     render(<App initialUser={adminUser} initialToken="tok" initialScreen={initialScreen} />);
-    if (tab) fireEvent.click(await screen.findByRole("button", { name: tab }));
+    if (tab) fireEvent.click((await screen.findAllByRole("button", { name: tab }))[0]);
     await waitFor(() => expect(document.getElementById(ids[0])).not.toBeNull());
     ids.forEach((id) => expect(inputValue(id)).toBe(""));
   });
