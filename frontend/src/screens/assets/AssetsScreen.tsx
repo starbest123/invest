@@ -70,6 +70,13 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
 }) => {
   const previewLife = normalizeAssetLife(assetLife);
   const [assetLifeError, setAssetLifeError] = useState("");
+  const [assetNameError, setAssetNameError] = useState("");
+  const assetReasons = [
+    ...(assetName.trim() ? [] : ["أدخل اسم الأصل."]),
+    ...(Number(assetValue || 0) > 0 ? [] : ["أدخل قيمة أصلية أكبر من الصفر."]),
+    ...(assetDate ? [] : ["أدخل تاريخ الشراء."]),
+    ...(previewLife !== null ? [] : [ASSET_LIFE_ERROR]),
+  ];
   return (
             <div>
               <div className="page-header">
@@ -151,8 +158,17 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                     <input
                       id="asset-name"
                       value={assetName}
-                      onChange={(e) => setAssetName(e.target.value)}
+                      aria-invalid={assetNameError ? true : undefined}
+                      aria-describedby={assetNameError ? "asset-name-error" : undefined}
+                      className={assetNameError ? "input-invalid" : undefined}
+                      onChange={(e) => {
+                        setAssetName(e.target.value);
+                        if (e.target.value.trim()) setAssetNameError("");
+                      }}
                     />
+                    {assetNameError && (
+                      <FieldError id="asset-name-error">{assetNameError}</FieldError>
+                    )}
                   </div>
                   <MoneyInput
                     id="asset-val"
@@ -192,11 +208,21 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                   <button
                     type="button"
                     className="btn"
-                    disabled={!assetDate || guard.isBusy("asset-create")}
+                    disabled={
+                      !assetName.trim() ||
+                      Number(assetValue || 0) <= 0 ||
+                      !assetDate ||
+                      previewLife === null ||
+                      guard.isBusy("asset-create")
+                    }
                     aria-describedby="asset-save-reason"
                     onClick={() =>
                       guard.run("asset-create", async () => {
                       clearMessages();
+                      if (!assetName.trim()) {
+                        setAssetNameError("اسم الأصل مطلوب ولا يمكن أن يكون فارغاً.");
+                        return;
+                      }
                       const years = normalizeAssetLife(assetLife);
                       if (years === null) {
                         setAssetLifeError(ASSET_LIFE_ERROR);
@@ -210,7 +236,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                             body: JSON.stringify({
                               subsidiary_id: Number(assetSubId),
                               category: assetCat,
-                              name: assetName,
+                              name: assetName.trim(),
                               original_value: assetValue,
                               acquired_on: assetDate,
                               useful_life_years: years,
@@ -220,6 +246,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                         );
                         setSuccessMsg("تم إدخال الأصل بنجاح.");
                         setAssetName("");
+                        setAssetNameError("");
                         setAssets(await apiFetch("/api/assets/", {}, token));
                       } catch (err: any) {
                         setErrorMsg(err.message);
@@ -232,7 +259,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                 </div>
                 <SubmitReason
                   id="asset-save-reason"
-                  reasons={assetDate ? [] : ["أدخل تاريخ الشراء."]}
+                  reasons={assetReasons}
                 />
                 {Number(assetValue || 0) > 0 && previewLife !== null && assetDate && (() => {
                   const start = new Date(`${assetDate}T00:00:00Z`);

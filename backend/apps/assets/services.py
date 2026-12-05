@@ -34,6 +34,10 @@ def create_asset(
     if subsidiary.type != Company.CompanyType.SUBSIDIARY:
         raise AssetValidationError("الأصول تخص الشركات الفرعية فقط ولا تخص الشركة الأم.")
 
+    name = str(name or "").strip()
+    if not name:
+        raise AssetValidationError("اسم الأصل مطلوب ولا يمكن أن يكون فارغاً.")
+
     val_dec = round_money(Decimal(str(original_value)))
     if val_dec <= ZERO:
         raise AssetValidationError("القيمة الأصلية للأصل يجب أن تكون أكبر من الصفر.")
