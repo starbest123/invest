@@ -1117,6 +1117,10 @@ describe("Task 21 — no prefilled financial defaults", () => {
       button: "إصدار جديد",
       url: /^\/api\/settings\/?$/,
       method: "POST",
+      setup: async () => {
+        const valInput = (await waitFor(() => document.getElementById("rule-val"))) as HTMLInputElement;
+        fireEvent.change(valInput, { target: { value: "2.5" } });
+      },
     },
     {
       name: "S17 fiscal year POST /api/fiscal-years/",
@@ -2041,7 +2045,7 @@ describe("Task 18 — technical keys are Arabic in S15 and S16", () => {
     expect(screen.queryByText("zakat_rate")).not.toBeInTheDocument();
     expect(screen.queryByText("withdraw_deadline")).not.toBeInTheDocument();
     expect(screen.getAllByText("نسبة الزكاة الشرعية").length).toBeGreaterThan(0);
-    expect(screen.getByText("2.50%")).toBeInTheDocument();
+    expect(screen.getAllByText("2.50%").length).toBeGreaterThan(0);
     expect(screen.queryByText('{"month":8,"day":1}')).not.toBeInTheDocument();
     expect(screen.getByText("1 أوت")).toBeInTheDocument();
     expect(screen.getByText("إعداد غير معروف")).toBeInTheDocument();
@@ -2561,7 +2565,9 @@ describe("Task 22 — empty dates, current fiscal year, and date-driven refs", (
     { screen: "S13", button: "تسجيل تسبيق زكاة", dateId: "z-adv-date", setup: () => {
       fireEvent.change(screen.getByLabelText(/مبلغ تسبيق الزكاة/), { target: { value: "10.00" } });
     } },
-    { screen: "S16", button: "إصدار جديد", dateId: "rule-date" },
+    { screen: "S16", button: "إصدار جديد", dateId: "rule-date", setup: () => {
+      fireEvent.change(document.getElementById("rule-val") as HTMLInputElement, { target: { value: "2.5" } });
+    } },
   ];
 
   it.each(gatedCases)("$screen blocks $button until $dateId is written", async ({ screen: initialScreen, button, dateId, tab, setup }) => {
