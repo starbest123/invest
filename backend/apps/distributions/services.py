@@ -521,6 +521,8 @@ def record_entitlement_choice(
     r_dec = round_money(Decimal(str(reinvest_amount)))
     if w_dec < ZERO or r_dec < ZERO:
         raise DistributionValidationError("مبالغ الاختيار لا يجوز أن تكون سالبة.")
+    if w_dec == ZERO and r_dec == ZERO:
+        raise DistributionValidationError("أدخل مبلغاً أكبر من الصفر للسحب أو لإعادة الضخ.")
 
     paid = get_entitlement_paid_total(locked_ent)
     already_reinvested = get_entitlement_reinvested_total(locked_ent)
