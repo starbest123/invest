@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AdminSettingsScreen } from "./admin/AdminSettingsScreen";
 import { AdminImportScreen } from "./admin/AdminImportScreen";
 import { AdminUsersScreen } from "./admin/AdminUsersScreen";
+import { CapitalWizardModal } from "../components/CapitalWizardModal";
 import { SubmitGuard } from "../hooks/useSubmitGuard";
 
 const dummyGuard: SubmitGuard = {
@@ -197,5 +198,32 @@ describe("Phase 6 — Admin Settings smart inputs & percentage conversion", () =
     const select = screen.getByLabelText("الشخص (شريك الجهد)");
     const options = Array.from(select.querySelectorAll("option")).map((o) => o.textContent);
     expect(options).toEqual(["اختر شريك الجهد...", "شريك جهد غير مرتبط"]);
+  });
+
+  it("CapitalWizardModal blocks allocation pre-submit when effective_on falls in a fiscal year with an approved budget", () => {
+    render(
+      <CapitalWizardModal
+        open={true}
+        onClose={vi.fn()}
+        participants={[{ id: 1, person_id: 1, full_name: "مستثمر أ", kind: "effort_and_money" }]}
+        subsidiaries={[{ id: 1, name: "فرعية ألف", is_active: true, allocated_capital: "1000.00" }]}
+        fiscalYears={[{ id: 1, label: "2026", start_date: "2026-01-01", end_date: "2026-12-31" }]}
+        budgets={[{ id: 10, fiscal_year: 1, fiscal_year_label: "2026", subsidiary_name: "فرعية ألف", status: "approved" }]}
+        capitalOverview={{ pool_balance: "1000.00", allocated_balance: "0.00", unallocated_balance: "1000.00", investor_balances: [{ participation_id: 1, unallocated_capital: "1000.00" }] }}
+        globalFyLabel="2026"
+        token="tok"
+        onCompleted={vi.fn()}
+        initialKind="allocate"
+        initialParticipationId="1"
+      />
+    );
+
+    fireEvent.change(document.getElementById("wiz-date") as HTMLInputElement, {
+      target: { value: "2026-05-10" },
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /السنة التجارية المعتمدة \(2026\) لوجود ميزانية معتمدة \(فرعية ألف\)/
+    );
+    expect(screen.getByRole("button", { name: /التالي: التخصيص/ })).toBeDisabled();
   });
 });

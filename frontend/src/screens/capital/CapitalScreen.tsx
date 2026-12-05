@@ -30,6 +30,8 @@ export interface CapitalScreenProps {
   >;
   subsidiaries: any[];
   activeSubsidiaries?: any[];
+  budgets?: any[];
+  fiscalYears?: any[];
   clearMessages: () => void;
   allocModalPartId: string;
   allocModalSourceCmId: number | null;
@@ -95,6 +97,8 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
   setAllocModalRows: _setAllocModalRows,
   subsidiaries,
   activeSubsidiaries,
+  budgets = [],
+  fiscalYears = [],
   clearMessages: _clearMessages,
   allocModalPartId: _allocModalPartId,
   allocModalSourceCmId: _allocModalSourceCmId,
@@ -175,6 +179,8 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
         participants={participants}
         subsidiaries={subsidiaries}
         activeSubsidiaries={activeSubsidiaries}
+        budgets={budgets}
+        fiscalYears={fiscalYears}
         capitalOverview={capitalOverview}
         globalFyLabel={globalFyLabel}
         token={token}

@@ -707,6 +707,7 @@ export const App: React.FC<{
         } else if (screen === "S05") {
           const capQs = globalFyLabel ? `?fiscal_year=${encodeURIComponent(globalFyLabel)}` : "";
           setCapitalOverview(await apiFetch(`/api/capital/${capQs}`, {}, token));
+          setBudgets(await apiFetch("/api/budgets/", {}, token));
         } else if (screen === "S06") {
           setBudgets(await apiFetch("/api/budgets/", {}, token));
         } else if (screen === "S09" || screen === "S10") {
@@ -1182,6 +1183,8 @@ export const App: React.FC<{
               setAllocModalRows={setAllocModalRows}
               subsidiaries={subsidiaries}
               activeSubsidiaries={activeSubsidiaries}
+              budgets={budgets}
+              fiscalYears={fiscalYears}
               clearMessages={clearMessages}
               allocModalPartId={allocModalPartId}
               allocModalSourceCmId={allocModalSourceCmId}

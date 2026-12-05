@@ -12,6 +12,8 @@ export interface CapitalWizardModalProps {
   participants: any[];
   subsidiaries: any[];
   activeSubsidiaries?: any[];
+  budgets?: any[];
+  fiscalYears?: any[];
   capitalOverview: any | null;
   globalFyLabel: string;
   token: string | null;
@@ -26,6 +28,8 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
   participants,
   subsidiaries,
   activeSubsidiaries,
+  budgets = [],
+  fiscalYears = [],
   capitalOverview,
   globalFyLabel,
   token,
@@ -122,8 +126,31 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
   const invUnalloc = Number(invBal?.unallocated_capital ?? invBal?.unallocated_balance ?? 0);
   const amtNum = Number(amount || 0);
 
+  const approvedBudgetBlockReason = (() => {
+    if (!effDate) return "";
+    const matchingFy = fiscalYears.find((fy) => {
+      if (fy.start_date && fy.end_date) {
+        return fy.start_date <= effDate && effDate <= fy.end_date;
+      }
+      return String(fy.label) === effDate.slice(0, 4);
+    });
+    if (!matchingFy) return "";
+    const blockingBudgets = budgets.filter(
+      (b) =>
+        (b.fiscal_year === matchingFy.id ||
+          String(b.fiscal_year_label) === String(matchingFy.label)) &&
+        (b.status === "approved" || b.status === "superseded"),
+    );
+    if (blockingBudgets.length === 0) return "";
+    const names = Array.from(
+      new Set(blockingBudgets.map((b) => b.subsidiary_name).filter(Boolean)),
+    ).join("، ");
+    return `لا يمكن تسجيل حركة رأسمالية أو تخصيص بتاريخ (${effDate}) لأنه يقع داخل السنة التجارية المعتمدة (${matchingFy.label}) لوجود ميزانية معتمدة${names ? ` (${names})` : ""}.`;
+  })();
+
   const step1Valid =
-    kind === "allocate"
+    !approvedBudgetBlockReason &&
+    (kind === "allocate"
       ? Boolean(partId) && Boolean(effDate) && Boolean(decRef.trim())
       : kind === "reallocate"
         ? Boolean(fromSubId) &&
@@ -132,18 +159,20 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
           amtNum > 0 &&
           Boolean(effDate) &&
           Boolean(decRef.trim())
-        : Boolean(partId) && amtNum > 0 && Boolean(effDate) && Boolean(decRef.trim());
+        : Boolean(partId) && amtNum > 0 && Boolean(effDate) && Boolean(decRef.trim()));
 
   const step1Reason =
-    kind === "reallocate" && fromSubId === toSubId
-      ? "اختر شركتين فرعيتين مختلفتين."
-      : kind !== "allocate" && !amtNum
-        ? "أدخل مبلغاً أكبر من الصفر."
-        : !effDate
-          ? "أدخل تاريخ السريان."
-          : !decRef.trim()
-            ? "أدخل مرجع القرار."
-            : "";
+    approvedBudgetBlockReason
+      ? approvedBudgetBlockReason
+      : kind === "reallocate" && fromSubId === toSubId
+        ? "اختر شركتين فرعيتين مختلفتين."
+        : kind !== "allocate" && !amtNum
+          ? "أدخل مبلغاً أكبر من الصفر."
+          : !effDate
+            ? "أدخل تاريخ السريان."
+            : !decRef.trim()
+              ? "أدخل مرجع القرار."
+              : "";
 
   const allocBudget = kind === "allocate" ? invUnalloc : amtNum;
   const allocSum = targetSubsidiaries.reduce(
@@ -490,7 +519,14 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
               />
               <DecisionRef id="wiz-ref" value={decRef} onChange={setDecRef} />
             </div>
-            {step1Reason && <div className="submit-reason">{step1Reason}</div>}
+            {approvedBudgetBlockReason && (
+              <div className="alert-error" role="alert" style={{ marginTop: "0.5rem" }}>
+                {approvedBudgetBlockReason}
+              </div>
+            )}
+            {step1Reason && !approvedBudgetBlockReason && (
+              <div className="submit-reason">{step1Reason}</div>
+            )}
             <div className="wizard-modal-foot">
               <button type="button" className="btn btn-secondary" onClick={onClose}>
                 إلغاء
