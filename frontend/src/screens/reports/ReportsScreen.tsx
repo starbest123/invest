@@ -4,41 +4,62 @@ import { apiDownloadBlob } from "../../api";
 import { DataTable } from "../../components/DataTable";
 import { PartnerStatementView } from "../../components/PartnerStatementView";
 
-const REPORT_OPTIONS: { key: string; label: string; desc: string }[] = [
-  { key: "companies", label: "1. تقرير الشركات", desc: "أداء الفرعيات ورأس المال المجمّع" },
+type ReportFilterKey = "company" | "participant" | "fy" | "month" | "kind" | "status";
+
+const REPORT_GROUPS: {
+  group: string;
+  items: { key: string; label: string; desc: string }[];
+}[] = [
   {
-    key: "participants",
-    label: "2. تقرير المستثمرين والمشاركات",
-    desc: "الحصص ونسب الجهد والملكية",
+    group: "1. الهيكل والشركاء",
+    items: [
+      { key: "companies", label: "1. تقرير الشركات", desc: "أداء الفرعيات ورأس المال المجمّع" },
+      { key: "participants", label: "2. تقرير المستثمرين والمشاركات", desc: "الحصص ونسب الجهد والملكية" },
+    ],
   },
-  { key: "capital", label: "3. تقرير رأس المال", desc: "الأرصدة والتخصيصات المتوازنة" },
   {
-    key: "capital_movements",
-    label: "4. تقرير الحركات الرأسمالية",
-    desc: "الضخ والسحب والوزن الزمني",
+    group: "2. رأس المال والنتائج",
+    items: [
+      { key: "capital", label: "3. تقرير رأس المال", desc: "الأرصدة والتخصيصات المتوازنة" },
+      { key: "capital_movements", label: "4. تقرير الحركات الرأسمالية", desc: "الضخ والسحب والوزن الزمني" },
+      { key: "profits_losses", label: "5. تقرير الأرباح والخسائر", desc: "أنصبة الجهد والمال والخسائر" },
+      { key: "entitlements_payments", label: "6. تقرير الاستحقاقات والمدفوعات", desc: "السحب وإعادة الضخ والتسويات" },
+      { key: "reallocations", label: "8. تقرير إعادة تخصيص رأس المال", desc: "التحويلات المعتمدة بقرار الأم" },
+    ],
   },
-  { key: "profits_losses", label: "5. تقرير الأرباح والخسائر", desc: "أنصبة الجهد والمال والخسائر" },
   {
-    key: "entitlements_payments",
-    label: "6. تقرير الاستحقاقات والمدفوعات",
-    desc: "السحب وإعادة الضخ والتسويات",
+    group: "3. العمليات والالتزامات",
+    items: [
+      { key: "loans", label: "7. تقرير السلف", desc: "مستحقات وديون الوحدات الأخرى" },
+      { key: "budgets", label: "9. تقرير الميزانيات", desc: "الميزانيات الختامية والتوازن" },
+      { key: "assets_depreciation", label: "10. تقرير الأصول والاهتلاكات", desc: "القيمة الدفترية والأقساط اليومية" },
+      { key: "zakat", label: "11. تقرير الزكاة", desc: "أوعية الشركاء والتسبيقات والمرحّل" },
+    ],
   },
-  { key: "loans", label: "7. تقرير السلف", desc: "مستحقات وديون الوحدات الأخرى" },
   {
-    key: "reallocations",
-    label: "8. تقرير إعادة تخصيص رأس المال",
-    desc: "التحويلات المعتمدة بقرار الأم",
+    group: "4. الختام والتدقيق",
+    items: [
+      { key: "annual", label: "12. تقارير سنوية", desc: "الملخص السنوي الشامل للمجموعة" },
+      { key: "audit_log", label: "13. تقرير سجل التدقيق", desc: "السجل الإلحاقي الموثق للعمليات" },
+    ],
   },
-  { key: "budgets", label: "9. تقرير الميزانيات", desc: "الميزانيات الختامية والتوازن" },
-  {
-    key: "assets_depreciation",
-    label: "10. تقرير الأصول والاهتلاكات",
-    desc: "القيمة الدفترية والأقساط اليومية",
-  },
-  { key: "zakat", label: "11. تقرير الزكاة", desc: "أوعية الشركاء والتسبيقات والمرحّل" },
-  { key: "annual", label: "12. تقارير سنوية", desc: "الملخص السنوي الشامل للمجموعة" },
-  { key: "audit_log", label: "13. تقرير سجل التدقيق", desc: "السجل الإلحاقي الموثق للعمليات" },
 ];
+
+const REPORT_FILTERS_MAP: Record<string, ReportFilterKey[]> = {
+  companies: ["company", "fy"],
+  participants: ["company", "participant"],
+  capital: ["company", "participant", "fy"],
+  capital_movements: ["company", "participant", "fy", "month", "kind", "status"],
+  profits_losses: ["company", "participant", "fy", "status"],
+  entitlements_payments: ["company", "participant", "fy", "status"],
+  loans: ["company", "fy", "status"],
+  reallocations: ["company", "fy", "month", "status"],
+  budgets: ["company", "fy", "status"],
+  assets_depreciation: ["company", "fy", "status"],
+  zakat: ["company", "participant", "fy", "status"],
+  annual: ["fy"],
+  audit_log: ["company", "fy", "month"],
+};
 
 export interface ReportsScreenProps {
   buildReportQuery: (reportKey: string, exportFmt?: string) => string;
@@ -63,6 +84,7 @@ export interface ReportsScreenProps {
   token?: string | null;
   capitalOverview?: any | null;
   entitlements?: any[];
+  activeTab?: "reports" | "statement";
 }
 
 export const ReportsScreen: React.FC<ReportsScreenProps> = ({
@@ -88,10 +110,19 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   token = null,
   capitalOverview = null,
   entitlements = [],
+  activeTab = "reports",
 }) => {
-  const [showStatement, setShowStatement] = React.useState(false);
   const [exporting, setExporting] = React.useState<"excel" | "pdf" | null>(null);
   const [exportError, setExportError] = React.useState("");
+  const activeFilters = REPORT_FILTERS_MAP[selectedReportType] ?? [
+    "company",
+    "participant",
+    "fy",
+    "month",
+    "kind",
+    "status",
+  ];
+  const hasFilter = (key: ReportFilterKey) => activeFilters.includes(key);
 
   const handleExport = async (format: "excel" | "pdf") => {
     setExportError("");
@@ -114,20 +145,15 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             <div>
               <div className="page-header">
                 <div>
-                  <h2>التقارير والتصدير</h2>
+                  <h2>{activeTab === "statement" ? "كشف حساب الشريك (A4)" : "التقارير والتصدير"}</h2>
                   <p className="page-subtitle">
-                    إصدار ومعاينة وتصدير التقارير المالية والإدارية الـ 13 المعتمدة بالفلاتر الستة
+                    {activeTab === "statement"
+                      ? "كشف حساب تفصيلي قابل للطباعة لكل شريك مع رأس المال والوزن الزمني والاستحقاقات"
+                      : "إصدار ومعاينة وتصدير التقارير المالية والإدارية الـ 13 المصنفة بفلاتر سياقية"}
                   </p>
                 </div>
                 <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => setShowStatement((v) => !v)}
-                  >
-                    {showStatement ? "إخفاء كشف الشريك" : "كشف حساب الشريك (A4)"}
-                  </button>
-                  {showStatement && (
+                  {activeTab === "statement" ? (
                     <button
                       type="button"
                       className="btn"
@@ -135,23 +161,26 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                     >
                       طباعة كشف الحساب
                     </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={exporting !== null}
+                        onClick={() => handleExport("excel")}
+                      >
+                        {exporting === "excel" ? "جارٍ التصدير..." : "تصدير جدول بيانات"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={exporting !== null}
+                        onClick={() => handleExport("pdf")}
+                      >
+                        {exporting === "pdf" ? "جارٍ التصدير..." : "تصدير وثيقة مطبوعة"}
+                      </button>
+                    </>
                   )}
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={exporting !== null}
-                    onClick={() => handleExport("excel")}
-                  >
-                    {exporting === "excel" ? "جارٍ التصدير..." : "تصدير جدول بيانات"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={exporting !== null}
-                    onClick={() => handleExport("pdf")}
-                  >
-                    {exporting === "pdf" ? "جارٍ التصدير..." : "تصدير وثيقة مطبوعة"}
-                  </button>
                 </div>
               </div>
 
@@ -161,26 +190,69 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 </div>
               )}
 
-              {/* Unified 6-Filter Bar (spec.md §15) */}
+              {activeTab === "statement" ? (
+                <PartnerStatementView
+                  participants={participants}
+                  selectedParticipantId={repFilterParticipant}
+                  onSelectParticipant={setRepFilterParticipant}
+                  fiscalYearLabel={
+                    fiscalYears.find(
+                      (fy) =>
+                        String(fy.id) === String(repFilterFy) ||
+                        String(fy.label) === String(repFilterFy),
+                    )?.label ??
+                    fiscalYears[0]?.label ??
+                    ""
+                  }
+                  token={token}
+                  capitalOverview={capitalOverview}
+                  entitlements={entitlements}
+                />
+              ) : (
+              <>
+              {/* Categorized 13 Reports Catalog (no duplicate select) */}
+              <div className="panel">
+                {REPORT_GROUPS.map((grp) => (
+                  <div key={grp.group} style={{ marginBottom: "0.9rem" }}>
+                    <div
+                      style={{
+                        fontSize: "0.82rem",
+                        fontWeight: 700,
+                        color: "var(--color-on-surface-variant)",
+                        marginBottom: "0.45rem",
+                      }}
+                    >
+                      {grp.group}
+                    </div>
+                    <div className="reports-catalog-grid" style={{ marginBottom: 0 }}>
+                      {grp.items.map((opt) => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          className={`report-card-btn ${
+                            selectedReportType === opt.key ? "active" : ""
+                          }`}
+                          onClick={() => setSelectedReportType(opt.key)}
+                        >
+                          <strong style={{ color: "var(--color-primary)", fontSize: "0.86rem" }}>
+                            {opt.label}
+                          </strong>
+                          <span style={{ color: "var(--color-on-surface-variant)", fontSize: "0.75rem" }}>
+                            {opt.desc}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Contextual Filters for the selected report only */}
               <div className="panel">
                 <div className="form-row" style={{ marginBottom: 0 }}>
+                  {hasFilter("company") && (
                   <div className="form-field">
-                    <label htmlFor="report-select">اختر التقرير</label>
-                    <select
-                      id="report-select"
-                      value={selectedReportType}
-                      onChange={(e) => setSelectedReportType(e.target.value)}
-                    >
-                      {REPORT_OPTIONS.map((opt) => (
-                        <option key={opt.key} value={opt.key}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="form-field">
-                    <label htmlFor="rep-f-comp">1. الشركة</label>
+                    <label htmlFor="rep-f-comp">الشركة</label>
                     <select
                       id="rep-f-comp"
                       value={repFilterCompany}
@@ -194,9 +266,11 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                       ))}
                     </select>
                   </div>
+                  )}
 
+                  {hasFilter("participant") && (
                   <div className="form-field">
-                    <label htmlFor="rep-f-part">2. المستثمر / المشارك</label>
+                    <label htmlFor="rep-f-part">المستثمر / المشارك</label>
                     <select
                       id="rep-f-part"
                       value={repFilterParticipant}
@@ -210,9 +284,11 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                       ))}
                     </select>
                   </div>
+                  )}
 
+                  {hasFilter("fy") && (
                   <div className="form-field">
-                    <label htmlFor="rep-f-fy">3. السنة التجارية</label>
+                    <label htmlFor="rep-f-fy">السنة التجارية</label>
                     <select
                       id="rep-f-fy"
                       value={repFilterFy}
@@ -226,9 +302,11 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                       ))}
                     </select>
                   </div>
+                  )}
 
+                  {hasFilter("month") && (
                   <div className="form-field">
-                    <label htmlFor="rep-f-month">4. الشهر</label>
+                    <label htmlFor="rep-f-month">الشهر</label>
                     <select
                       id="rep-f-month"
                       value={repFilterMonth}
@@ -249,9 +327,11 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                       <option value="12">ديسمبر (12)</option>
                     </select>
                   </div>
+                  )}
 
+                  {hasFilter("kind") && (
                   <div className="form-field">
-                    <label htmlFor="rep-f-kind">5. نوع الحركة</label>
+                    <label htmlFor="rep-f-kind">نوع الحركة</label>
                     <select
                       id="rep-f-kind"
                       value={repFilterKind}
@@ -266,9 +346,11 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                       <option value="loss_reduction">تخفيض خسارة</option>
                     </select>
                   </div>
+                  )}
 
+                  {hasFilter("status") && (
                   <div className="form-field">
-                    <label htmlFor="rep-f-status">6. حالة الاعتماد</label>
+                    <label htmlFor="rep-f-status">حالة الاعتماد</label>
                     <select
                       id="rep-f-status"
                       value={repFilterStatus}
@@ -280,6 +362,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                       <option value="draft">مسودة</option>
                     </select>
                   </div>
+                  )}
                 </div>
                 {(repFilterCompany ||
                   repFilterParticipant ||
@@ -306,47 +389,6 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                   </div>
                 )}
               </div>
-
-              {/* 13 Reports Interactive Cards Catalog */}
-              <div className="reports-catalog-grid">
-                {REPORT_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    className={`report-card-btn ${
-                      selectedReportType === opt.key ? "active" : ""
-                    }`}
-                    onClick={() => setSelectedReportType(opt.key)}
-                  >
-                    <strong style={{ color: "var(--color-primary)", fontSize: "0.86rem" }}>
-                      {opt.label}
-                    </strong>
-                    <span style={{ color: "var(--color-on-surface-variant)", fontSize: "0.75rem" }}>
-                      {opt.desc}
-                    </span>
-                  </button>
-                ))}
-              </div>
-
-              {showStatement && (
-                <PartnerStatementView
-                  participants={participants}
-                  selectedParticipantId={repFilterParticipant}
-                  onSelectParticipant={setRepFilterParticipant}
-                  fiscalYearLabel={
-                    fiscalYears.find(
-                      (fy) =>
-                        String(fy.id) === String(repFilterFy) ||
-                        String(fy.label) === String(repFilterFy),
-                    )?.label ??
-                    fiscalYears[0]?.label ??
-                    ""
-                  }
-                  token={token}
-                  capitalOverview={capitalOverview}
-                  entitlements={entitlements}
-                />
-              )}
 
               {/* Live Report Preview Table */}
               {reportData && (
@@ -390,6 +432,8 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                   </DataTable>
                   </div>
                 </div>
+              )}
+              </>
               )}
             </div>
   );

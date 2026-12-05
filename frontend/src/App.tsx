@@ -163,6 +163,7 @@ export const App: React.FC<{
 
   // Sub-tabs matching النموذج التفاعلي.html
   const [stakeholderTab, setStakeholderTab] = useState<"capital" | "sweat">("capital");
+  const [reportsHubTab, setReportsHubTab] = useState<"reports" | "statement">("reports");
   const [capitalActionTab, setCapitalActionTab] = useState<"add" | "withdraw" | "reallocate">(
     "add"
   );
@@ -1088,8 +1089,31 @@ export const App: React.FC<{
           )}
 
           {/* ===================================================================
-              S03. الشركات (الأم والفرعيات وتقسيم الجهد/المال)
+              S03 + S04. الهيكل والشركاء (تبويب الشركات | تبويب المشاركون ونسب الجهد)
           =================================================================== */}
+          {(screen === "S03" || screen === "S04") && (
+            <div className="tabs-bar" role="tablist" aria-label="الهيكل والشركاء" style={{ marginBottom: "1rem" }}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={screen === "S03"}
+                className={`tab-btn ${screen === "S03" ? "active" : ""}`}
+                onClick={() => setScreen("S03")}
+              >
+                الشركات
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={screen === "S04"}
+                className={`tab-btn ${screen === "S04" ? "active" : ""}`}
+                onClick={() => setScreen("S04")}
+              >
+                المشاركون ونسب الجهد
+              </button>
+            </div>
+          )}
+
           {screen === "S03" && (
             <CompaniesScreen
               guard={submitGuard}
@@ -1482,8 +1506,46 @@ export const App: React.FC<{
           )}
 
           {/* ===================================================================
-              S14. مركز التقارير والتصدير (13 تقريراً + 6 فلاتر + معاينة وتصدير)
+              S14 + S15. التقارير والتدقيق (التقارير الجاهزة | كشف الشريك A4 | سجل التدقيق)
           =================================================================== */}
+          {(screen === "S14" || screen === "S15") && (
+            <div className="tabs-bar" role="tablist" aria-label="التقارير والتدقيق" style={{ marginBottom: "1rem" }}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={screen === "S14" && reportsHubTab === "reports"}
+                className={`tab-btn ${screen === "S14" && reportsHubTab === "reports" ? "active" : ""}`}
+                onClick={() => {
+                  setReportsHubTab("reports");
+                  setScreen("S14");
+                }}
+              >
+                التقارير الجاهزة
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={screen === "S14" && reportsHubTab === "statement"}
+                className={`tab-btn ${screen === "S14" && reportsHubTab === "statement" ? "active" : ""}`}
+                onClick={() => {
+                  setReportsHubTab("statement");
+                  setScreen("S14");
+                }}
+              >
+                كشف حساب الشريك (A4)
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={screen === "S15"}
+                className={`tab-btn ${screen === "S15" ? "active" : ""}`}
+                onClick={() => setScreen("S15")}
+              >
+                سجل التدقيق
+              </button>
+            </div>
+          )}
+
           {screen === "S14" && (
             <ReportsScreen
               buildReportQuery={buildReportQuery}
@@ -1508,6 +1570,7 @@ export const App: React.FC<{
               token={token}
               capitalOverview={capitalOverview}
               entitlements={entitlements}
+              activeTab={reportsHubTab}
             />
           )}
 

@@ -16,6 +16,7 @@ import {
 import { DateField } from "../../components/DateField";
 import { formatDate } from "../../utils/format";
 import { DataTable } from "../../components/DataTable";
+import { Drawer } from "../../components/ui/Drawer";
 import { ScreenKey } from "../../types";
 
 export interface CompaniesScreenProps {
@@ -91,6 +92,20 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
   const [ackAssets, setAckAssets] = useState(false);
   const [unarchiveTarget, setUnarchiveTarget] = useState<any | null>(null);
   const [unarchiveReason, setUnarchiveReason] = useState("");
+  const [showCreateDrawer, setShowCreateDrawer] = useState(false);
+  const [showSplitDrawer, setShowSplitDrawer] = useState(false);
+  const [historyCompany, setHistoryCompany] = useState<any | null>(null);
+
+  const openSplitForCompany = (c: any) => {
+    clearMessages();
+    setSplitSubId(String(c.id));
+    if (c.effort_share !== undefined && c.effort_share !== null) {
+      const eff = Number(c.effort_share);
+      setSplitEffort(eff.toFixed(8));
+      setSplitMoney(Math.max(0, 1 - eff).toFixed(8));
+    }
+    setShowSplitDrawer(true);
+  };
 
   const startArchiveFlow = (c: any) => {
     clearMessages();
@@ -133,6 +148,21 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
             الجهد والمال
           </p>
         </div>
+        {isAdmin && (
+          <div className="ds-header-actions">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                clearMessages();
+                setNameError("");
+                setShowCreateDrawer(true);
+              }}
+            >
+              + إضافة شركة
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Parent Company Dark Hero Card */}
@@ -171,8 +201,11 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
       </div>
 
       {isAdmin && (
-        <div className="panel">
-          <h3>إضافة شركة جديدة</h3>
+        <Drawer
+          open={showCreateDrawer}
+          onClose={() => setShowCreateDrawer(false)}
+          title="إضافة شركة جديدة"
+        >
           <ImpactSummary
             summaryText={`سيتم تسجيل الشركة "${compName || "..."}" كـ${
               compType === "parent" ? "شركة أم" : "شركة فرعية"
@@ -247,6 +280,7 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
                   );
                   setSuccessMsg("تم إنشاء الشركة بنجاح.");
                   setCompName("");
+                  setShowCreateDrawer(false);
                   await loadCommonData(token);
                 } catch (err: any) {
                   setErrorMsg(err.message);
@@ -258,12 +292,15 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
             </button>
           </div>
           <SubmitReason id="company-save-reason" reasons={companyReasons} />
-        </div>
+        </Drawer>
       )}
 
       {isAdmin && subsidiaries.length > 0 && (
-        <div className="panel">
-          <h3>تحديث حصة الجهد وحصة المال لشركة فرعية (سجل تاريخي إلحاقي 🔒)</h3>
+        <Drawer
+          open={showSplitDrawer}
+          onClose={() => setShowSplitDrawer(false)}
+          title={`تحديث حصة الجهد وحصة المال — ${selectedSplitSub?.name || ""}`}
+        >
           <div className="form-row">
             <div className="form-field">
               <label htmlFor="split-sub">الشركة الفرعية</label>
@@ -293,7 +330,11 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
               id="split-money"
               label="حصة المال"
               fractionValue={splitMoney}
-              onChangeFraction={setSplitMoney}
+              onChangeFraction={(val) => {
+                setSplitMoney(val);
+                const rem = Math.max(0, 1 - Number(val));
+                setSplitEffort(rem.toFixed(8));
+              }}
             />
             <DateField
               id="split-date"
@@ -325,6 +366,7 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
                     token
                   );
                   setSuccessMsg("تم حفظ تقسيم حصة الجهد والمال بنجاح.");
+                  setShowSplitDrawer(false);
                   await loadCommonData(token);
                 } catch (err: any) {
                   setErrorMsg(err.message);
@@ -336,27 +378,29 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
             </button>
           </div>
           <SubmitReason id="company-split-reason" reasons={splitReasons} />
-        </div>
+        </Drawer>
       )}
 
-      {splitSubId && (
-        <Timeline
-          title={`السجل التاريخي لحصص الجهد والمال 🔒 — ${
-            subsidiaries.find((s) => String(s.id) === splitSubId)?.name || ""
-          }`}
-          items={(
-            subsidiaries.find((s) => String(s.id) === splitSubId)?.split_history || []
-          ).map((sp: any) => ({
-            id: sp.id,
-            effective_from: sp.effective_from,
-            effective_to: sp.effective_to,
-            description: `جهد ${formatRatioPercent(sp.effort_share)} / مال ${formatRatioPercent(
-              sp.money_share
-            )}`,
-            decision_ref: sp.decision_ref,
-          }))}
-        />
-      )}
+      <Drawer
+        open={Boolean(historyCompany)}
+        onClose={() => setHistoryCompany(null)}
+        title={`السجل التاريخي لحصص الجهد والمال 🔒 — ${historyCompany?.name || ""}`}
+      >
+        {historyCompany && (
+          <Timeline
+            title={`التاريخ الزمني — ${historyCompany.name}`}
+            items={(historyCompany.split_history || []).map((sp: any) => ({
+              id: sp.id,
+              effective_from: sp.effective_from,
+              effective_to: sp.effective_to,
+              description: `جهد ${formatRatioPercent(sp.effort_share)} / مال ${formatRatioPercent(
+                sp.money_share
+              )}`,
+              decision_ref: sp.decision_ref,
+            }))}
+          />
+        )}
+      </Drawer>
 
       <div className="panel">
         <div
@@ -518,7 +562,7 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
               <th>حصة المال</th>
               <th>رأس المال المخصّص</th>
               <th>الحالة</th>
-              {isAdmin && <th>الإجراء</th>}
+              <th>الإجراء</th>
 
           </>} colSpan={10}>
             {companies.map((c) => (
@@ -548,24 +592,44 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
                 <td data-label="الحالة">
                   <StatusBadge status={c.is_active ? "active" : "superseded"} />
                 </td>
-                {isAdmin && (
-                  <td data-label="الإجراء">
-                    {c.is_active && c.type === "subsidiary" && (
+                <td data-label="الإجراء">
+                  <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                    {c.type === "subsidiary" && (
                       <button
                         type="button"
                         className="btn btn-secondary"
-                        style={{ padding: "0.25rem 0.6rem", fontSize: "0.78rem" }}
+                        style={{ padding: "0.25rem 0.55rem", fontSize: "0.78rem" }}
+                        onClick={() => setHistoryCompany(c)}
+                      >
+                        السجل التاريخي
+                      </button>
+                    )}
+                    {isAdmin && c.type === "subsidiary" && c.is_active && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ padding: "0.25rem 0.55rem", fontSize: "0.78rem" }}
+                        onClick={() => openSplitForCompany(c)}
+                      >
+                        تعديل التقسيم
+                      </button>
+                    )}
+                    {isAdmin && c.is_active && c.type === "subsidiary" && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ padding: "0.25rem 0.55rem", fontSize: "0.78rem" }}
                         disabled={guard.isBusy(`company-archive-${c.id}`)}
                         onClick={() => startArchiveFlow(c)}
                       >
                         أرشفة
                       </button>
                     )}
-                    {!c.is_active && c.type === "subsidiary" && (
+                    {isAdmin && !c.is_active && c.type === "subsidiary" && (
                       <button
                         type="button"
                         className="btn btn-secondary"
-                        style={{ padding: "0.25rem 0.6rem", fontSize: "0.78rem" }}
+                        style={{ padding: "0.25rem 0.55rem", fontSize: "0.78rem" }}
                         disabled={guard.isBusy(`company-unarchive-${c.id}`)}
                         onClick={() => {
                           clearMessages();
@@ -577,8 +641,8 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
                         إلغاء الأرشفة
                       </button>
                     )}
-                  </td>
-                )}
+                  </div>
+                </td>
               </tr>
             ))}
 

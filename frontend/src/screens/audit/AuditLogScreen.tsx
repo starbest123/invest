@@ -173,6 +173,7 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({
                 <DataTable
                   caption="سجل العمليات الموثّقة"
                   colSpan={8}
+                  searchable={false}
                   isEmpty={visibleLogs.length === 0}
                   emptyMessage="لا توجد عمليات مطابقة للفلاتر المحددة."
                   head={
