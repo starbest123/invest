@@ -1048,11 +1048,21 @@ def zakat_view(request: Request) -> Response:
         )
 
     try:
+        from apps.zakat.services import get_archived_companies_in_fiscal_year
+
         fy = get_object_or_404(FiscalYear, pk=int(request.data["fiscal_year_id"]))
         calcs = compute_fiscal_year_zakat(fiscal_year=fy, actor=request.user)
-        return Response(
-            {"calculation_ids": [c.pk for c in calcs], "status": calcs[0].status if calcs else ""}
-        )
+        archived_names = get_archived_companies_in_fiscal_year(fiscal_year=fy)
+        payload: dict[str, Any] = {
+            "calculation_ids": [c.pk for c in calcs],
+            "status": calcs[0].status if calcs else "",
+        }
+        if archived_names:
+            payload["warning"] = (
+                f"تنبيه: أُرشفت خلال السنة التجارية {fy.label} الشركات التالية: "
+                f"{'، '.join(archived_names)}؛ استثمارات وتسبيقات إيجار ميزانياتها غير مجمّعة في الوعاء."
+            )
+        return Response(payload)
     except (CoreDomainError, KeyError, ValueError) as exc:
         return _domain_error_response(exc)
 

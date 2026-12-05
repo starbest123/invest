@@ -51,6 +51,7 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
   setSelectedZakatCard,
 }) => {
   const noFiscalYears = fiscalYears.length === 0;
+  const [zakatArchiveWarning, setZakatArchiveWarning] = React.useState("");
   const selectedFy = fiscalYears.find((fy) => String(fy.id) === zakatFyId);
   const zakatRowsForFy = selectedFy
     ? zakatList.filter((z) => z.fiscal_year === selectedFy.label)
@@ -108,7 +109,8 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
                         guard.run("zakat-calculate", async () => {
                         clearMessages();
                         try {
-                          await apiFetch(
+                          setZakatArchiveWarning("");
+                          const calcResp = await apiFetch<any>(
                             "/api/zakat/",
                             {
                               method: "POST",
@@ -117,6 +119,7 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
                             token
                           );
                           setSuccessMsg("تم حساب الزكاة للسنة المحددة.");
+                          if (calcResp?.warning) setZakatArchiveWarning(calcResp.warning);
                           const updated = await apiFetch<any[]>("/api/zakat/", {}, token);
                           setZakatList(updated);
                           if (updated.length > 0) setSelectedZakatCard(updated[0]);
@@ -160,6 +163,11 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
                   </div>
                   <SubmitReason id="zakat-calc-reason" reasons={calcReasons} />
                   <SubmitReason id="zakat-approve-reason" reasons={approveReasons} />
+                {zakatArchiveWarning && (
+                  <div className="alert-warning" role="status" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
+                    {zakatArchiveWarning}
+                  </div>
+                )}
 
                   {/* Mid-year Zakat Advance Registration */}
                   <div

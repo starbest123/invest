@@ -382,3 +382,24 @@ def test_archived_company_blocks_new_inflows_assets_loans_budgets_and_allows_out
         decision_ref="ok-wd-from",
         performed_by=admin,
     )
+
+
+@pytest.mark.django_db
+def test_zakat_calculation_emits_warning_when_company_archived_in_fiscal_year() -> None:
+    from django.utils import timezone as dj_tz
+
+    admin, fy, sub, other, part1 = _bootstrap_archive_fixture()
+    set_rule(key="nisab", value="100000.00", effective_from=date(2026, 1, 1))
+    set_rule(key="zakat_rate", value="0.025", effective_from=date(2026, 1, 1))
+
+    # Archive `sub` with archived_at inside 2026
+    sub.is_active = False
+    sub.archived_at = dj_tz.make_aware(dj_tz.datetime(2026, 6, 15, 12, 0))
+    sub.save(update_fields=["is_active", "archived_at"])
+
+    client = APIClient()
+    client.force_authenticate(user=admin)
+    resp = client.post("/api/zakat/", {"fiscal_year_id": fy.pk}, format="json")
+    assert resp.status_code == 200
+    assert "warning" in resp.data
+    assert sub.name in resp.data["warning"]
