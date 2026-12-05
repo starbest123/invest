@@ -72,4 +72,73 @@ describe("CapitalWizardModal — atomic deposit & double-click guard", () => {
     await waitFor(() => expect(onCompleted).toHaveBeenCalledTimes(1));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("supports allocate from parent pool, withdraw, and reallocate endpoints", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => ({ operation_id: 101 }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const onCompleted = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+
+    const baseProps = {
+      open: true,
+      onClose,
+      participants: [{ id: 1, full_name: "مصباح كمال", kind: "effort_and_money" }],
+      subsidiaries: [
+        { id: 2, name: "KDS", allocated_capital: "1000000.00" },
+        { id: 3, name: "5G", allocated_capital: "1000000.00" },
+      ],
+      capitalOverview: {
+        pool_balance: "2300000.00",
+        allocated_balance: "2000000.00",
+        unallocated_balance: "300000.00",
+        investor_balances: [
+          { participation_id: 1, participant_name: "مصباح كمال", total_capital: "1300000.00", unallocated_balance: "300000.00" },
+        ],
+      },
+      globalFyLabel: "2026",
+      token: "tok",
+      onCompleted,
+    };
+
+    // 1) Allocate from parent pool
+    const { unmount } = render(<CapitalWizardModal {...baseProps} initialKind="allocate" />);
+    const d1 = screen.getByLabelText("تاريخ السريان");
+    fireEvent.change(d1, { target: { value: "02042026" } });
+    fireEvent.blur(d1);
+    fireEvent.click(screen.getByRole("button", { name: "التالي: التخصيص ←" }));
+    fireEvent.change(screen.getByLabelText("تخصيص KDS"), { target: { value: "150000" } });
+    fireEvent.click(screen.getByRole("button", { name: "التالي: المراجعة والتأكيد ←" }));
+    fireEvent.click(screen.getByRole("button", { name: "تأكيد واعتماد الحركة" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls[0][0]).toContain("/api/capital/allocate/");
+    unmount();
+
+    // 2) Withdraw
+    const { unmount: unmount2 } = render(<CapitalWizardModal {...baseProps} initialKind="withdraw" />);
+    fireEvent.change(screen.getByLabelText("مبلغ السحب (د.ج)"), { target: { value: "50000" } });
+    const d2 = screen.getByLabelText("تاريخ السريان");
+    fireEvent.change(d2, { target: { value: "03042026" } });
+    fireEvent.blur(d2);
+    fireEvent.click(screen.getByRole("button", { name: "التالي: المراجعة والتأكيد ←" }));
+    fireEvent.click(screen.getByRole("button", { name: "تأكيد واعتماد الحركة" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[1][0]).toContain("/api/capital/withdraw/");
+    unmount2();
+
+    // 3) Reallocate
+    render(<CapitalWizardModal {...baseProps} initialKind="reallocate" />);
+    fireEvent.change(screen.getByLabelText("مبلغ إعادة التخصيص (د.ج)"), { target: { value: "100000" } });
+    const d3 = screen.getByLabelText("تاريخ السريان");
+    fireEvent.change(d3, { target: { value: "04042026" } });
+    fireEvent.blur(d3);
+    fireEvent.click(screen.getByRole("button", { name: "التالي: المراجعة والتأكيد ←" }));
+    fireEvent.click(screen.getByRole("button", { name: "تأكيد واعتماد الحركة" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(fetchMock.mock.calls[2][0]).toContain("/api/capital/reallocate/");
+  });
 });
