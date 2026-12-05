@@ -750,7 +750,6 @@ describe("Task 21 — no prefilled financial defaults", () => {
     { screen: "S05", label: /مبلغ الإيداع في صندوق الشركة الأم/ },
     { screen: "S05", label: /مبلغ السحب/, action: "سحب رأسمالي" },
     { screen: "S05", label: /مبلغ إعادة التخصيص/, action: "إعادة تخصيص" },
-    { screen: "S10", label: /مبلغ الدفعة/ },
     { screen: "S11", label: /مبلغ السلفة/ },
     { screen: "S11", label: /مبلغ التسديد/ },
     { screen: "S12", label: /القيمة الأصلية/ },
@@ -1008,20 +1007,21 @@ describe("Task 21 — no prefilled financial defaults", () => {
     {
       name: "S10 choice POST /api/entitlements/1/choice/",
       screen: "S10",
-      button: "اعتماد توجيه الاستحقاق",
+      button: "تأكيد التوجيه",
       url: /^\/api\/entitlements\/1\/choice\/?$/,
       method: "POST",
+      setup: async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "توجيه" }));
+      },
     },
     {
       name: "S10 payment POST /api/payments/",
       screen: "S10",
-      button: "تسجيل الدفعة",
+      button: "تأكيد الدفع",
       url: /^\/api\/payments\/?$/,
       method: "POST",
       setup: async () => {
-        fireEvent.change(await screen.findByLabelText(/مبلغ الدفعة/), {
-          target: { value: "10.00" },
-        });
+        fireEvent.click(await screen.findByRole("button", { name: "دفع" }));
       },
     },
     {
@@ -1294,7 +1294,12 @@ describe("Task 21 — no prefilled financial defaults", () => {
             screen.getByRole("button", { name: "ب. إعادة تخصيص رأس المال (قرار الأم)" })
           ),
       },
-      { screen: "S10", button: "تسجيل الدفعة", reason: /تاريخ الدفع/ },
+      {
+        screen: "S10",
+        button: "تأكيد الدفع",
+        reason: /تاريخ الدفع/,
+        setup: async () => fireEvent.click(await screen.findByRole("button", { name: "دفع" })),
+      },
       { screen: "S12", button: "حفظ الأصل", reason: /تاريخ الشراء/ },
       { screen: "S13", button: "تسجيل تسبيق زكاة", reason: /تاريخ الدفع/ },
       { screen: "S16", button: "إصدار جديد", reason: /تاريخ السريان/ },
@@ -1303,7 +1308,7 @@ describe("Task 21 — no prefilled financial defaults", () => {
     it.each(cases)("$screen $button explains why it is disabled", async (testCase) => {
       installFetch(testCase.fixture ?? makeFixture("draft"));
       render(<App initialUser={adminUser} initialToken="tok" initialScreen={testCase.screen} />);
-      testCase.setup?.();
+      await testCase.setup?.();
       const el = await screen.findByRole("button", { name: testCase.button });
       expect(el).toBeDisabled();
       expect(reasonFor(el)).toMatch(testCase.reason);
@@ -2624,7 +2629,6 @@ describe("Task 22 — empty dates, current fiscal year, and date-driven refs", (
     { screen: "S05", ids: ["cap-date"] },
     { screen: "S05", ids: ["w-date"], tab: "سحب رأسمالي" },
     { screen: "S05", ids: ["re-date"], tab: "إعادة تخصيص" },
-    { screen: "S10", ids: ["pay-date"] },
     { screen: "S11", ids: ["loan-date", "repay-date"] },
     { screen: "S11", ids: ["ic-re-date"], tab: "ب. إعادة تخصيص رأس المال (قرار الأم)" },
     { screen: "S12", ids: ["asset-date"] },
@@ -2728,9 +2732,7 @@ describe("Task 22 — empty dates, current fiscal year, and date-driven refs", (
     { screen: "S05", button: "تنفيذ إعادة التخصيص", dateId: "re-date", tab: "إعادة تخصيص", setup: () => {
       fireEvent.change(screen.getByLabelText(/مبلغ إعادة التخصيص/), { target: { value: "10.00" } });
     } },
-    { screen: "S10", button: "تسجيل الدفعة", dateId: "pay-date", setup: () => {
-      fireEvent.change(screen.getByLabelText(/مبلغ الدفعة/), { target: { value: "10.00" } });
-    } },
+    { screen: "S10", button: "تأكيد الدفع", dateId: "modal-pay-date", tab: "دفع" },
     { screen: "S11", button: "حفظ السلفة", dateId: "loan-date", setup: () => {
       fireEvent.change(screen.getByLabelText(/مبلغ السلفة/), { target: { value: "10.00" } });
     } },

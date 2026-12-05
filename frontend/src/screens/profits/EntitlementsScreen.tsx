@@ -3,8 +3,6 @@ import { apiFetch } from "../../api";
 import { SubmitGuard } from "../../hooks/useSubmitGuard";
 import {
   formatDzd,
-  ImpactSummary,
-  MoneyInput,
   ReasonDialog,
   SubmitReason,
 } from "../../components/SharedComponents";
@@ -81,29 +79,9 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
   const [modalPayDate, setModalPayDate] = React.useState(payDate);
   const [modalPayErr, setModalPayErr] = React.useState("");
 
-  const [topChoiceWithdrawErr, setTopChoiceWithdrawErr] = React.useState("");
-  const [topChoiceReinvestErr, setTopChoiceReinvestErr] = React.useState("");
-  const [topPayErr, setTopPayErr] = React.useState("");
-
   const visibleEntitlements = filterDistributionId
     ? entitlements.filter((e) => String(e.distribution_id ?? "") === filterDistributionId)
     : entitlements;
-
-  const selectedTopChoiceEnt = entitlements.find((e) => String(e.id) === String(choiceEntId));
-  const selectedTopPayEnt = entitlements.find((e) => String(e.id) === String(payEntId));
-
-  const topChoiceWNum = Number(choiceWithdraw || 0);
-  const topChoiceRNum = Number(choiceReinvest || 0);
-  const topChoiceRem = Number(selectedTopChoiceEnt?.remaining || 0);
-  const topChoiceZeroBoth =
-    selectedTopChoiceEnt !== undefined && topChoiceWNum <= 0 && topChoiceRNum <= 0;
-  const topChoiceExceeds =
-    selectedTopChoiceEnt !== undefined && topChoiceWNum + topChoiceRNum > topChoiceRem + 0.0001;
-
-  const topPayNum = Number(payAmount || 0);
-  const topPayRem = Number(selectedTopPayEnt?.remaining || 0);
-  const topPayInvalidAmt = selectedTopPayEnt !== undefined && topPayNum <= 0;
-  const topPayExceeds = selectedTopPayEnt !== undefined && topPayNum > topPayRem + 0.0001;
 
   const modalWNum = Number(modalWithdraw || 0);
   const modalRNum = Number(modalReinvest || 0);
@@ -160,239 +138,6 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
               عرض كل الاستحقاقات
             </button>
           )}
-        </div>
-      )}
-
-      {/* Partner Entitlement Routing Card (Withdraw vs Reinvest) */}
-      {isAdmin && entitlements.length > 0 && (
-        <div className="panel">
-          <h3>توجيه استحقاق الشريك (سحب نقدي أو إعادة ضخ بتاريخ سريان 1 جانفي التالي)</h3>
-          <div className="form-row">
-            <div className="form-field">
-              <label htmlFor="choice-ent">الاستحقاق</label>
-              <select
-                id="choice-ent"
-                value={choiceEntId}
-                onChange={(e) => setChoiceEntId(e.target.value)}
-              >
-                {entitlements.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.participant_name} ({e.fiscal_year} —{" "}
-                    {e.component === "effort" ? "جهد" : e.component === "money" ? "مال" : e.kind_display}) — المتبقي:{" "}
-                    {formatDzd(e.remaining)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="form-field">
-              <label htmlFor="choice-withdraw">المخصّص للسحب النقدي (د.ج)</label>
-              <BudgetAmountInput
-                id="choice-withdraw"
-                ariaLabel="المخصّص للسحب النقدي"
-                value={choiceWithdraw}
-                error={topChoiceWithdrawErr}
-                onChangeCanonical={(canonical, parseErr) => {
-                  if (parseErr) {
-                    setTopChoiceWithdrawErr(parseErr);
-                    return;
-                  }
-                  if (canonical.startsWith("-")) {
-                    setChoiceWithdraw(canonical);
-                    setTopChoiceWithdrawErr("قيمة المبلغ لا يجوز أن تكون سالبة.");
-                    return;
-                  }
-                  setChoiceWithdraw(canonical);
-                  setTopChoiceWithdrawErr("");
-                }}
-              />
-              {topChoiceWithdrawErr && (
-                <div className="field-error" role="alert">
-                  {topChoiceWithdrawErr}
-                </div>
-              )}
-            </div>
-            <div className="form-field">
-              <label htmlFor="choice-reinvest">المخصّص لإعادة الضخ في رأس المال (د.ج)</label>
-              <BudgetAmountInput
-                id="choice-reinvest"
-                ariaLabel="المخصّص لإعادة الضخ في رأس المال"
-                value={choiceReinvest}
-                disabled={selectedTopChoiceEnt?.subsidiary_is_active === false}
-                error={topChoiceReinvestErr}
-                onChangeCanonical={(canonical, parseErr) => {
-                  if (parseErr) {
-                    setTopChoiceReinvestErr(parseErr);
-                    return;
-                  }
-                  if (canonical.startsWith("-")) {
-                    setChoiceReinvest(canonical);
-                    setTopChoiceReinvestErr("قيمة المبلغ لا يجوز أن تكون سالبة.");
-                    return;
-                  }
-                  setChoiceReinvest(canonical);
-                  setTopChoiceReinvestErr("");
-                }}
-              />
-              {topChoiceReinvestErr && (
-                <div className="field-error" role="alert">
-                  {topChoiceReinvestErr}
-                </div>
-              )}
-            </div>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={
-                Boolean(topChoiceWithdrawErr) ||
-                Boolean(topChoiceReinvestErr) ||
-                topChoiceExceeds ||
-                guard.isBusy("entitlement-choice")
-              }
-              title={
-                topChoiceExceeds
-                  ? "مجموع السحب وإعادة الضخ يتجاوز المتبقي"
-                  : undefined
-              }
-              onClick={() =>
-                guard.run("entitlement-choice", async () => {
-                clearMessages();
-                try {
-                  await apiFetch(
-                    `/api/entitlements/${choiceEntId}/choice/`,
-                    {
-                      method: "POST",
-                      body: JSON.stringify({
-                        withdraw_amount: choiceWithdraw || "0",
-                        reinvest_amount: choiceReinvest || "0",
-                      }),
-                    },
-                    token
-                  );
-                  setSuccessMsg("تم تسجيل اختيار الشريك (سحب / إعادة ضخ) بنجاح.");
-                  setEntitlements(await apiFetch("/api/entitlements/", {}, token));
-                } catch (err: any) {
-                  setErrorMsg(err.message);
-                }
-              })
-            }
-            >
-              اعتماد توجيه الاستحقاق
-            </button>
-          </div>
-          {topChoiceExceeds && (
-            <div className="field-error" role="alert">
-              {`مجموع السحب وإعادة الضخ يتجاوز المتبقي (${formatDzd(topChoiceRem)}).`}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Payment Entry Form */}
-      {isAdmin && entitlements.length > 0 && (
-        <div className="panel">
-          <h3>تسجيل دفعة على استحقاق</h3>
-          <ImpactSummary
-            summaryText={`سيتم تسجيل دفعة فعلية بقيمة ${formatDzd(
-              payAmount || 0
-            )} بتاريخ ${payDate || "—"}.`}
-          />
-          <div className="form-row">
-            <div className="form-field">
-              <label htmlFor="pay-ent">الاستحقاق</label>
-              <select
-                id="pay-ent"
-                value={payEntId}
-                onChange={(e) => setPayEntId(e.target.value)}
-              >
-                {entitlements.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.participant_name} ({e.fiscal_year} —{" "}
-                    {e.component === "effort" ? "جهد" : e.component === "money" ? "مال" : e.kind_display}) — المتبقي:{" "}
-                    {formatDzd(e.remaining)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="form-field">
-              <label htmlFor="pay-amount">مبلغ الدفعة (د.ج)</label>
-              <BudgetAmountInput
-                id="pay-amount"
-                ariaLabel="مبلغ الدفعة"
-                value={payAmount}
-                error={topPayErr}
-                onChangeCanonical={(canonical, parseErr) => {
-                  if (parseErr) {
-                    setTopPayErr(parseErr);
-                    return;
-                  }
-                  if (canonical.startsWith("-")) {
-                    setPayAmount(canonical);
-                    setTopPayErr("قيمة المبلغ لا يجوز أن تكون سالبة.");
-                    return;
-                  }
-                  setPayAmount(canonical);
-                  setTopPayErr("");
-                }}
-              />
-              {topPayErr && (
-                <div className="field-error" role="alert">
-                  {topPayErr}
-                </div>
-              )}
-            </div>
-            <DateField
-              id="pay-date"
-              label="تاريخ الدفع"
-              value={payDate}
-              onChange={setPayDate}
-            />
-            <button
-              type="button"
-              className="btn"
-              disabled={
-                !payDate ||
-                Boolean(topPayErr) ||
-                topPayInvalidAmt ||
-                topPayExceeds ||
-                guard.isBusy("payment-create")
-              }
-              aria-describedby="payment-save-reason"
-              onClick={() =>
-                guard.run("payment-create", async () => {
-                clearMessages();
-                try {
-                  await apiFetch(
-                    "/api/payments/",
-                    {
-                      method: "POST",
-                      body: JSON.stringify({
-                        entitlement_id: Number(payEntId),
-                        amount: payAmount,
-                        paid_on: payDate,
-                        method: "تحويل بنكي",
-                      }),
-                    },
-                    token
-                  );
-                  setSuccessMsg("تم تسجيل الدفعة بنجاح.");
-                  setEntitlements(await apiFetch("/api/entitlements/", {}, token));
-                } catch (err: any) {
-                  setErrorMsg(err.message);
-                }
-              })
-            }
-            >
-              تسجيل الدفعة
-            </button>
-          </div>
-          <SubmitReason
-            id="payment-save-reason"
-            reasons={[
-              ...(payDate ? [] : ["أدخل تاريخ الدفع."]),
-              ...(topPayExceeds ? [`مبلغ الدفعة يتجاوز المتبقي (${formatDzd(topPayRem)}).`] : []),
-              ...(topPayInvalidAmt && !topPayErr ? ["أدخل مبلغ دفعة أكبر من الصفر."] : []),
-            ]}
-          />
         </div>
       )}
 
@@ -714,6 +459,7 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
               <button
                 type="button"
                 className="btn btn-success"
+                aria-describedby="modal-payment-save-reason"
                 disabled={
                   !modalPayDate ||
                   Boolean(modalPayErr) ||
@@ -750,6 +496,10 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                 {guard.isBusy(`payment-create-${payModalEnt.id}`) ? "جارٍ التسجيل..." : "تأكيد الدفع"}
               </button>
             </div>
+            <SubmitReason
+              id="modal-payment-save-reason"
+              reasons={modalPayDate ? [] : ["أدخل تاريخ الدفع."]}
+            />
           </div>
         </div>
       )}
