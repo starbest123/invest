@@ -94,9 +94,11 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
     derived_lines: Record<string, string>;
   } | null>(null);
   const [isPreviewLoading, setIsPreviewLoading] = React.useState(false);
+  const [lineErrors, setLineErrors] = React.useState<Record<string, string>>({});
 
   React.useEffect(() => {
     setLivePreview(null);
+    setLineErrors({});
   }, [selectedBudget?.id, selectedBudget?.status]);
 
   React.useEffect(() => {
@@ -199,6 +201,8 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const hasAnyLineError = Object.values(lineErrors).some(Boolean);
+
   const renderLineRows = (
     groups: Array<{ groupCode: string; label: string; items: any[] }>,
     prefix: string
@@ -215,6 +219,7 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
           const currentVal = isLocked
             ? getDisplayedAmount(line)
             : (budgetDraftLines[line.code] ?? line.amount);
+          const fieldError = isLocked ? "" : (lineErrors[line.code] || "");
           return (
             <tr
               key={line.code}
@@ -231,11 +236,33 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
                   className="budget-manual-input"
                   disabled={isLocked || isBusyBudget}
                   value={currentVal}
-                  onChangeCanonical={(canonical) => {
+                  error={fieldError}
+                  onChangeCanonical={(canonical, parseError) => {
+                    if (parseError) {
+                      setLineErrors((prev) => ({ ...prev, [line.code]: parseError }));
+                      return;
+                    }
+                    if (canonical.startsWith("-")) {
+                      setBudgetDraftLines((prev) => ({
+                        ...prev,
+                        [line.code]: canonical,
+                      }));
+                      setLineErrors((prev) => ({
+                        ...prev,
+                        [line.code]: "قيمة البند لا يجوز أن تكون سالبة.",
+                      }));
+                      return;
+                    }
                     setBudgetDraftLines((prev) => ({
                       ...prev,
                       [line.code]: canonical,
                     }));
+                    setLineErrors((prev) => {
+                      if (!prev[line.code]) return prev;
+                      const next = { ...prev };
+                      delete next[line.code];
+                      return next;
+                    });
                   }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
@@ -253,6 +280,15 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
                     }
                   }}
                 />
+                {fieldError && (
+                  <div
+                    className="field-error"
+                    role="alert"
+                    style={{ marginTop: "0.25rem", fontSize: "0.8rem" }}
+                  >
+                    {fieldError}
+                  </div>
+                )}
               </td>
             </tr>
           );
@@ -518,12 +554,15 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
               disabled={
                 isBusyBudget ||
                 selectedBudget.subsidiary_is_active === false ||
+                hasAnyLineError ||
                 guard.isBusy("budget-draft")
               }
               title={
                 selectedBudget.subsidiary_is_active === false
                   ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
-                  : undefined
+                  : hasAnyLineError
+                    ? "صحّح الأخطاء في الحقول أولاً"
+                    : undefined
               }
               onClick={() =>
                 guard.run("budget-draft", async () => {
@@ -568,12 +607,15 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
               disabled={
                 isBusyBudget ||
                 selectedBudget.subsidiary_is_active === false ||
+                hasAnyLineError ||
                 guard.isBusy("budget-submit")
               }
               title={
                 selectedBudget.subsidiary_is_active === false
                   ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
-                  : undefined
+                  : hasAnyLineError
+                    ? "صحّح الأخطاء في الحقول أولاً"
+                    : undefined
               }
               onClick={() =>
                 guard.run("budget-submit", async () => {
