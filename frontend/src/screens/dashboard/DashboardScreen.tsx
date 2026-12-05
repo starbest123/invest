@@ -70,10 +70,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const totalPaidNum = Number(dashboard?.cards?.total_paid ?? 0);
 
   const allCompanyResults: any[] = dashboard?.company_results ?? [];
-  const selectedSub = globalSubId
+  const isScopedSub = Boolean(globalSubId && globalSubId !== "all");
+  const selectedSub = isScopedSub
     ? subsidiaries.find((s) => String(s.id) === globalSubId)
     : undefined;
-  const companyResults = globalSubId
+  const companyResults = isScopedSub
     ? allCompanyResults.filter(
         (r) =>
           String(r.subsidiary_id ?? "") === globalSubId ||
@@ -86,7 +87,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   );
 
   // Merge subsidiaries with any approved/draft company_results for the selected year
-  const scopedSubsidiaries = globalSubId
+  const scopedSubsidiaries = isScopedSub
     ? subsidiaries.filter((s) => String(s.id) === globalSubId)
     : subsidiaries;
   const perfRows = scopedSubsidiaries.map((sub) => {
