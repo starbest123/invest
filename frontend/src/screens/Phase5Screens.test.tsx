@@ -85,6 +85,46 @@ describe("Phase 5 — Structure, Partners, Reports & Audit UX", () => {
     fireEvent.change(effortInput, { target: { value: "35" } });
     expect(setSplitEffort).toHaveBeenCalledWith("0.35000000");
     expect(setSplitMoney).toHaveBeenCalledWith("0.65000000");
+    fireEvent.change(effortInput, { target: { value: "45" } });
+    expect(setSplitEffort).toHaveBeenCalledWith("0.45000000");
+    expect(setSplitMoney).toHaveBeenCalledWith("0.55000000");
+    fireEvent.click(screen.getByRole("button", { name: "إغلاق" }));
+
+    rerender(
+      <CompaniesScreen
+        guard={dummyGuard}
+        parentCompany={{ name: "GROUP KDS", pool_balance: "5000000.00" }}
+        participants={[]}
+        isAdmin={true}
+        compName=""
+        setCompName={vi.fn()}
+        compType="subsidiary"
+        setCompType={vi.fn()}
+        compSector=""
+        setCompSector={vi.fn()}
+        compFounded=""
+        setCompFounded={vi.fn()}
+        clearMessages={vi.fn()}
+        setErrorMsg={vi.fn()}
+        setSuccessMsg={vi.fn()}
+        token="tok"
+        loadCommonData={vi.fn()}
+        subsidiaries={subs}
+        splitSubId="2"
+        setSplitSubId={vi.fn()}
+        splitEffort="0.45000000"
+        setSplitEffort={setSplitEffort}
+        splitMoney="0.55000000"
+        setSplitMoney={setSplitMoney}
+        splitDate=""
+        setSplitDate={vi.fn()}
+        splitRef=""
+        setSplitRef={vi.fn()}
+        companies={subs}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "تعديل التقسيم" }));
+    expect((screen.getByLabelText("حصة المال (%)") as HTMLInputElement).value).toBe("55");
     fireEvent.click(screen.getByRole("button", { name: "إغلاق" }));
 
     rerender(

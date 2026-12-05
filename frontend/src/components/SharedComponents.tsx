@@ -112,7 +112,7 @@ export const PercentInput: React.FC<PercentInputProps> = ({
   onChangeFraction,
   id,
 }) => {
-  const pctDisplay = (Number(fractionValue || 0) * 100).toString();
+  const pctDisplay = Number((Number(fractionValue || 0) * 100).toFixed(6)).toString();
 
   const handlePctChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const pct = Number(e.target.value || 0);
