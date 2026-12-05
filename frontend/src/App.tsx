@@ -233,6 +233,7 @@ export const App: React.FC<{
 
   // Form states — S10 Payment & Entitlement Choice (Withdraw / Reinvest)
   const [payEntId, setPayEntId] = useState<string>("");
+  const [entitlementFilterDistId, setEntitlementFilterDistId] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState<string>("");
   const [payDate, setPayDate] = useState<string>("");
   const [choiceEntId, setChoiceEntId] = useState<string>("");
@@ -1333,6 +1334,10 @@ export const App: React.FC<{
               setChoiceEntId={setChoiceEntId}
               setErrorMsg={setErrorMsg}
               distributions={distributions}
+              onOpenEntitlements={(distributionId) => {
+                setEntitlementFilterDistId(String(distributionId));
+                setProfitsSectionTab("entitlements");
+              }}
             />
           )}
 
@@ -1344,6 +1349,8 @@ export const App: React.FC<{
               guard={submitGuard}
               isAdmin={isAdmin}
               entitlements={entitlements}
+              filterDistributionId={entitlementFilterDistId}
+              onClearDistributionFilter={() => setEntitlementFilterDistId(null)}
               choiceEntId={choiceEntId}
               setChoiceEntId={setChoiceEntId}
               choiceWithdraw={choiceWithdraw}

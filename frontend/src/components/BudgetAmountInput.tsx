@@ -5,6 +5,7 @@ import {
 } from "../utils/budgetNumber";
 
 export interface BudgetAmountInputProps {
+  id?: string;
   ariaLabel: string;
   value: string;
   disabled?: boolean;
@@ -15,6 +16,7 @@ export interface BudgetAmountInputProps {
 }
 
 export const BudgetAmountInput: React.FC<BudgetAmountInputProps> = ({
+  id,
   ariaLabel,
   value,
   disabled = false,
@@ -97,6 +99,7 @@ export const BudgetAmountInput: React.FC<BudgetAmountInputProps> = ({
 
   return (
     <input
+      id={id}
       ref={inputRef}
       aria-label={ariaLabel}
       type="text"

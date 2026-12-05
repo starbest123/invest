@@ -1750,6 +1750,16 @@ def entitlements_list_view(request: Request) -> Response:
                 "fiscal_year": e.fiscal_year.label,
                 "kind": e.kind,
                 "kind_display": e.get_kind_display(),
+                "distribution_id": (
+                    e.distribution_line.distribution_id
+                    if e.distribution_line_id is not None
+                    else None
+                ),
+                "component": (
+                    e.distribution_line.component
+                    if e.distribution_line_id is not None
+                    else ""
+                ),
                 "subsidiary_id": (
                     e.distribution_line.distribution.company_result.budget.subsidiary.pk
                     if e.distribution_line_id is not None

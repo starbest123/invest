@@ -19,6 +19,7 @@ export interface DistributionsScreenProps {
   setChoiceEntId: React.Dispatch<React.SetStateAction<string>>;
   setErrorMsg: React.Dispatch<React.SetStateAction<string>>;
   distributions: any[];
+  onOpenEntitlements?: (distributionId: number) => void;
 }
 
 export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
@@ -36,8 +37,10 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
   setChoiceEntId,
   setErrorMsg,
   distributions,
+  onOpenEntitlements,
 }) => {
   const [previewData, setPreviewData] = React.useState<any | null>(null);
+  const [lastApprovedDistId, setLastApprovedDistId] = React.useState<number | null>(null);
   const approvedBudgets = budgets.filter((b) => b.status === "approved");
   const hasApprovedBudget = approvedBudgets.length > 0;
   const hasAnyDist = distributions.length > 0;
@@ -240,7 +243,7 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
                   guard.run(`distribution-approve-${previewData.budget_id}`, async () => {
                     clearMessages();
                     try {
-                      await apiFetch(
+                      const approvedRes = await apiFetch<{ distribution_id?: number; id?: number }>(
                         "/api/distributions/approve/",
                         {
                           method: "POST",
@@ -254,8 +257,15 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
                       setSuccessMsg(
                         `تم اعتماد التوزيع وإنشاء الاستحقاقات لـ ${previewData.subsidiary_name} (${previewData.fiscal_year}).`
                       );
+                      const createdDistId = approvedRes?.distribution_id ?? approvedRes?.id ?? null;
                       setPreviewData(null);
-                      setDistributions(await apiFetch("/api/distributions/", {}, token));
+                      const updatedDists = await apiFetch<any[]>("/api/distributions/", {}, token);
+                      setDistributions(updatedDists);
+                      const matchedDist =
+                        createdDistId ??
+                        updatedDists.find((d) => d.budget_id === previewData.budget_id)?.id ??
+                        null;
+                      setLastApprovedDistId(matchedDist);
                       const ents = await apiFetch<any[]>("/api/entitlements/", {}, token);
                       setEntitlements(ents);
                       if (ents.length > 0) {
@@ -274,6 +284,19 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {lastApprovedDistId !== null && onOpenEntitlements && (
+        <div className="alert-info" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
+          <span>تم اعتماد التوزيع بنجاح. يمكنك الآن الانتقال مباشرة إلى استحقاقات هذا التوزيع لتوجيهها أو دفعها.</span>
+          <button
+            type="button"
+            className="btn btn-success"
+            onClick={() => onOpenEntitlements(lastApprovedDistId)}
+          >
+            الانتقال إلى استحقاقات هذا التوزيع
+          </button>
         </div>
       )}
 
@@ -301,7 +324,18 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
                   توزيع {d.subsidiary_name} — سنة {d.fiscal_year}{" "}
                   <StatusBadge status={d.status} />
                 </h3>
-                <span className="readonly-pill">🔒 محسوبة ومقفلة برمجياً</span>
+                <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+                  <span className="readonly-pill">🔒 محسوبة ومقفلة برمجياً</span>
+                  {d.status === "approved" && onOpenEntitlements && Number(d.net_result || 0) > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-small"
+                      onClick={() => onOpenEntitlements(d.id)}
+                    >
+                      عرض استحقاقات هذا التوزيع
+                    </button>
+                  )}
+                </div>
               </div>
 
               {isLoss && (
