@@ -116,7 +116,12 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
     ...(compName.trim() ? [] : ["أدخل اسم الشركة."]),
     ...(compFounded ? [] : ["أدخل تاريخ الإنشاء."]),
   ];
-  const splitReasons = splitDate ? [] : ["أدخل تاريخ السريان."];
+  const selectedSplitSub = subsidiaries.find((s) => String(s.id) === splitSubId);
+  const isSplitSubArchived = selectedSplitSub?.is_active === false;
+  const splitReasons = [
+    ...(splitDate ? [] : ["أدخل تاريخ السريان."]),
+    ...(isSplitSubArchived ? ["الشركة مؤرشفة — ألغِ الأرشفة أولاً."] : []),
+  ];
 
   return (
     <div>
@@ -300,7 +305,7 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
             <button
               type="button"
               className="btn"
-              disabled={!splitDate || guard.isBusy("company-split")}
+              disabled={!splitDate || isSplitSubArchived || guard.isBusy("company-split")}
               aria-describedby="company-split-reason"
               onClick={() =>
                 guard.run("company-split", async () => {

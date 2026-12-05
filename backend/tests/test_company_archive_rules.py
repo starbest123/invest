@@ -612,3 +612,208 @@ def test_approve_loan_blocked_while_archived_repayment_allowed_and_zakat_warning
     # 5. Unarchive restores approve_loan
     approved_loan = approve_loan(loan=draft_loan, approved_by=admin)
     assert approved_loan.status == "active"
+
+
+@pytest.mark.django_db
+def test_archived_company_blocks_zakat_advance_split_effort_budget_ops_and_distribution_approve() -> None:
+    from apps.budgets.exceptions import BudgetValidationError
+    from apps.companies.exceptions import CompanySplitValidationError, EffortRatioValidationError
+    from apps.distributions.exceptions import DistributionValidationError
+    from apps.distributions.services import prepare_distribution, review_distribution
+    from apps.zakat.exceptions import ZakatValidationError
+    from apps.zakat.services import record_zakat_advance
+
+    admin, fy, sub, _other, part1 = _bootstrap_archive_fixture()
+    set_rule(key="withdraw_deadline", value={"month": 8, "day": 1}, effective_from=date(2026, 1, 1))
+    add_capital(
+        participation=part1,
+        amount=Decimal("100000.00"),
+        effective_on=date(2026, 1, 1),
+        allocations=[(sub, Decimal("100000.00"))],
+        decision_ref="cap-blk-1",
+        performed_by=admin,
+    )
+
+    # Prepare budgets at different lifecycle stages before archiving
+    b_draft = create_budget(subsidiary=sub, fiscal_year=fy, actor=admin)
+    b_sub = create_budget(subsidiary=sub, fiscal_year=fy, kind="correction", supersedes=None, correction_reason="اختبار", actor=admin) if False else None
+    # Create a submitted budget and an approved budget on separate fiscal years to avoid version collision
+    fy2 = FiscalYear.objects.create(
+        label="2027",
+        start_date=date(2027, 1, 1),
+        end_date=date(2027, 12, 31),
+        days_count=365,
+    )
+    b_sub = create_budget(subsidiary=sub, fiscal_year=fy2, actor=admin)
+    update_manual_budget_line(
+        budget=b_sub,
+        item_code="cash_treasury",
+        new_amount=Decimal("200000.00"),
+        actor=admin,
+    )
+    submit_budget(budget=b_sub, actor=admin)
+
+    fy3 = FiscalYear.objects.create(
+        label="2028",
+        start_date=date(2028, 1, 1),
+        end_date=date(2028, 12, 31),
+        days_count=366,
+    )
+    b_app = create_budget(subsidiary=sub, fiscal_year=fy3, actor=admin)
+    update_manual_budget_line(
+        budget=b_app,
+        item_code="cash_treasury",
+        new_amount=Decimal("250000.00"),
+        actor=admin,
+    )
+    submit_budget(budget=b_app, actor=admin)
+    approve_budget(budget=b_app, actor=admin)
+    b_app.refresh_from_db()
+    dist_reviewed = prepare_distribution(
+        company_result=b_app.company_result,
+        idempotency_key="prep-dist-1",
+        actor=admin,
+    )
+    dist_reviewed = review_distribution(distribution=dist_reviewed, actor=admin)
+
+    # Also create an already-approved distribution on fy4 to verify withdraw + record_payment stay allowed
+    fy4 = FiscalYear.objects.create(
+        label="2029",
+        start_date=date(2029, 1, 1),
+        end_date=date(2029, 12, 31),
+        days_count=365,
+    )
+    b_done = create_budget(subsidiary=sub, fiscal_year=fy4, actor=admin)
+    update_manual_budget_line(
+        budget=b_done,
+        item_code="cash_treasury",
+        new_amount=Decimal("300000.00"),
+        actor=admin,
+    )
+    submit_budget(budget=b_done, actor=admin)
+    approve_budget(budget=b_done, actor=admin)
+    b_done.refresh_from_db()
+    dist_pre = prepare_distribution(
+        company_result=b_done.company_result,
+        idempotency_key="prep-dist-2",
+        actor=admin,
+    )
+    dist_pre = review_distribution(distribution=dist_pre, actor=admin)
+    dist_done = approve_distribution(distribution=dist_pre, actor=admin)
+    ent = dist_done.lines.filter(entitlements__isnull=False).first().entitlements.first()
+
+    # Archive `sub`
+    sub.is_active = False
+    sub.save(update_fields=["is_active"])
+
+    # 1. record_zakat_advance blocked
+    with pytest.raises(ZakatValidationError, match="مؤرشفة"):
+        record_zakat_advance(
+            fiscal_year=fy,
+            payer_subsidiary=sub,
+            amount=Decimal("1000.00"),
+            paid_on=date(2026, 5, 1),
+            actor=admin,
+        )
+
+    # 2. set_company_split blocked
+    with pytest.raises(CompanySplitValidationError, match="مؤرشفة"):
+        set_company_split(
+            subsidiary=sub,
+            effort_share=Decimal("0.40"),
+            money_share=Decimal("0.60"),
+            effective_from=date(2026, 5, 1),
+            decision_ref="blk-split",
+            actor=admin,
+        )
+
+    # 3. rebalance_effort_assignments blocked
+    with pytest.raises(EffortRatioValidationError, match="مؤرشفة"):
+        rebalance_effort_assignments(
+            subsidiary=sub,
+            assignments=[(part1, Decimal("1.00000000"))],
+            effective_from=date(2026, 5, 1),
+            decision_ref="blk-eff",
+            actor=admin,
+        )
+
+    # 4. update_manual_budget_line blocked
+    with pytest.raises(BudgetValidationError, match="مؤرشفة"):
+        update_manual_budget_line(
+            budget=b_draft,
+            item_code="cash_treasury",
+            new_amount=Decimal("150000.00"),
+            actor=admin,
+        )
+
+    # 5. submit_budget blocked
+    with pytest.raises(BudgetValidationError, match="مؤرشفة"):
+        submit_budget(budget=b_draft, actor=admin)
+
+    # 6. approve_budget blocked
+    with pytest.raises(BudgetValidationError, match="مؤرشفة"):
+        approve_budget(budget=b_sub, actor=admin)
+
+    # 7. approve_distribution blocked
+    with pytest.raises(DistributionValidationError, match="مؤرشفة"):
+        approve_distribution(distribution=dist_reviewed, actor=admin)
+
+    # 8. Entitlement withdrawal choice & record_payment remain ALLOWED
+    choice = record_entitlement_choice(
+        entitlement=ent,
+        withdraw_amount=Decimal("5000.00"),
+        reinvest_amount=Decimal("0.00"),
+        decided_by=admin,
+        decision_ref="ok-wd-choice",
+    )
+    assert choice.withdraw_amount == Decimal("5000.00")
+    pay = record_payment(
+        entitlement=ent,
+        amount=Decimal("5000.00"),
+        paid_on=date(2030, 2, 1),
+        created_by=admin,
+        decision_ref="ok-pay",
+    )
+    assert pay.amount == Decimal("5000.00")
+
+    # 9. /api/budgets/ exposes subsidiary_is_active=False
+    client = APIClient()
+    client.force_authenticate(user=admin)
+    b_list = client.get("/api/budgets/")
+    assert b_list.status_code == 200
+    b_row = next(r for r in b_list.data if r["id"] == b_draft.pk)
+    assert b_row["subsidiary_is_active"] is False
+
+    # 10. Unarchive restores permissions
+    unarchive_company(company=sub, reason="إلغاء الأرشفة لاختبار الاستعادة", actor=admin)
+    update_manual_budget_line(
+        budget=b_draft,
+        item_code="cash_treasury",
+        new_amount=Decimal("150000.00"),
+        actor=admin,
+    )
+    submit_budget(budget=b_draft, actor=admin)
+    approve_budget(budget=b_sub, actor=admin)
+    approve_distribution(distribution=dist_reviewed, actor=admin)
+    record_zakat_advance(
+        fiscal_year=fy,
+        payer_subsidiary=sub,
+        amount=Decimal("1000.00"),
+        paid_on=date(2026, 5, 1),
+        actor=admin,
+    )
+    set_company_split(
+        subsidiary=sub,
+        effort_share=Decimal("0.40"),
+        money_share=Decimal("0.60"),
+        effective_from=date(2026, 5, 1),
+        decision_ref="ok-split",
+        actor=admin,
+    )
+    rebalance_effort_assignments(
+        subsidiary=sub,
+        assignments=[(part1, Decimal("1.00000000"))],
+        effective_from=date(2026, 5, 1),
+        decision_ref="ok-eff",
+        actor=admin,
+    )

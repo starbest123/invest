@@ -80,10 +80,13 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
     ...(partName.trim() ? [] : ["أدخل الاسم الكامل للمشارك."]),
     ...(partStart ? [] : ["أدخل تاريخ البداية."]),
   ];
+  const selectedRebalanceSub = subsidiaries.find((s) => String(s.id) === rebalanceSubId);
+  const isRebalanceSubArchived = selectedRebalanceSub?.is_active === false;
   const effortReasons = [
     ...(isEffortSum100 ? [] : ["يجب أن يكون مجموع نسب الجهد 100.00% بالضبط."]),
     ...(rebalanceSubId ? [] : ["اختر الشركة الفرعية."]),
     ...(rebalanceDate ? [] : ["أدخل تاريخ السريان."]),
+    ...(isRebalanceSubArchived ? ["الشركة مؤرشفة — ألغِ الأرشفة أولاً."] : []),
   ];
 
   return (
@@ -312,6 +315,7 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
                 !isEffortSum100 ||
                 !rebalanceSubId ||
                 !rebalanceDate ||
+                isRebalanceSubArchived ||
                 guard.isBusy("effort-rebalance")
               }
               aria-describedby="effort-save-reason"

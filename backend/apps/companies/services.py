@@ -371,6 +371,11 @@ def set_company_split(
         raise CompanySplitValidationError(
             "حصة الجهد والمال تخص الشركات الفرعية فقط ولا تخص الشركة الأم."
         )
+    fresh_sub = Company.objects.get(pk=subsidiary.pk)
+    if not fresh_sub.is_active:
+        raise CompanySplitValidationError(
+            f"الشركة '{fresh_sub.name}' مؤرشفة ولا يمكن تعديل حصص الجهد والمال لها؛ يرجى إلغاء الأرشفة أولاً."
+        )
 
     effort_dec = Decimal(str(effort_share))
     money_dec = Decimal(str(money_share))
@@ -564,6 +569,11 @@ def rebalance_effort_assignments(
     """
     if subsidiary.type != Company.CompanyType.SUBSIDIARY:
         raise EffortRatioValidationError("تعيين شركاء الجهد يخص الشركات الفرعية فقط.")
+    fresh_sub = Company.objects.get(pk=subsidiary.pk)
+    if not fresh_sub.is_active:
+        raise EffortRatioValidationError(
+            f"الشركة '{fresh_sub.name}' مؤرشفة ولا يمكن تعديل نسب الجهد لها؛ يرجى إلغاء الأرشفة أولاً."
+        )
 
     if not assignments:
         raise EffortRatioValidationError(

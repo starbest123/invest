@@ -51,6 +51,11 @@ def record_zakat_advance(
     """Record a zakat advance paid mid-year by a subsidiary company."""
     if payer_subsidiary.type != Company.CompanyType.SUBSIDIARY:
         raise ZakatValidationError("تسبيق الزكاة يُدفع من شركة فرعية فقط.")
+    fresh_sub = Company.objects.get(pk=payer_subsidiary.pk)
+    if not fresh_sub.is_active:
+        raise ZakatValidationError(
+            f"الشركة '{fresh_sub.name}' مؤرشفة ولا يمكن تسجيل تسبيق زكاة لها؛ يرجى إلغاء الأرشفة أولاً."
+        )
 
     amt_dec = round_money(Decimal(str(amount)))
     if amt_dec <= ZERO:

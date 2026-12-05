@@ -282,7 +282,7 @@ def approve_distribution(
     """Approve a reviewed distribution, create lines, and create entitlements (profit only)."""
     locked_dist = (
         Distribution.objects.select_for_update()
-        .select_related("company_result__budget__fiscal_year")
+        .select_related("company_result__budget__fiscal_year", "company_result__budget__subsidiary")
         .get(pk=distribution.pk)
     )
     if locked_dist.status == Distribution.Status.APPROVED:
@@ -290,6 +290,12 @@ def approve_distribution(
         distribution.approved_by = locked_dist.approved_by
         distribution.approved_at = locked_dist.approved_at
         return locked_dist
+
+    sub = locked_dist.company_result.budget.subsidiary
+    if not sub.is_active:
+        raise DistributionValidationError(
+            f"الشركة '{sub.name}' مؤرشفة ولا يمكن اعتماد توزيعاتها؛ يرجى إلغاء الأرشفة أولاً."
+        )
 
     if locked_dist.status != Distribution.Status.REVIEWED:
         raise DistributionValidationError("لا يمكن اعتماد توزيع لم يمر بمرحلة المراجعة.")

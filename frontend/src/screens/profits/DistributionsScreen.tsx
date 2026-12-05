@@ -111,37 +111,49 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
           ) : (
             <div className="form-row">
               {approvedBudgets.map((b) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  className="btn btn-success"
-                  disabled={
-                    guard.isBusy(`distribution-preview-${b.id}`) ||
-                    guard.isBusy(`distribution-approve-${b.id}`)
-                  }
-                  onClick={() =>
-                    guard.run(`distribution-preview-${b.id}`, async () => {
-                      clearMessages();
-                      try {
-                        const res = await apiFetch(
-                          "/api/distributions/preview/",
-                          {
-                            method: "POST",
-                            body: JSON.stringify({ budget_id: b.id }),
-                          },
-                          token
-                        );
-                        setPreviewData(res);
-                      } catch (err: any) {
-                        setErrorMsg(err.message);
-                      }
-                    })
-                  }
-                >
-                  {guard.isBusy(`distribution-preview-${b.id}`)
-                    ? "جارٍ تحميل المعاينة…"
-                    : `معاينة واعتماد توزيع ${b.subsidiary_name} (${b.fiscal_year})`}
-                </button>
+                <div key={b.id}>
+                  <button
+                    type="button"
+                    className="btn btn-success"
+                    disabled={
+                      b.subsidiary_is_active === false ||
+                      guard.isBusy(`distribution-preview-${b.id}`) ||
+                      guard.isBusy(`distribution-approve-${b.id}`)
+                    }
+                    title={
+                      b.subsidiary_is_active === false
+                        ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
+                        : undefined
+                    }
+                    onClick={() =>
+                      guard.run(`distribution-preview-${b.id}`, async () => {
+                        clearMessages();
+                        try {
+                          const res = await apiFetch(
+                            "/api/distributions/preview/",
+                            {
+                              method: "POST",
+                              body: JSON.stringify({ budget_id: b.id }),
+                            },
+                            token
+                          );
+                          setPreviewData(res);
+                        } catch (err: any) {
+                          setErrorMsg(err.message);
+                        }
+                      })
+                    }
+                  >
+                    {guard.isBusy(`distribution-preview-${b.id}`)
+                      ? "جارٍ تحميل المعاينة…"
+                      : `معاينة واعتماد توزيع ${b.subsidiary_name} (${b.fiscal_year})`}
+                  </button>
+                  {b.subsidiary_is_active === false && (
+                    <div className="muted" style={{ fontSize: "0.78rem", marginTop: "0.2rem" }}>
+                      الشركة مؤرشفة — ألغِ الأرشفة أولاً
+                    </div>
+                  )}
+                </div>
               ))}
             </div>
           )}
