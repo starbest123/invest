@@ -1208,7 +1208,8 @@ tfoot td {
 }
 
 /* Modal / Detail Card Overlay */
-.detail-modal-overlay {
+.detail-modal-overlay,
+.detail-modal-backdrop {
   position: fixed;
   inset: 0;
   background: rgba(13, 28, 46, 0.45);
