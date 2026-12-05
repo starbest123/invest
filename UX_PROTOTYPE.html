@@ -1,0 +1,3200 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>مجموعة KDS — النموذج التفاعلي لتجربة الاستخدام الجديدة (UX Redesign)</title>
+<style>
+  :root {
+    --navy-950: #0c1f33;
+    --navy-900: #102a43;
+    --navy-800: #1a365d;
+    --navy-700: #243b53;
+    --primary: #1d4ed8;
+    --primary-hover: #1e40af;
+    --primary-soft: #eff6ff;
+    --bg: #f4f6f9;
+    --surface: #ffffff;
+    --surface-muted: #f8fafc;
+    --border: #dbe3ec;
+    --border-strong: #c2cedb;
+    --text: #102a43;
+    --text-muted: #486581;
+    --text-subtle: #627d98;
+    --success: #047857;
+    --success-bg: #ecfdf5;
+    --success-border: #a7f3d0;
+    --warn: #b45309;
+    --warn-bg: #fffbeb;
+    --warn-border: #fde68a;
+    --danger: #b91c1c;
+    --danger-bg: #fef2f2;
+    --danger-border: #fecaca;
+    --radius: 10px;
+    --radius-sm: 7px;
+    --shadow-sm: 0 1px 2px rgba(16,42,67,.06);
+    --shadow-md: 0 8px 24px rgba(16,42,67,.12);
+    --shadow-lg: 0 20px 44px rgba(16,42,67,.2);
+    --sidebar-w: 252px;
+    --topbar-h: 62px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    font-family: "Cairo", "Segoe UI", Tahoma, "IBM Plex Sans Arabic", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 15px;
+    line-height: 1.55;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select, textarea { font-family: inherit; font-size: 14px; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2.5px solid var(--primary); outline-offset: 2px; }
+  .num { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; display: inline-block; }
+
+  /* Layout Shell */
+  .app-shell { display: flex; min-height: 100vh; }
+  .sidebar {
+    width: var(--sidebar-w);
+    background: var(--navy-900);
+    color: #e2e8f0;
+    position: fixed; top: 0; right: 0; bottom: 0;
+    display: flex; flex-direction: column;
+    z-index: 40;
+    transition: transform .22s ease;
+  }
+  .sidebar-brand {
+    display: flex; align-items: center; gap: 11px;
+    padding: 16px 18px;
+    border-bottom: 1px solid rgba(255,255,255,.1);
+  }
+  .brand-mark {
+    width: 36px; height: 36px; border-radius: 9px;
+    background: var(--primary); color: #fff;
+    display: grid; place-items: center;
+    font-weight: 800; font-size: 17px; flex-shrink: 0;
+  }
+  .brand-title { font-weight: 700; font-size: 15px; color: #fff; }
+  .brand-sub { font-size: 11.5px; color: #9fb3c8; }
+  .sidebar-close {
+    display: none; margin-right: auto; background: transparent;
+    border: 0; color: #cbd5e1; font-size: 18px; padding: 4px 8px;
+  }
+  .sidebar-nav { flex: 1; overflow-y: auto; padding: 14px 10px; }
+  .nav-group-label {
+    font-size: 11px; font-weight: 700; color: #829ab1;
+    padding: 10px 10px 4px; letter-spacing: .02em;
+  }
+  .nav-item {
+    width: 100%; display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; padding: 10px 12px; margin-bottom: 3px;
+    border: 0; border-radius: 8px; background: transparent;
+    color: #d9e2ec; text-align: right; font-weight: 500;
+    transition: background .15s, color .15s;
+  }
+  .nav-item:hover { background: rgba(255,255,255,.08); color: #fff; }
+  .nav-item.active { background: var(--primary); color: #fff; font-weight: 700; }
+  .nav-item-main { display: flex; align-items: center; gap: 9px; }
+  .nav-badge {
+    background: rgba(255,255,255,.16); color: #fff;
+    font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
+  }
+  .nav-badge.warn { background: #d97706; }
+  .sidebar-footer {
+    border-top: 1px solid rgba(255,255,255,.1);
+    padding: 10px;
+  }
+  .sidebar-backdrop {
+    display: none; position: fixed; inset: 0;
+    background: rgba(12,31,51,.5); z-index: 35;
+  }
+
+  /* Main Area */
+  .app-main {
+    flex: 1; margin-right: var(--sidebar-w);
+    display: flex; flex-direction: column; min-width: 0;
+  }
+  .topbar {
+    position: sticky; top: 0; z-index: 30;
+    min-height: var(--topbar-h);
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 8px 22px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .topbar-start, .topbar-end { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .menu-toggle {
+    display: none; align-items: center; gap: 6px;
+    background: var(--surface-muted); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 11px; color: var(--text); font-weight: 600;
+  }
+  .scope-bar {
+    display: flex; align-items: center; gap: 6px;
+    background: var(--surface-muted); border: 1px solid var(--border);
+    border-radius: 8px; padding: 4px 8px;
+  }
+  .scope-bar label { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+  .scope-bar select {
+    border: 0; background: transparent; color: var(--text);
+    font-weight: 700; font-size: 13px; padding: 3px 4px;
+  }
+  .scope-sep { width: 1px; height: 18px; background: var(--border); }
+  .search-trigger {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--surface-muted); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 12px; color: var(--text-muted);
+    min-width: 190px; justify-content: space-between;
+  }
+  .search-trigger:hover { border-color: var(--border-strong); color: var(--text); }
+  .kbd {
+    font-size: 11px; font-weight: 700; color: var(--text-subtle);
+    background: #fff; border: 1px solid var(--border); border-radius: 5px;
+    padding: 1px 6px; direction: ltr;
+  }
+  .pill-btn {
+    display: inline-flex; align-items: center; gap: 7px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 11px; color: var(--text); font-weight: 600; font-size: 13px;
+  }
+  .pill-btn:hover { background: var(--surface-muted); }
+  .count-chip {
+    background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn-border);
+    font-weight: 800; font-size: 12px; padding: 0 7px; border-radius: 999px;
+  }
+  .count-chip.zero { background: var(--surface-muted); color: var(--text-subtle); border-color: var(--border); }
+  .role-switch {
+    display: flex; align-items: center; gap: 4px;
+    background: var(--primary-soft); border: 1px solid #bfdbfe;
+    border-radius: 8px; padding: 3px;
+  }
+  .role-btn {
+    border: 0; background: transparent; color: var(--navy-800);
+    padding: 4px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 600;
+  }
+  .role-btn.active { background: var(--primary); color: #fff; }
+
+  /* Prototype Banner */
+  .proto-banner {
+    background: #f0f4f8; border-bottom: 1px solid var(--border);
+    padding: 7px 22px; font-size: 12.5px; color: var(--text-muted);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+
+  /* Page Content */
+  .page-wrap { padding: 22px 26px 48px; max-width: 1320px; width: 100%; margin: 0 auto; }
+  .page-header {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+    flex-wrap: wrap; margin-bottom: 18px;
+  }
+  .page-title { margin: 0; font-size: 22px; font-weight: 800; color: var(--navy-900); }
+  .page-sub { margin: 3px 0 0; font-size: 13.5px; color: var(--text-muted); }
+  .page-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    border-radius: var(--radius-sm); padding: 9px 15px;
+    font-weight: 700; font-size: 13.5px; border: 1px solid transparent;
+    transition: background .15s, border-color .15s, opacity .15s;
+    white-space: nowrap;
+  }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+  .btn-secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); }
+  .btn-secondary:hover:not(:disabled) { background: var(--surface-muted); }
+  .btn-ghost { background: transparent; color: var(--primary); padding: 6px 10px; }
+  .btn-ghost:hover:not(:disabled) { background: var(--primary-soft); }
+  .btn-danger { background: var(--danger); color: #fff; }
+  .btn-danger-outline { background: #fff; color: var(--danger); border-color: var(--danger-border); }
+  .btn-danger-outline:hover:not(:disabled) { background: var(--danger-bg); }
+  .btn-success { background: var(--success); color: #fff; }
+  .btn-sm { padding: 6px 11px; font-size: 12.5px; }
+
+  /* Cards & Panels */
+  .panel {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 18px 20px;
+    box-shadow: var(--shadow-sm); margin-bottom: 18px;
+  }
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; margin-bottom: 14px;
+  }
+  .panel-title { margin: 0; font-size: 15.5px; font-weight: 800; color: var(--navy-900); }
+  .panel-sub { margin: 2px 0 0; font-size: 12.5px; color: var(--text-muted); }
+
+  /* Next-Step Strip (Operator Pattern) */
+  .next-step-strip {
+    background: linear-gradient(to left, #eff6ff, #ffffff);
+    border: 1px solid #bfdbfe; border-right: 4px solid var(--primary);
+    border-radius: var(--radius); padding: 14px 18px;
+    margin-bottom: 18px;
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  }
+  .next-step-strip.success {
+    background: linear-gradient(to left, #ecfdf5, #ffffff);
+    border-color: var(--success-border); border-right-color: var(--success);
+  }
+  .next-step-strip.warn {
+    background: linear-gradient(to left, #fffbeb, #ffffff);
+    border-color: var(--warn-border); border-right-color: var(--warn);
+  }
+  .next-step-kicker { font-size: 11.5px; font-weight: 800; color: var(--primary); margin-bottom: 2px; }
+  .next-step-strip.success .next-step-kicker { color: var(--success); }
+  .next-step-strip.warn .next-step-kicker { color: var(--warn); }
+  .next-step-title { font-size: 15px; font-weight: 800; color: var(--navy-900); }
+  .next-step-reason { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+  .next-step-consequence { font-size: 12px; color: var(--text-subtle); margin-top: 4px; }
+
+  /* KPI Grid — always balanced (4 -> 2 -> 1) */
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+  .kpi-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kpi-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 15px 16px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .kpi-label { font-size: 12.5px; font-weight: 700; color: var(--text-muted); }
+  .kpi-value { font-size: 20px; font-weight: 800; color: var(--navy-900); }
+  .kpi-value.positive { color: var(--success); }
+  .kpi-value.negative { color: var(--danger); }
+  .kpi-meta { font-size: 12px; color: var(--text-subtle); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .source-link {
+    background: transparent; border: 0; color: var(--primary);
+    font-size: 11.5px; font-weight: 700; padding: 2px 5px; border-radius: 4px;
+  }
+  .source-link:hover { background: var(--primary-soft); }
+
+  /* Badges */
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11.5px; font-weight: 700; padding: 2px 9px;
+    border-radius: 999px; white-space: nowrap;
+  }
+  .badge-neutral { background: #eef2f6; color: #334e68; }
+  .badge-info { background: #eff6ff; color: #1d4ed8; }
+  .badge-success { background: var(--success-bg); color: var(--success); }
+  .badge-warn { background: var(--warn-bg); color: var(--warn); }
+  .badge-danger { background: var(--danger-bg); color: var(--danger); }
+
+  /* Tabs & Stepper */
+  .tabs-bar {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    border-bottom: 1px solid var(--border); margin-bottom: 18px; padding-bottom: 0;
+  }
+  .tab-btn {
+    border: 0; background: transparent; color: var(--text-muted);
+    padding: 10px 16px; font-weight: 700; font-size: 14px;
+    border-bottom: 2.5px solid transparent; margin-bottom: -1px;
+    display: inline-flex; align-items: center; gap: 8px;
+  }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+  .pipeline-bar {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+    margin-bottom: 18px;
+  }
+  .pipeline-step {
+    background: var(--surface); border: 1.5px solid var(--border);
+    border-radius: var(--radius); padding: 12px 15px;
+    text-align: right; display: flex; align-items: center; gap: 11px;
+  }
+  .pipeline-step.active { border-color: var(--primary); background: var(--primary-soft); }
+  .pipeline-step.done { border-color: var(--success-border); }
+  .step-num {
+    width: 28px; height: 28px; border-radius: 50%;
+    background: #e2e8f0; color: var(--navy-900);
+    display: grid; place-items: center; font-weight: 800; font-size: 13px; flex-shrink: 0;
+  }
+  .pipeline-step.active .step-num { background: var(--primary); color: #fff; }
+  .pipeline-step.done .step-num { background: var(--success); color: #fff; }
+  .step-title { font-weight: 800; font-size: 14px; color: var(--navy-900); }
+  .step-desc { font-size: 12px; color: var(--text-muted); }
+
+  /* Tables */
+  .table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  table { width: 100%; border-collapse: collapse; background: var(--surface); }
+  th {
+    background: var(--surface-muted); color: var(--text-muted);
+    font-size: 12.5px; font-weight: 700; text-align: right;
+    padding: 10px 12px; border-bottom: 1px solid var(--border); white-space: nowrap;
+  }
+  td {
+    padding: 11px 12px; border-bottom: 1px solid #edf2f7;
+    font-size: 13.5px; vertical-align: middle;
+  }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr.clickable:hover { background: #f8fbff; cursor: pointer; }
+  tbody tr.row-selected { background: #eff6ff; }
+  tfoot td { background: var(--surface-muted); font-weight: 800; border-top: 1.5px solid var(--border-strong); }
+
+  /* Filter Toolbar */
+  .toolbar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap; margin-bottom: 12px;
+  }
+  .toolbar-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .input-inline {
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    padding: 7px 11px; background: var(--surface); color: var(--text); font-size: 13px;
+  }
+  .seg-pills { display: inline-flex; background: var(--surface-muted); border: 1px solid var(--border); border-radius: 8px; padding: 3px; gap: 2px; }
+  .seg-pill {
+    border: 0; background: transparent; color: var(--text-muted);
+    padding: 5px 12px; border-radius: 6px; font-size: 12.5px; font-weight: 700;
+  }
+  .seg-pill.active { background: var(--surface); color: var(--primary); box-shadow: var(--shadow-sm); }
+
+  /* Two-Column Grid */
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .grid-main-side { display: grid; grid-template-columns: 1.65fr 1fr; gap: 18px; }
+
+  /* Empty State */
+  .empty-state {
+    text-align: center; padding: 34px 20px; color: var(--text-muted);
+    background: var(--surface-muted); border-radius: var(--radius-sm);
+  }
+  .empty-state h4 { margin: 0 0 6px; color: var(--navy-900); font-size: 15px; }
+  .empty-state p { margin: 0 0 14px; font-size: 13px; }
+
+  /* Form Controls */
+  .form-field { margin-bottom: 14px; }
+  .form-field label { display: block; font-size: 13px; font-weight: 700; color: var(--navy-900); margin-bottom: 5px; }
+  .form-field input, .form-field select, .form-field textarea {
+    width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    padding: 9px 11px; background: #fff; color: var(--text);
+  }
+  .form-field input.invalid, .form-field select.invalid, .form-field textarea.invalid {
+    border-color: var(--danger); background: #fff8f8;
+  }
+  .field-hint { display: block; font-size: 12px; color: var(--text-subtle); margin-top: 4px; }
+  .field-error { display: block; font-size: 12px; font-weight: 700; color: var(--danger); margin-top: 4px; }
+  .req { color: var(--danger); margin-right: 2px; }
+  .impact-box {
+    background: var(--primary-soft); border: 1px solid #bfdbfe;
+    border-radius: var(--radius-sm); padding: 12px 14px; margin: 14px 0; font-size: 13px;
+  }
+  .impact-box.warn { background: var(--warn-bg); border-color: var(--warn-border); }
+  .impact-box.success { background: var(--success-bg); border-color: var(--success-border); }
+  .impact-box.danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
+  .impact-row { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px dashed rgba(16,42,67,.12); }
+  .impact-row:last-child { border-bottom: 0; }
+
+  /* Slide-Over Drawer */
+  .overlay-backdrop {
+    position: fixed; inset: 0; background: rgba(12,31,51,.48);
+    z-index: 60; display: flex; justify-content: flex-end;
+  }
+  .overlay-backdrop.center { justify-content: center; align-items: center; padding: 16px; }
+  .drawer {
+    width: 470px; max-width: 100%; height: 100%;
+    background: var(--surface); box-shadow: var(--shadow-lg);
+    display: flex; flex-direction: column;
+  }
+  .modal-box {
+    width: 640px; max-width: 100%; max-height: 90vh;
+    background: var(--surface); border-radius: 12px;
+    box-shadow: var(--shadow-lg); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .overlay-head {
+    padding: 16px 20px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  }
+  .overlay-head h3 { margin: 0; font-size: 16.5px; font-weight: 800; color: var(--navy-900); }
+  .overlay-head p { margin: 3px 0 0; font-size: 12.5px; color: var(--text-muted); }
+  .close-x {
+    border: 0; background: var(--surface-muted); color: var(--text);
+    width: 32px; height: 32px; border-radius: 7px; font-size: 16px; flex-shrink: 0;
+  }
+  .close-x:hover { background: #e2e8f0; }
+  .overlay-body { padding: 18px 20px; overflow-y: auto; flex: 1; }
+  .overlay-foot {
+    padding: 14px 20px; border-top: 1px solid var(--border);
+    background: var(--surface-muted);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+
+  /* Wizard Steps */
+  .wiz-steps { display: flex; gap: 8px; margin-bottom: 16px; }
+  .wiz-pill {
+    flex: 1; padding: 8px 10px; border-radius: 7px; font-size: 12.5px; font-weight: 700;
+    background: var(--surface-muted); color: var(--text-muted); border: 1px solid var(--border); text-align: center;
+  }
+  .wiz-pill.active { background: var(--primary-soft); color: var(--primary); border-color: #93c5fd; }
+  .wiz-pill.done { background: var(--success-bg); color: var(--success); border-color: var(--success-border); }
+
+  /* Type Choice Cards */
+  .choice-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 14px; }
+  .choice-card {
+    border: 1.5px solid var(--border); border-radius: 8px; padding: 10px;
+    background: #fff; text-align: right;
+  }
+  .choice-card.active { border-color: var(--primary); background: var(--primary-soft); }
+  .choice-card strong { display: block; font-size: 13px; color: var(--navy-900); }
+  .choice-card span { font-size: 11.5px; color: var(--text-muted); }
+  .budget-group-row td {
+    background: #f1f5f9; font-weight: 800; font-size: 12.5px;
+    color: var(--navy-800); padding: 7px 12px; border-top: 1px solid var(--border);
+  }
+
+  /* Disclosure */
+  details.quiet-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); margin-bottom: 18px;
+  }
+  details.quiet-box summary {
+    padding: 13px 18px; font-weight: 700; cursor: pointer; list-style: none;
+    display: flex; align-items: center; justify-content: space-between; color: var(--navy-900);
+  }
+  details.quiet-box .details-body { padding: 0 18px 18px; }
+
+  /* Toast */
+  .toast-wrap {
+    position: fixed; top: 72px; left: 20px; z-index: 90;
+    display: flex; flex-direction: column; gap: 8px; max-width: 380px;
+    pointer-events: none;
+  }
+  .toast {
+    background: var(--navy-900); color: #fff; padding: 12px 16px;
+    border-radius: 9px; box-shadow: var(--shadow-md);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13.5px;
+    pointer-events: auto;
+  }
+  .toast.success { background: #065f46; }
+  .toast.error { background: #991b1b; }
+  .toast button { background: transparent; border: 0; color: #fff; font-weight: 700; }
+
+  /* Reports Layout */
+  .reports-layout { display: grid; grid-template-columns: 270px 1fr; gap: 18px; align-items: start; }
+  .report-cat { font-size: 11.5px; font-weight: 800; color: var(--text-subtle); padding: 8px 8px 4px; }
+  .report-nav-btn {
+    width: 100%; text-align: right; border: 0; background: transparent;
+    padding: 8px 10px; border-radius: 7px; color: var(--text); font-size: 13px; font-weight: 600;
+  }
+  .report-nav-btn:hover { background: var(--surface-muted); }
+  .report-nav-btn.active { background: var(--primary-soft); color: var(--primary); font-weight: 700; }
+
+  /* A4 Statement */
+  .a4-sheet {
+    background: #fff; border: 1px solid var(--border-strong); border-radius: 8px;
+    padding: 26px 28px; max-width: 820px; margin: 0 auto;
+  }
+
+  /* Budget Editor Sticky Bar */
+  .sticky-eq {
+    position: sticky; top: calc(var(--topbar-h) + 6px); z-index: 20;
+    background: var(--surface); border: 1px solid #bfdbfe;
+    border-radius: var(--radius); padding: 12px 16px; margin-bottom: 16px;
+    box-shadow: var(--shadow-sm);
+  }
+  .budget-input {
+    width: 130px; padding: 6px 9px; border: 1px solid var(--border-strong);
+    border-radius: 6px; direction: ltr; text-align: left; font-variant-numeric: tabular-nums;
+  }
+
+  /* Responsive */
+  @media (max-width: 1080px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-main-side, .grid-2, .reports-layout { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 860px) {
+    .sidebar { transform: translateX(100%); visibility: hidden; }
+    .sidebar.open { transform: translateX(0); visibility: visible; }
+    .sidebar-close { display: inline-block; }
+    .sidebar-backdrop.open { display: block; }
+    .app-main { margin-right: 0; }
+    .menu-toggle { display: inline-flex; padding: 6px 9px; font-size: 13px; }
+    .pipeline-bar { grid-template-columns: 1fr; }
+    .choice-cards { grid-template-columns: 1fr; }
+    .page-wrap { padding: 14px 12px 40px; }
+    .topbar { padding: 8px 12px; gap: 6px; }
+    .scope-bar label { display: none; }
+    .pill-btn .pending-label { display: none; }
+    .role-btn { padding: 3px 7px; font-size: 11.5px; }
+    .search-trigger { min-width: auto; padding: 6px 9px; }
+    .search-trigger .search-text, .search-trigger .kbd { display: none; }
+  }
+  @media (max-width: 520px) {
+    .kpi-grid, .kpi-grid.cols-3 { grid-template-columns: 1fr; }
+  }
+  @media print {
+    .sidebar, .topbar, .proto-banner, .no-print { display: none !important; }
+    .app-main { margin-right: 0 !important; }
+    .a4-sheet { border: 0; padding: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="app-shell" id="app">
+  <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleSidebar(false)"></div>
+
+  <!-- Sidebar: 7 Task-Based Destinations + Admin Footer -->
+  <aside class="sidebar" id="sidebar" aria-label="القائمة الرئيسية الجديدة">
+    <div class="sidebar-brand">
+      <div class="brand-mark" aria-hidden="true">K</div>
+      <div>
+        <div class="brand-title">مجموعة KDS</div>
+        <div class="brand-sub">النظام المالي المجمّع</div>
+      </div>
+      <button type="button" class="sidebar-close" aria-label="إغلاق القائمة" onclick="toggleSidebar(false)">✕</button>
+    </div>
+
+    <nav class="sidebar-nav" id="sidebarNav"></nav>
+
+    <div class="sidebar-footer" id="sidebarFooter"></div>
+  </aside>
+
+  <!-- Main Column -->
+  <div class="app-main">
+    <header class="topbar">
+      <div class="topbar-start">
+        <button type="button" class="menu-toggle" onclick="toggleSidebar(true)" aria-label="فتح القائمة">☰ القائمة</button>
+        <div class="scope-bar" id="globalScopeBar">
+          <label for="fySelect">السنة:</label>
+          <select id="fySelect" onchange="setGlobalFy(this.value)">
+            <option value="2026" selected>2026</option>
+          </select>
+          <span class="scope-sep"></span>
+          <label for="subSelect">النطاق:</label>
+          <select id="subSelect" onchange="setGlobalSub(this.value)">
+            <option value="all">المجموعة كاملة</option>
+            <option value="2">KDS</option>
+            <option value="3">5G</option>
+            <option value="4">PHONIST</option>
+            <option value="5">TIRGET</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="topbar-end">
+        <button type="button" class="search-trigger" onclick="openGlobalSearch()" aria-label="البحث الشامل (Ctrl+K)">
+          <span>🔍 <span class="search-text">بحث سريع أو إجراء…</span></span>
+          <span class="kbd">Ctrl K</span>
+        </button>
+
+        <button type="button" class="pill-btn" onclick="openPendingDrawer()" id="pendingBtn" aria-label="معاملات بانتظار الاعتماد">
+          <span class="pending-label">بانتظار الاعتماد</span>
+          <span class="count-chip" id="pendingCountChip">1</span>
+        </button>
+
+        <div class="role-switch" role="group" aria-label="تبديل الدور للتجربة">
+          <button type="button" class="role-btn active" id="roleAdminBtn" onclick="setRole('admin')">مدير النظام</button>
+          <button type="button" class="role-btn" id="rolePartnerBtn" onclick="setRole('partner')">شريك جهد</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="proto-banner no-print">
+      <span><strong>نموذج تفاعلي مستقل (UX Redesign Prototype):</strong> جرّب التنقل الجديد (7 وجهات بدل 12)، وتبديل الدور، ومعالج رأس المال الموحد، والميزانية الحية، والأدراج الجانبية. لا يكتب أي شيء في قاعدة البيانات.</span>
+      <span id="scopeHonestyBadge" class="badge badge-info">النطاق نشط على هذه الشاشة</span>
+    </div>
+
+    <main class="page-wrap" id="pageContent" tabindex="-1"></main>
+  </div>
+</div>
+
+<!-- Overlay Container (Drawer or Modal) -->
+<div id="overlayRoot"></div>
+
+<!-- Toast Container -->
+<div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
+
+<script>
+// =========================================================================
+// Realistic Seed State (aligned with real GROUP KDS 2026 figures)
+// =========================================================================
+const state = {
+  role: "admin", // "admin" | "partner"
+  screen: "N01",
+  fy: "2026",
+  scopeSub: "all", // "all" | subsidiary id string
+  // Sub-tabs
+  cycleStage: "budgets", // budgets | distributions | entitlements
+  editingBudgetId: null,
+  budgetDirty: false,
+  budgetDraftCash: 5200000,
+  budgetDraftSuppliers: 0,
+  capitalTab: "investors", // investors | pool | allocations
+  opsTab: "assets", // assets | loans
+  zakatTab: "partners", // partners | advances
+  structTab: "companies", // companies | partners
+  partnerFilter: "all", // all | money | effort
+  reportsTab: "catalog", // catalog | statement | audit
+  selectedReport: "companies",
+  stmtPartnerId: 1,
+  reportFilters: { company: "", participant: "", month: "", kind: "", status: "" },
+  auditSearch: "",
+  auditObj: "",
+  adminTab: "settings", // settings | years | users | import
+  distFilter: "all", // all | profit | loss
+
+  // Data
+  subsidiaries: [
+    { id: 2, name: "KDS", sector: "التقنية والخدمات", founded: "2020/03/20", effort: 60, money: 40, allocated: 4750000, active: true, splitHistory: [{ from: "2020/03/20", to: "سارٍ", effort: 60, money: 40, ref: "قرار-تأسيس-2020" }] },
+    { id: 3, name: "5G", sector: "الاتصالات", founded: "2021/01/15", effort: 65, money: 35, allocated: 6120000, active: true, splitHistory: [{ from: "2021/01/15", to: "سارٍ", effort: 65, money: 35, ref: "قرار-تأسيس-2021" }] },
+    { id: 4, name: "PHONIST", sector: "تجارة الهواتف", founded: "2022/04/10", effort: 60, money: 40, allocated: 5320000, active: true, splitHistory: [{ from: "2022/04/10", to: "سارٍ", effort: 60, money: 40, ref: "قرار-تأسيس-2022" }] },
+    { id: 5, name: "TIRGET", sector: "التوزيع والتسويق", founded: "2023/02/01", effort: 70, money: 30, allocated: 2400000, active: true, splitHistory: [{ from: "2023/02/01", to: "سارٍ", effort: 70, money: 30, ref: "قرار-تأسيس-2023" }] },
+  ],
+  unallocatedPool: 0,
+  participants: [
+    { id: 1, name: "مصباح كمال", kind: "effort_and_money", capital: 4750000, unalloc: 0, since: "2020/03/20", efforts: [{ subId: 2, pct: 50 }, { subId: 4, pct: 50 }] },
+    { id: 2, name: "شقبقب صالح", kind: "effort_and_money", capital: 5170000, unalloc: 0, since: "2020/03/20", efforts: [{ subId: 2, pct: 50 }, { subId: 3, pct: 100 }] },
+    { id: 3, name: "مصباح ياسين", kind: "money_only", capital: 3620000, unalloc: 0, since: "2021/01/15", efforts: [] },
+    { id: 4, name: "العلواني عبد الله", kind: "effort_and_money", capital: 2340000, unalloc: 0, since: "2021/06/01", efforts: [{ subId: 4, pct: 50 }] },
+    { id: 5, name: "بن علي كريم", kind: "effort_only", capital: 0, unalloc: 0, since: "2023/02/01", efforts: [{ subId: 5, pct: 100 }] },
+    { id: 6, name: "نجار فافة", kind: "money_only", capital: 2710000, unalloc: 0, since: "2022/01/10", efforts: [] },
+  ],
+  capitalMovements: [
+    { date: "2026/01/01", partner: "مصباح كمال", kind: "رصيد افتتاحي", amount: 4750000, days: 365, weight: 100, ref: "ترحيل-2026" },
+    { date: "2026/01/01", partner: "شقبقب صالح", kind: "رصيد افتتاحي", amount: 5170000, days: 365, weight: 100, ref: "ترحيل-2026" },
+    { date: "2026/01/01", partner: "مصباح ياسين", kind: "رصيد افتتاحي", amount: 3620000, days: 365, weight: 100, ref: "ترحيل-2026" },
+    { date: "2026/01/01", partner: "العلواني عبد الله", kind: "رصيد افتتاحي", amount: 2340000, days: 365, weight: 100, ref: "ترحيل-2026" },
+    { date: "2026/01/01", partner: "نجار فافة", kind: "رصيد افتتاحي", amount: 2710000, days: 365, weight: 100, ref: "ترحيل-2026" },
+  ],
+  allocMovements: [
+    { date: "2026/01/01", partner: "مصباح كمال", sub: "KDS", desc: "تخصيص افتتاحي", amount: 4750000, days: 365, ref: "ترحيل-2026" },
+    { date: "2026/01/01", partner: "شقبقب صالح", sub: "5G", desc: "تخصيص افتتاحي", amount: 6120000, days: 365, ref: "ترحيل-2026" },
+    { date: "2026/01/01", partner: "مصباح ياسين", sub: "PHONIST", desc: "تخصيص افتتاحي", amount: 5320000, days: 365, ref: "ترحيل-2026" },
+    { date: "2026/01/01", partner: "نجار فافة", sub: "TIRGET", desc: "تخصيص افتتاحي", amount: 2400000, days: 365, ref: "ترحيل-2026" },
+  ],
+  budgets: [
+    { id: 101, subId: 2, subName: "KDS", fy: "2026", version: 1, kind: "أصلية", status: "submitted", cash: 5200000, suppliers: 0, capital: 4750000, beforeGrants: 450000, grants: 9000, netResult: 441000, prevResult: 390000, distributed: false },
+    { id: 102, subId: 3, subName: "5G", fy: "2026", version: 1, kind: "أصلية", status: "draft", cash: 6120000, suppliers: 0, capital: 6120000, beforeGrants: 0, grants: 0, netResult: 0, prevResult: 410000, distributed: false },
+  ],
+  distributions: [],
+  entitlements: [],
+  payments: [],
+  assets: [
+    { id: 1, subId: 2, subName: "KDS", cat: "معدات النقل", name: "شاحنة توزيع 1", value: 120000, date: "2026/01/01", life: 4, yearly: 29979.47, net: 90020.53, status: "approved" },
+  ],
+  loans: [
+    { id: 1, lenderId: 2, lenderName: "KDS", borrowerId: 3, borrowerName: "5G", date: "2026/04/01", amount: 100000, remaining: 60000, reason: "تمويل تشغيلي", status: "active" },
+    { id: 2, lenderId: 3, lenderName: "5G", borrowerId: 4, borrowerName: "PHONIST", date: "2026/02/10", amount: 50000, remaining: 0, reason: "تغطية مخزون", status: "settled" },
+  ],
+  zakatRows: [
+    { id: 1, partner: "مصباح كمال", fy: "2026", status: "draft_incomplete", own: 4750000, nonZakat: 90020.53, base: 4659979.47, due: 121159.47, advShare: 15000, remaining: 106159.47, carryOut: 0 },
+    { id: 2, partner: "شقبقب صالح", fy: "2026", status: "draft_incomplete", own: 5170000, nonZakat: 0, base: 5170000, due: 134420, advShare: 17000, remaining: 117420, carryOut: 0 },
+    { id: 3, partner: "مصباح ياسين", fy: "2026", status: "draft_incomplete", own: 3620000, nonZakat: 0, base: 3620000, due: 94120, advShare: 10000, remaining: 84120, carryOut: 0 },
+    { id: 4, partner: "العلواني عبد الله", fy: "2026", status: "draft_incomplete", own: 2340000, nonZakat: 0, base: 2340000, due: 60840, advShare: 8000, remaining: 52840, carryOut: 0 },
+  ],
+  zakatAdvances: [
+    { id: 1, subName: "KDS", amount: 50000, date: "2026/06/01", fy: "2026" },
+  ],
+  auditLogs: [
+    { id: 56, at: "2026/12/05 15:25", actor: "admin", action: "تقديم ميزانية للاعتماد", obj: "ميزانية", objId: 101, reason: "استكمال بنود 2026", ref: "—", eff: "2026/12/31", oldVal: { "الحالة": "مسودة", "الخزينة": "0.00 د.ج" }, newVal: { "الحالة": "مقدّمة", "الخزينة": "5,200,000.00 د.ج" } },
+    { id: 55, at: "2026/06/01 10:12", actor: "admin", action: "تسجيل تسبيق زكاة", obj: "تسبيق زكاة", objId: 1, reason: "تسبيق نصف سنوي", ref: "زكاة-2026", eff: "2026/06/01", oldVal: null, newVal: { "الشركة الدافعة": "KDS", "المبلغ": "50,000.00 د.ج" } },
+    { id: 54, at: "2026/04/15 14:05", actor: "admin", action: "تسديد سلفة جزئي", obj: "سلفة", objId: 1, reason: "دفعة أولى", ref: "—", eff: "2026/04/15", oldVal: { "المتبقي": "100,000.00 د.ج" }, newVal: { "المتبقي": "60,000.00 د.ج" } },
+    { id: 53, at: "2026/01/01 09:00", actor: "admin", action: "إضافة أصل ثابت", obj: "أصل", objId: 1, reason: "تجهيز أسطول النقل", ref: "أصل-2026", eff: "2026/01/01", oldVal: null, newVal: { "الاسم": "شاحنة توزيع 1", "القيمة": "120,000.00 د.ج", "المدة": "4 سنوات" } },
+  ],
+  settings: [
+    { key: "nisab", label: "نصاب الزكاة للسنة", type: "money", unit: "د.ج", val: "850,000.00 د.ج", raw: "850000", ver: 1, eff: "2026/01/01" },
+    { key: "zakat_rate", label: "نسبة الزكاة الشرعية", type: "percent", unit: "%", val: "2.60%", raw: "2.6", ver: 1, eff: "2026/01/01" },
+    { key: "grant_rate_staff", label: "نسبة منح الموظفين", type: "percent", unit: "%", val: "1.00%", raw: "1", ver: 1, eff: "2026/01/01" },
+    { key: "grant_rate_charity", label: "نسبة المشاريع الخيرية", type: "percent", unit: "%", val: "1.00%", raw: "1", ver: 1, eff: "2026/01/01" },
+    { key: "withdraw_deadline", label: "آخر موعد لسحب الأرباح", type: "mmdd", unit: "شهر-يوم", val: "08-01 (1 أوت)", raw: "08-01", ver: 1, eff: "2026/01/01" },
+    { key: "withdraw_grace_days", label: "مهلة السحب بعد الاعتماد المتأخر", type: "days", unit: "يوماً", val: "30 يوماً", raw: "30", ver: 1, eff: "2026/01/01" },
+    { key: "reconciliation_diff_threshold", label: "حد تنبيه مطابقة النتيجة", type: "percent", unit: "%", val: "20.00%", raw: "20", ver: 1, eff: "2026/01/01" },
+  ],
+  fiscalYears: [
+    { label: "2026", start: "2026/01/01", end: "2026/12/31", days: 365 },
+  ],
+  users: [
+    { id: 1, username: "admin", role: "مدير النظام", person: "—", active: true },
+    { id: 2, username: "karim_partner", role: "شريك جهد", person: "بن علي كريم", active: true },
+  ],
+};
+
+// =========================================================================
+// Helpers: Money formatting, Authentic DateField (ddmmyyyy -> yyyy/mm/dd)
+// =========================================================================
+function fmtDzd(val) {
+  const n = Number(val || 0);
+  const abs = Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `<span class="num">${n < 0 ? "-" : ""}${abs}</span> د.ج`;
+}
+function fmtPlainDzd(val) {
+  const n = Number(val || 0);
+  return `${n < 0 ? "-" : ""}${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} د.ج`;
+}
+function totalPool() {
+  return state.subsidiaries.reduce((s, c) => s + c.allocated, 0) + state.unallocatedPool;
+}
+function totalAllocated() {
+  return state.subsidiaries.reduce((s, c) => s + c.allocated, 0);
+}
+function pendingItems() {
+  const items = [];
+  state.budgets.filter(b => b.status === "submitted").forEach(b => {
+    items.push({ id: `b-${b.id}`, title: `اعتماد ميزانية ${b.subName} (${b.fy})`, sub: `النتيجة قبل المنح: ${fmtPlainDzd(b.beforeGrants)}`, action: () => openBudget(b.id) });
+  });
+  state.budgets.filter(b => b.status === "approved" && !b.distributed).forEach(b => {
+    items.push({ id: `d-${b.id}`, title: `اعتماد توزيع أرباح ${b.subName} (${b.fy})`, sub: `النتيجة الصافية: ${fmtPlainDzd(b.netResult)}`, action: () => { state.screen = "N02"; state.cycleStage = "distributions"; render(); } });
+  });
+  return items;
+}
+
+// Authentic DateField parser matching frontend/src/components/DateField.tsx
+function parseArabicDate(raw) {
+  const clean = String(raw || "").trim();
+  if (!clean) return { empty: true, complete: false, invalid: false };
+  let d, m, y;
+  if (/^\d{8}$/.test(clean)) {
+    d = +clean.slice(0, 2); m = +clean.slice(2, 4); y = +clean.slice(4, 8);
+  } else if (/^\d{1,2}[\/-]\d{1,2}[\/-]\d{4}$/.test(clean)) {
+    const p = clean.split(/[\/-]/); d = +p[0]; m = +p[1]; y = +p[2];
+  } else if (/^\d{4}[\/-]\d{1,2}[\/-]\d{1,2}$/.test(clean)) {
+    const p = clean.split(/[\/-]/); y = +p[0]; m = +p[1]; d = +p[2];
+  } else {
+    return { empty: false, complete: false, invalid: false };
+  }
+  if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) {
+    return { empty: false, complete: true, invalid: true };
+  }
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+    return { empty: false, complete: true, invalid: true };
+  }
+  const mm = String(m).padStart(2, "0"), dd = String(d).padStart(2, "0");
+  return { empty: false, complete: true, invalid: false, display: `${y}/${mm}/${dd}`, iso: `${y}-${mm}-${dd}` };
+}
+
+function attachDateField(inputId, errId, onValid) {
+  const el = document.getElementById(inputId);
+  const errEl = document.getElementById(errId);
+  if (!el) return;
+  const run = (isBlur) => {
+    const p = parseArabicDate(el.value);
+    if (p.empty) {
+      el.classList.remove("invalid"); if (errEl) errEl.textContent = "";
+      onValid && onValid("");
+      return;
+    }
+    if (p.invalid) {
+      el.classList.add("invalid");
+      if (errEl) errEl.textContent = "تاريخ غير صحيح. راجع الشهر واليوم (مثال: 2026/03/02).";
+      onValid && onValid("");
+      return;
+    }
+    if (!p.complete) {
+      if (isBlur) {
+        el.classList.add("invalid");
+        if (errEl) errEl.textContent = "التاريخ غير مكتمل. اكتب 8 أرقام مثل 02032026 أو 2026/03/02.";
+      }
+      onValid && onValid("");
+      return;
+    }
+    el.classList.remove("invalid"); if (errEl) errEl.textContent = "";
+    el.value = p.display;
+    onValid && onValid(p.display);
+  };
+  el.addEventListener("input", () => {
+    const p = parseArabicDate(el.value);
+    if (p.complete) run(false);
+    else if (errEl && errEl.textContent) { el.classList.remove("invalid"); errEl.textContent = ""; }
+  });
+  el.addEventListener("blur", () => run(true));
+}
+
+function showToast(msg, type = "success") {
+  const wrap = document.getElementById("toastWrap");
+  const t = document.createElement("div");
+  t.className = `toast ${type}`;
+  t.innerHTML = `<span>${msg}</span><button type="button" aria-label="إغلاق" onclick="this.parentElement.remove()">✕</button>`;
+  wrap.appendChild(t);
+  setTimeout(() => { if (t.parentElement) t.remove(); }, 5000);
+}
+
+function closeOverlay() {
+  document.getElementById("overlayRoot").innerHTML = "";
+}
+function toggleSidebar(open) {
+  document.getElementById("sidebar").classList.toggle("open", open);
+  document.getElementById("sidebarBackdrop").classList.toggle("open", open);
+}
+
+// =========================================================================
+// Navigation & Global Controls
+// =========================================================================
+const NAV_CONFIG = [
+  { group: "العمل والمتابعة", items: [
+    { key: "N01", label: "الرئيسية والمهام" },
+    { key: "N02", label: "الدورة السنوية", countFn: () => pendingItems().length },
+  ]},
+  { group: "رأس المال والعمليات", items: [
+    { key: "N03", label: "رأس المال" },
+    { key: "N04", label: "الأصول والسلف" },
+    { key: "N05", label: "الزكاة" },
+  ]},
+  { group: "الهيكل والتقارير", items: [
+    { key: "N06", label: "الهيكل والشركاء" },
+    { key: "N07", label: "التقارير والتدقيق" },
+  ]},
+];
+
+function go(screenKey) {
+  if (state.editingBudgetId && state.budgetDirty) {
+    if (!confirm("لديك تعديلات غير محفوظة في الميزانية. هل تريد المغادرة دون حفظ؟")) return;
+    state.budgetDirty = false;
+  }
+  state.editingBudgetId = null;
+  state.screen = screenKey;
+  toggleSidebar(false);
+  render();
+}
+
+function setRole(r) {
+  state.role = r;
+  if (r === "partner" && state.screen === "N08") state.screen = "N01";
+  document.getElementById("roleAdminBtn").classList.toggle("active", r === "admin");
+  document.getElementById("rolePartnerBtn").classList.toggle("active", r === "partner");
+  showToast(r === "admin" ? "تم التبديل إلى عرض: مدير النظام" : "تم التبديل إلى عرض: شريك جهد (صلاحيات مقيدة)", "info");
+  render();
+}
+function setGlobalFy(v) { state.fy = v; render(); }
+function setGlobalSub(v) { state.scopeSub = v; render(); }
+
+function renderSidebar() {
+  const nav = document.getElementById("sidebarNav");
+  nav.innerHTML = NAV_CONFIG.map(g => `
+    <div class="nav-group-label">${g.group}</div>
+    ${g.items.map(it => {
+      const cnt = it.countFn ? it.countFn() : 0;
+      return `<button type="button" class="nav-item ${state.screen === it.key ? "active" : ""}" aria-current="${state.screen === it.key ? "page" : "false"}" onclick="go('${it.key}')">
+        <span class="nav-item-main"><span>${it.label}</span></span>
+        ${cnt > 0 ? `<span class="nav-badge warn">${cnt}</span>` : ""}
+      </button>`;
+    }).join("")}
+  `).join("");
+
+  const foot = document.getElementById("sidebarFooter");
+  foot.innerHTML = `
+    ${state.role === "admin" ? `
+      <button type="button" class="nav-item ${state.screen === "N08" ? "active" : ""}" onclick="go('N08')">
+        <span class="nav-item-main"><span>إدارة النظام</span></span>
+      </button>
+    ` : ""}
+    <button type="button" class="nav-item" onclick="showToast('تم تسجيل الخروج بنجاح (محاكاة)', 'info')">
+      <span class="nav-item-main"><span>تسجيل الخروج</span></span>
+    </button>
+  `;
+
+  const pCount = pendingItems().length;
+  const chip = document.getElementById("pendingCountChip");
+  chip.textContent = pCount;
+  chip.className = `count-chip ${pCount === 0 ? "zero" : ""}`;
+
+  // Honest scope indicator
+  const scopedScreens = ["N01", "N02", "N03", "N04", "N05", "N07"];
+  const badge = document.getElementById("scopeHonestyBadge");
+  if (scopedScreens.includes(state.screen)) {
+    const subName = state.scopeSub === "all" ? "المجموعة كاملة" : (state.subsidiaries.find(s => String(s.id) === state.scopeSub)?.name || "");
+    badge.textContent = `النطاق المطبّق فعلياً: سنة ${state.fy} · ${subName}`;
+    badge.className = "badge badge-info";
+  } else {
+    badge.textContent = "هذه الشاشة على مستوى المجموعة كاملة (لا تتأثر بفلتر الفرعية)";
+    badge.className = "badge badge-neutral";
+  }
+}
+
+// =========================================================================
+// Screen N01 — الرئيسية والمهام
+// =========================================================================
+function renderN01() {
+  const subs = state.scopeSub === "all" ? state.subsidiaries : state.subsidiaries.filter(s => String(s.id) === state.scopeSub);
+  const scopeCap = subs.reduce((s, c) => s + c.allocated, 0) + (state.scopeSub === "all" ? state.unallocatedPool : 0);
+  const approvedNet = state.budgets
+    .filter(b => b.status === "approved" && (state.scopeSub === "all" || String(b.subId) === state.scopeSub))
+    .reduce((s, b) => s + b.netResult, 0);
+  const pendingEnt = state.entitlements.reduce((s, e) => s + e.remaining, 0);
+  const tasks = pendingItems();
+  const topTask = tasks[0];
+
+  return `
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">الرئيسية والمهام</h1>
+        <p class="page-sub">الوضع التنفيذي لسنة ${state.fy} — كل رقم قابل للتتبع وكل مهمة تفتح سجلها مباشرة.</p>
+      </div>
+      <div class="page-actions">
+        <button type="button" class="btn btn-secondary" onclick="openProfitSimulator()">محاكي الأرباح</button>
+        ${state.role === "admin" ? `<button type="button" class="btn btn-primary" onclick="go('N03'); setTimeout(openCapitalWizard, 40)">+ عملية رأسمالية</button>` : ""}
+      </div>
+    </div>
+
+    ${topTask ? `
+      <section class="next-step-strip">
+        <div>
+          <div class="next-step-kicker">الخطوة التالية الموصى بها (${tasks.length} ${tasks.length === 1 ? "مهمة معلقة" : "مهام معلقة"})</div>
+          <div class="next-step-title">${topTask.title}</div>
+          <div class="next-step-reason">${topTask.sub}</div>
+          <div class="next-step-consequence">الأثر: يفتح السجل المعني مباشرة لمراجعته واتخاذ القرار دون البحث في القوائم.</div>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="btn btn-primary" onclick="runPendingTask('${topTask.id}')">معالجة الآن ←</button>
+          ${tasks.length > 1 ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openPendingDrawer()">عرض كل المهام (${tasks.length})</button>` : ""}
+        </div>
+      </section>
+    ` : `
+      <section class="next-step-strip success">
+        <div>
+          <div class="next-step-kicker">حالة العمل اليوم</div>
+          <div class="next-step-title">لا توجد اعتمادات معلقة حالياً</div>
+          <div class="next-step-reason">جميع الميزانيات المقدَّمة والتوزيعات المعتمدة معالجة. يمكنك استكمال ميزانيات الفرعيات المتبقية.</div>
+        </div>
+        <button type="button" class="btn btn-secondary" onclick="go('N02')">فتح الدورة السنوية ←</button>
+      </section>
+    `}
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-top"><span class="kpi-label">${state.scopeSub === "all" ? "رأس المال المجمّع" : "رأس مال الفرعية"}</span><button type="button" class="source-link" onclick="openSourceDrawer('capital')">المصدر ↗</button></div>
+        <div class="kpi-value">${fmtDzd(scopeCap)}</div>
+        <div class="kpi-meta"><span class="badge ${state.unallocatedPool === 0 ? "badge-success" : "badge-warn"}">${state.unallocatedPool === 0 ? "متوازن 100%" : "غير مخصّص جزئياً"}</span><span>${subs.length} شركات</span></div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-top"><span class="kpi-label">النتيجة الصافية (${state.fy})</span><button type="button" class="source-link" onclick="openSourceDrawer('net')">المصدر ↗</button></div>
+        <div class="kpi-value ${approvedNet > 0 ? "positive" : ""}">${fmtDzd(approvedNet)}</div>
+        <div class="kpi-meta"><span class="badge ${approvedNet > 0 ? "badge-success" : "badge-neutral"}">${approvedNet > 0 ? "معتمدة بعد المنح" : "بانتظار الاعتماد"}</span><span>سنة ${state.fy}</span></div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-top"><span class="kpi-label">الاستحقاقات القائمة</span><button type="button" class="source-link" onclick="openSourceDrawer('ent')">المصدر ↗</button></div>
+        <div class="kpi-value">${fmtDzd(pendingEnt)}</div>
+        <div class="kpi-meta"><span class="badge ${pendingEnt > 0 ? "badge-warn" : "badge-success"}">${pendingEnt > 0 ? "قيد التوجيه/الدفع" : "مسوّاة"}</span><span>موعد السحب 08/01</span></div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-top"><span class="kpi-label">سلامة واتساق النظام</span><button type="button" class="source-link" onclick="openSourceDrawer('checks')">المصدر ↗</button></div>
+        <div class="kpi-value positive">6 / 6</div>
+        <div class="kpi-meta"><span class="badge badge-success">سليمة بالكامل</span><span>فحص آلي</span></div>
+      </div>
+    </section>
+
+    <div class="grid-main-side">
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">أداء الشركات الفرعية (${state.fy})</h2>
+            <p class="panel-sub">انقر على أي شركة لفتح ميزانيتها مباشرة (أو إنشاء مسودتها فوراً)</p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="go('N02')">كل الميزانيات ←</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>الشركة</th><th>رأس المال المخصّص</th><th>النتيجة الصافية</th><th>المردودية</th><th>الحالة</th></tr>
+            </thead>
+            <tbody>
+              ${subs.map(c => {
+                const b = state.budgets.find(x => x.subId === c.id);
+                const statusBadge = !b ? `<span class="badge badge-neutral">لم تُنشأ</span>`
+                  : b.status === "approved" ? `<span class="badge badge-success">معتمدة</span>`
+                  : b.status === "submitted" ? `<span class="badge badge-warn">مقدّمة للمطابقة</span>`
+                  : `<span class="badge badge-info">مسودة</span>`;
+                const net = b ? b.netResult : 0;
+                const roi = c.allocated > 0 ? ((net / c.allocated) * 100).toFixed(2) + "%" : "—";
+                return `<tr class="clickable" onclick="openOrStartBudget(${c.id})">
+                  <td><strong>${c.name}</strong><div style="font-size:11.5px;color:var(--text-subtle)">جهد ${c.effort}% · مال ${c.money}%</div></td>
+                  <td>${fmtDzd(c.allocated)}</td>
+                  <td style="font-weight:700;color:${net < 0 ? "var(--danger)" : net > 0 ? "var(--success)" : "inherit"}">${fmtDzd(net)}</td>
+                  <td><span class="num">${roi}</span></td>
+                  <td>${statusBadge}</td>
+                </tr>`;
+              }).join("")}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td>المجموع</td>
+                <td>${fmtDzd(subs.reduce((s, c) => s + c.allocated, 0))}</td>
+                <td>${fmtDzd(subs.reduce((s, c) => s + (state.budgets.find(x => x.subId === c.id)?.netResult || 0), 0))}</td>
+                <td colspan="2"></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">أحدث الحركات والسلف النشطة</h2>
+            <p class="panel-sub">ملخص سريع للنشاط المالي الأخير</p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="go('N03')">السجل الكامل ←</button>
+        </div>
+        ${state.capitalMovements.slice(0, 4).map(m => `
+          <div class="impact-row" style="padding:8px 0">
+            <div><strong style="font-size:13px">${m.partner}</strong><div style="font-size:11.5px;color:var(--text-subtle)">${m.kind} · <span class="num">${m.date}</span></div></div>
+            <div style="font-weight:700">${fmtDzd(m.amount)}</div>
+          </div>
+        `).join("")}
+        <hr style="border:0;border-top:1px solid var(--border);margin:12px 0" />
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+          <strong style="font-size:13px">السلف القائمة بين الفرعيات</strong>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="state.opsTab='loans';go('N04')">إدارة السلف</button>
+        </div>
+        ${state.loans.filter(l => l.status === "active").map(l => `
+          <div class="impact-row">
+            <span style="font-size:12.5px">${l.lenderName} ← ${l.borrowerName}</span>
+            <span style="font-weight:700;font-size:12.5px">متبقي ${fmtDzd(l.remaining)}</span>
+          </div>
+        `).join("") || `<div style="font-size:12.5px;color:var(--text-subtle)">لا توجد سلف قائمة حالياً.</div>`}
+      </section>
+    </div>
+
+    <details class="quiet-box">
+      <summary><span>تفاصيل فحوصات الاتساق الستة (6/6 سليمة) وخريطة تدفق رأس المال</span><span class="badge badge-success">عرض التفاصيل ▾</span></summary>
+      <div class="details-body">
+        <div class="grid-2">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>الفحص</th><th>الحالة</th><th>النتيجة</th></tr></thead>
+              <tbody>
+                <tr><td>توازن رأس المال والتخصيصات</td><td><span class="badge badge-success">سليمة</span></td><td>متوازن (${fmtDzd(totalPool())})</td></tr>
+                <tr><td>مجموع نسب الجهد (100%)</td><td><span class="badge badge-success">سليمة</span></td><td>جميع الفرعيات متوازنة</td></tr>
+                <tr><td>معادلة الميزانيات</td><td><span class="badge badge-success">سليمة</span></td><td>الفارق 0.00 د.ج</td></tr>
+                <tr><td>مجموع أنصبة التوزيع</td><td><span class="badge badge-success">سليمة</span></td><td>مطابق للنتيجة الصافية</td></tr>
+                <tr><td>سقف الاستحقاقات والمدفوعات</td><td><span class="badge badge-success">سليمة</span></td><td>لا تجاوزات</td></tr>
+                <tr><td>فصل صلاحية الاعتماد</td><td><span class="badge badge-success">سليمة</span></td><td>مطبق بالكامل</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div style="background:var(--surface-muted);border:1px solid var(--border);border-radius:8px;padding:14px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+              <strong>الشركة الأم: مجموعة KDS</strong>
+              <span class="badge ${state.unallocatedPool === 0 ? "badge-success" : "badge-warn"}">${state.unallocatedPool === 0 ? "مخصّص 100%" : `غير مخصّص: ${fmtPlainDzd(state.unallocatedPool)}`}</span>
+            </div>
+            <div class="grid-2" style="gap:8px">
+              ${state.subsidiaries.map(s => `
+                <div style="background:#fff;border:1px solid var(--border);border-radius:7px;padding:10px;cursor:pointer" onclick="openOrStartBudget(${s.id})">
+                  <div style="font-weight:800">${s.name}</div>
+                  <div style="font-size:13px;font-weight:700;color:var(--primary)">${fmtDzd(s.allocated)}</div>
+                  <div style="font-size:11.5px;color:var(--text-subtle)">${((s.allocated / totalPool()) * 100).toFixed(1)}% من المجمّع</div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        </div>
+      </div>
+    </details>
+  `;
+}
+
+// =========================================================================
+// Screen N02 — الدورة السنوية (الميزانيات -> التوزيعات -> الاستحقاقات)
+// =========================================================================
+function renderN02() {
+  if (state.editingBudgetId) return renderBudgetDetail();
+
+  const bApproved = state.budgets.filter(b => b.status === "approved").length;
+  const dCount = state.distributions.length;
+  const eCount = state.entitlements.length;
+
+  return `
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">الدورة السنوية (${state.fy})</h1>
+        <p class="page-sub">مسار واحد متصل: إعداد واعتماد الميزانية ← معاينة واعتماد التوزيع ← توجيه الاستحقاقات والمدفوعات.</p>
+      </div>
+      <div class="page-actions">
+        ${state.cycleStage === "budgets" ? `<button type="button" class="btn btn-primary" onclick="openNewBudgetDrawer()">+ ميزانية جديدة</button>` : ""}
+      </div>
+    </div>
+
+    <div class="pipeline-bar" role="tablist" aria-label="محطات الدورة السنوية">
+      <button type="button" class="pipeline-step ${state.cycleStage === "budgets" ? "active" : bApproved > 0 ? "done" : ""}" onclick="state.cycleStage='budgets';render()">
+        <span class="step-num">${bApproved > 0 && state.cycleStage !== "budgets" ? "✓" : "1"}</span>
+        <div><div class="step-title">الميزانيات والمطابقة</div><div class="step-desc">${state.budgets.length} ميزانيات (${bApproved} معتمدة)</div></div>
+      </button>
+      <button type="button" class="pipeline-step ${state.cycleStage === "distributions" ? "active" : dCount > 0 ? "done" : ""}" onclick="state.cycleStage='distributions';render()">
+        <span class="step-num">${dCount > 0 && state.cycleStage !== "distributions" ? "✓" : "2"}</span>
+        <div><div class="step-title">التوزيعات والأرباح</div><div class="step-desc">${dCount} توزيعات معتمدة</div></div>
+      </button>
+      <button type="button" class="pipeline-step ${state.cycleStage === "entitlements" ? "active" : ""}" onclick="state.cycleStage='entitlements';render()">
+        <span class="step-num">3</span>
+        <div><div class="step-title">الاستحقاقات والمدفوعات</div><div class="step-desc">${eCount} استحقاقات مسجلة</div></div>
+      </button>
+    </div>
+
+    ${state.cycleStage === "budgets" ? renderN02Budgets() : state.cycleStage === "distributions" ? renderN02Distributions() : renderN02Entitlements()}
+  `;
+}
+
+function renderN02Budgets() {
+  const rows = state.budgets.filter(b => state.scopeSub === "all" || String(b.subId) === state.scopeSub);
+  return `
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">قائمة ميزانيات سنة ${state.fy}</h2>
+        <span style="font-size:12.5px;color:var(--text-muted)">الشركة الأم ليس لها ميزانية؛ الميزانيات للفرعيات فقط</span>
+      </div>
+      ${rows.length === 0 ? `
+        <div class="empty-state">
+          <h4>لا توجد ميزانيات مسجلة لهذا النطاق</h4>
+          <p>ابدأ بإنشاء مسودة ميزانية لإحدى الشركات الفرعية لإدخال بنودها وتقديمها للاعتماد.</p>
+          <button type="button" class="btn btn-primary" onclick="openNewBudgetDrawer()">+ إنشاء ميزانية جديدة</button>
+        </div>
+      ` : `
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>الشركة الفرعية</th><th>السنة</th><th>الإصدار</th><th>النتيجة الصافية</th><th>الحالة</th><th>الإجراء</th></tr></thead>
+            <tbody>
+              ${rows.map(b => `
+                <tr>
+                  <td><strong>${b.subName}</strong></td>
+                  <td><span class="num">${b.fy}</span></td>
+                  <td>${b.kind} (ن${b.version})</td>
+                  <td style="font-weight:700">${fmtDzd(b.netResult)}</td>
+                  <td>${b.status === "approved" ? `<span class="badge badge-success">معتمدة</span>` : b.status === "submitted" ? `<span class="badge badge-warn">مقدّمة للمطابقة</span>` : `<span class="badge badge-info">مسودة</span>`}</td>
+                  <td><button type="button" class="btn btn-secondary btn-sm" onclick="openBudget(${b.id})">${b.status === "submitted" && state.role === "admin" ? "مراجعة واعتماد" : b.status === "draft" ? "متابعة التحرير" : "عرض الميزانية"}</button></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      `}
+    </section>
+  `;
+}
+
+const BUDGET_ASSETS_GROUPS = [
+  { group: "أ. الاستثمارات والأصول الثابتة (مشتقة تلقائياً 🔒)", items: [
+    { code: "inv_shop_fitout", label: "تهيئة المحلات", derived: true },
+    { code: "inv_transport_equip", label: "معدات النقل", derived: true },
+    { code: "inv_machinery_equip", label: "العتاد والتجهيزات", derived: true },
+    { code: "inv_social_equip", label: "التجهيزات الاجتماعية", derived: true },
+  ]},
+  { group: "ب. المخزونات (يدوية)", items: [
+    { code: "stock_raw_goods", label: "المواد الأولية والسلع", derived: false },
+    { code: "stock_semi_finished", label: "المخزونات نصف المصنعة", derived: false },
+  ]},
+  { group: "ج. الذمم المدينة والتسبيقات (9 بنود)", items: [
+    { code: "rec_customers", label: "مستحقات لدى الزبائن", derived: false },
+    { code: "rec_other_units", label: "مستحقات الوحدات الأخرى (من السلف)", derived: true },
+    { code: "adv_suppliers", label: "تسبيقات للموردين", derived: false },
+    { code: "rec_other", label: "مستحقات أخرى", derived: false },
+    { code: "adv_collaborators", label: "تسبيق رواتب المتعاونين", derived: false },
+    { code: "adv_rent", label: "تسبيق الكراء", derived: false },
+    { code: "adv_partners", label: "تسبيقات للشركاء", derived: false },
+    { code: "adv_sadaqa", label: "تسبيقات الصدقة", derived: false },
+    { code: "adv_zakat", label: "تسبيقات الزكاة", derived: false },
+  ]},
+  { group: "د. السيولة النقدية (يدوية)", items: [
+    { code: "cash_treasury", label: "الخزينة", derived: false },
+    { code: "bank_current", label: "الحساب الجاري البنكي", derived: false },
+  ]},
+];
+
+const BUDGET_LIAB_GROUPS = [
+  { group: "أ. رؤوس الأموال (مشتقة من التخصيص 🔒)", items: [
+    { code: "partners_capital", label: "رؤوس أموال الشركاء", derived: true },
+  ]},
+  { group: "ب. الديون والالتزامات (8 بنود)", items: [
+    { code: "debts_suppliers", label: "ديون الموردين", derived: false },
+    { code: "debts_other_units", label: "ديون الوحدات الأخرى (من السلف)", derived: true },
+    { code: "debts_collaborators", label: "ديون المتعاونين", derived: false },
+    { code: "debts_customers", label: "ديون الزبائن", derived: false },
+    { code: "debts_rent", label: "ديون الكراء", derived: false },
+    { code: "debts_social_security", label: "الضمان الاجتماعي", derived: false },
+    { code: "debts_misc", label: "ديون مختلفة", derived: false },
+    { code: "debts_misc_derived", label: "ديون مختلفة (مكوّن مشتق - مستحقات غير مسحوبة)", derived: true },
+  ]},
+  { group: "ج. النتيجة والمنح (مشتقة تلقائياً 🔒)", items: [
+    { code: "result_before_grants", label: "النتيجة قبل خصم المنح (الرقم الموازن)", derived: true },
+    { code: "grant_staff", label: "منح الموظفين (1%)", derived: true },
+    { code: "grant_charity", label: "المشاريع الخيرية (1%)", derived: true },
+    { code: "grant_sadaqa", label: "صدقة جارية (0%)", derived: true },
+    { code: "net_result", label: "النتيجة الصافية للدورة", derived: true },
+  ]},
+];
+
+function computeBudgetPreview(b, lines) {
+  const assetCodes = BUDGET_ASSETS_GROUPS.flatMap(g => g.items.map(i => i.code));
+  const debtCodes = BUDGET_LIAB_GROUPS[1].items.map(i => i.code);
+  const totalAssets = assetCodes.reduce((s, c) => s + Number(lines[c] || 0), 0);
+  const capital = Number(lines.partners_capital ?? b.capital);
+  const totalDebts = debtCodes.reduce((s, c) => s + Number(lines[c] || 0), 0);
+  const beforeGrants = totalAssets - (capital + totalDebts);
+  const grantStaff = beforeGrants > 0 ? +(beforeGrants * 0.01).toFixed(2) : 0;
+  const grantCharity = beforeGrants > 0 ? +(beforeGrants * 0.01).toFixed(2) : 0;
+  const grantSadaqa = 0;
+  const grants = grantStaff + grantCharity + grantSadaqa;
+  const netResult = beforeGrants - grants;
+  return { totalAssets, capital, totalDebts, beforeGrants, grantStaff, grantCharity, grantSadaqa, grants, netResult };
+}
+
+function renderBudgetDetail() {
+  const b = state.budgets.find(x => x.id === state.editingBudgetId);
+  if (!b) { state.editingBudgetId = null; return renderN02(); }
+  const isDraft = b.status === "draft";
+  const lines = isDraft ? (state.budgetDraftLines || {}) : (b.lines || { cash_treasury: b.cash, debts_suppliers: b.suppliers, partners_capital: b.capital });
+  const calc = computeBudgetPreview(b, lines);
+  const diffPct = b.prevResult ? (((calc.beforeGrants - b.prevResult) / Math.abs(b.prevResult)) * 100).toFixed(1) : null;
+
+  const renderRows = (groups) => groups.map(g => `
+    <tr class="budget-group-row"><td colspan="3">${g.group}</td></tr>
+    ${g.items.map(it => {
+      let val = Number(lines[it.code] || 0);
+      if (it.code === "partners_capital") val = calc.capital;
+      if (it.code === "result_before_grants") val = calc.beforeGrants;
+      if (it.code === "grant_staff") val = calc.grantStaff;
+      if (it.code === "grant_charity") val = calc.grantCharity;
+      if (it.code === "grant_sadaqa") val = calc.grantSadaqa;
+      if (it.code === "net_result") val = calc.netResult;
+      const valCell = (isDraft && !it.derived)
+        ? `<input type="number" step="1000" min="0" class="budget-input" value="${val}" oninput="updateLiveBudget('${it.code}', this.value)" />`
+        : `<span id="row_${it.code}">${fmtDzd(val)}</span>`;
+      return `<tr>
+        <td>${!it.derived ? `<strong>${it.label}</strong>` : it.label}</td>
+        <td><span class="badge ${it.derived ? "badge-neutral" : "badge-info"}">${it.derived ? "مشتق 🔒" : "يدوي"}</span></td>
+        <td>${valCell}</td>
+      </tr>`;
+    }).join("")}
+  `).join("");
+
+  return `
+    <div style="margin-bottom:12px">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="leaveBudget()">→ العودة إلى قائمة الميزانيات</button>
+    </div>
+
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">ميزانية ${b.subName} — سنة ${b.fy} (الإصدار ${b.version})</h1>
+        <p class="page-sub">${isDraft ? "31 بنداً منظماً حسب المجموعات المحاسبية (18 يدوياً + 13 مشتقاً 🔒) — يُحسب الأثر فورياً قبل الحفظ." : b.status === "submitted" ? "شاشة المطابقة والمراجعة قبل الاعتماد النهائي." : "ميزانية معتمدة ومقفلة؛ أي تعديل يتم عبر نسخة تصحيحية موثّقة."}</p>
+      </div>
+      <div class="page-actions">
+        ${isDraft ? `
+          <button type="button" class="btn btn-secondary" id="saveDraftBtn" onclick="saveBudgetDraft(${b.id})">حفظ المسودة ${state.budgetDirty ? "●" : ""}</button>
+          <button type="button" class="btn btn-primary" onclick="submitBudget(${b.id})">تقديم للاعتماد</button>
+        ` : ""}
+        ${b.status === "submitted" && state.role === "admin" ? `
+          <button type="button" class="btn btn-primary" onclick="approveBudget(${b.id})">اعتماد الميزانية</button>
+        ` : ""}
+        ${b.status === "approved" && state.role === "admin" ? `
+          <button type="button" class="btn btn-secondary" onclick="openCorrectionModal(${b.id})">إصدار نسخة تصحيحية</button>
+        ` : ""}
+      </div>
+    </div>
+
+    ${b.status === "submitted" ? `
+      <section class="next-step-strip warn">
+        <div>
+          <div class="next-step-kicker">شاشة مطابقة الميزانية (مقارنة بالسنة السابقة)</div>
+          <div class="next-step-title">النتيجة قبل المنح: ${fmtDzd(calc.beforeGrants)} مقابل السنة السابقة: ${fmtDzd(b.prevResult)} ${diffPct ? `(فارق <span class="num">${diffPct}%</span>)` : ""}</div>
+          <div class="next-step-reason">تنبيه للمراجعة فقط؛ الاعتماد يقفل الميزانية ويفتح لك مباشرة خطوة معاينة وتوزيع الأرباح.</div>
+        </div>
+      </section>
+    ` : ""}
+
+    ${b.status === "approved" && !b.distributed && state.role === "admin" ? `
+      <section class="next-step-strip success">
+        <div>
+          <div class="next-step-kicker">تم اعتماد الميزانية بنجاح</div>
+          <div class="next-step-title">الخطوة التالية: معاينة واعتماد توزيع أرباح ${b.subName} (${fmtDzd(calc.netResult)})</div>
+          <div class="next-step-reason">ستراجع أنصبة كل شريك من الخادم قبل القفل وتوليد الاستحقاقات.</div>
+        </div>
+        <button type="button" class="btn btn-success" onclick="state.editingBudgetId=null;state.cycleStage='distributions';render();setTimeout(()=>openDistPreviewModal(${b.id}),50)">معاينة واعتماد التوزيع ←</button>
+      </section>
+    ` : ""}
+
+    <!-- Live Recalculating 4-Card Sticky Equation Bar -->
+    <div class="sticky-eq">
+      <div class="kpi-grid" style="margin-bottom:0">
+        <div><div class="kpi-label">مجموع الأصول (17 بنداً)</div><div class="kpi-value" style="font-size:17px" id="liveAssets">${fmtDzd(calc.totalAssets)}</div></div>
+        <div><div class="kpi-label">🔒 رؤوس الأموال + الديون</div><div class="kpi-value" style="font-size:17px" id="liveCapDebt">${fmtDzd(calc.capital + calc.totalDebts)}</div></div>
+        <div><div class="kpi-label">🔒 النتيجة قبل المنح (حي)</div><div class="kpi-value ${calc.beforeGrants >= 0 ? "positive" : "negative"}" style="font-size:17px" id="liveBefore">${fmtDzd(calc.beforeGrants)}</div></div>
+        <div><div class="kpi-label">🔒 النتيجة الصافية للدورة</div><div class="kpi-value ${calc.netResult >= 0 ? "positive" : "negative"}" style="font-size:17px" id="liveNet">${fmtDzd(calc.netResult)}</div></div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <section class="panel">
+        <div class="panel-head"><h3 class="panel-title">أولاً: الأصول (5 مشتقة 🔒 · 12 يدوية)</h3><span class="badge badge-neutral">دون أدوات بحث مكررة</span></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>البند</th><th>المصدر</th><th>المبلغ (د.ج)</th></tr></thead>
+            <tbody>${renderRows(BUDGET_ASSETS_GROUPS)}</tbody>
+            <tfoot><tr><td colspan="2">إجمالي الأصول</td><td id="footAssets">${fmtDzd(calc.totalAssets)}</td></tr></tfoot>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h3 class="panel-title">ثانياً: الخصوم والنتيجة (8 مشتقة 🔒 · 6 يدوية)</h3><span class="badge badge-success">متوازنة (الفارق 0.00)</span></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>البند</th><th>المصدر</th><th>المبلغ (د.ج)</th></tr></thead>
+            <tbody>${renderRows(BUDGET_LIAB_GROUPS)}</tbody>
+            <tfoot><tr><td colspan="2">إجمالي الخصوم والنتيجة قبل المنح</td><td id="footLiab">${fmtDzd(calc.totalAssets)}</td></tr></tfoot>
+          </table>
+        </div>
+      </section>
+    </div>
+  `;
+}
+
+function updateLiveBudget(code, val) {
+  const n = Math.max(0, Number(val || 0));
+  if (!state.budgetDraftLines) state.budgetDraftLines = {};
+  state.budgetDraftLines[code] = n;
+  state.budgetDirty = true;
+  const saveBtn = document.getElementById("saveDraftBtn");
+  if (saveBtn) saveBtn.textContent = "حفظ المسودة ●";
+
+  const b = state.budgets.find(x => x.id === state.editingBudgetId);
+  const calc = computeBudgetPreview(b, state.budgetDraftLines);
+  document.getElementById("liveAssets").innerHTML = fmtDzd(calc.totalAssets);
+  document.getElementById("liveCapDebt").innerHTML = fmtDzd(calc.capital + calc.totalDebts);
+  const lb = document.getElementById("liveBefore"); lb.innerHTML = fmtDzd(calc.beforeGrants); lb.className = `kpi-value ${calc.beforeGrants >= 0 ? "positive" : "negative"}`;
+  const ln = document.getElementById("liveNet"); ln.innerHTML = fmtDzd(calc.netResult); ln.className = `kpi-value ${calc.netResult >= 0 ? "positive" : "negative"}`;
+  document.getElementById("footAssets").innerHTML = fmtDzd(calc.totalAssets);
+  document.getElementById("footLiab").innerHTML = fmtDzd(calc.totalAssets);
+  const map = {
+    row_result_before_grants: calc.beforeGrants,
+    row_grant_staff: calc.grantStaff,
+    row_grant_charity: calc.grantCharity,
+    row_grant_sadaqa: calc.grantSadaqa,
+    row_net_result: calc.netResult,
+  };
+  for (const [id, v] of Object.entries(map)) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = fmtDzd(v);
+  }
+}
+
+function renderN02Distributions() {
+  const ready = state.budgets.filter(b => b.status === "approved" && !b.distributed);
+  const filtered = state.distributions.filter(d => state.distFilter === "all" || (state.distFilter === "profit" ? d.netResult >= 0 : d.netResult < 0));
+
+  return `
+    ${state.role === "admin" && ready.length > 0 ? `
+      <section class="next-step-strip">
+        <div>
+          <div class="next-step-kicker">ميزانيات معتمدة جاهزة للتوزيع</div>
+          <div class="next-step-title">راجع أنصبة الشركاء قبل قفل التوزيع</div>
+          <div class="next-step-reason">لن يُقفل أي توزيع بنقرة واحدة؛ ستظهر لك نافذة معاينة كاملة بالأنصبة والمنح قبل التأكيد.</div>
+        </div>
+        <div class="page-actions">
+          ${ready.map(b => `<button type="button" class="btn btn-primary" onclick="openDistPreviewModal(${b.id})">معاينة واعتماد توزيع ${b.subName} (${fmtPlainDzd(b.netResult)})</button>`).join("")}
+        </div>
+      </section>
+    ` : ""}
+
+    <div class="toolbar">
+      <div class="seg-pills">
+        <button type="button" class="seg-pill ${state.distFilter === "all" ? "active" : ""}" onclick="state.distFilter='all';render()">كافة التوزيعات (${state.distributions.length})</button>
+        <button type="button" class="seg-pill ${state.distFilter === "profit" ? "active" : ""}" onclick="state.distFilter='profit';render()">حالة الربح</button>
+        <button type="button" class="seg-pill ${state.distFilter === "loss" ? "active" : ""}" onclick="state.distFilter='loss';render()">حالة الخسارة</button>
+      </div>
+    </div>
+
+    ${filtered.length === 0 ? `
+      <div class="panel"><div class="empty-state">
+        <h4>${state.distFilter === "loss" ? "لا توجد توزيعات خسارة مسجلة" : "لا توجد توزيعات معتمدة بعد"}</h4>
+        <p>${ready.length > 0 ? "استعمل زر «معاينة واعتماد التوزيع» أعلاه لمراجعة الأنصبة واعتماد أول توزيع." : "اعتمد ميزانية من محطة «الميزانيات والمطابقة» أولاً ليصبح توزيعها جاهزاً هنا."}</p>
+        ${ready.length === 0 ? `<button type="button" class="btn btn-secondary" onclick="state.cycleStage='budgets';render()">الانتقال إلى الميزانيات</button>` : ""}
+      </div></div>
+    ` : filtered.map(d => `
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h3 class="panel-title">توزيع ${d.subName} — سنة ${d.fy} <span class="badge badge-success">معتمد ومقفل 🔒</span></h3>
+            <p class="panel-sub">النتيجة قبل المنح: ${fmtDzd(d.beforeGrants)} · المنح: ${fmtDzd(d.grants)} · الصافي الموزَّع: ${fmtDzd(d.netResult)}</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="state.cycleStage='entitlements';render()">توجيه الاستحقاقات والدفع ←</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>الشريك</th><th>المكوّن</th><th>النصيب (د.ج)</th></tr></thead>
+            <tbody>
+              ${d.lines.map(l => `
+                <tr>
+                  <td><strong>${l.partner}</strong></td>
+                  <td><span class="badge ${l.comp === "جهد" ? "badge-info" : "badge-neutral"}">${l.comp}</span></td>
+                  <td style="font-weight:700">${fmtDzd(l.amount)}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `).join("")}
+  `;
+}
+
+function renderN02Entitlements() {
+  return `
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">استحقاقات الشركاء</h2>
+          <p class="panel-sub">كل صف يميّز بين نصيب الجهد ونصيب المال؛ انقر «توجيه» أو «تسجيل دفعة» بجانب الشريك مباشرة للتعبئة التلقائية.</p>
+        </div>
+      </div>
+      ${state.entitlements.length === 0 ? `
+        <div class="empty-state">
+          <h4>لا توجد استحقاقات مولّدة بعد</h4>
+          <p>تتولّد الاستحقاقات تلقائياً فور اعتماد توزيع أرباح ميزانية معتمدة.</p>
+          <button type="button" class="btn btn-secondary" onclick="state.cycleStage='distributions';render()">الانتقال إلى التوزيعات</button>
+        </div>
+      ` : `
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>الشريك</th><th>المصدر</th><th>المستحق</th><th>المُعاد ضخه</th><th>المدفوع</th><th>المتبقي</th><th>موعد السحب</th>${state.role === "admin" ? "<th>الإجراء</th>" : ""}</tr></thead>
+            <tbody>
+              ${state.entitlements.map(e => `
+                <tr>
+                  <td><strong>${e.partner}</strong></td>
+                  <td><span class="badge ${e.comp === "جهد" ? "badge-info" : "badge-neutral"}">نصيب ${e.comp} · ${e.subName}</span></td>
+                  <td>${fmtDzd(e.amount)}</td>
+                  <td>${fmtDzd(e.reinvested)}</td>
+                  <td>${fmtDzd(e.paid)}</td>
+                  <td style="font-weight:800;color:${e.remaining > 0 ? "var(--navy-900)" : "var(--success)"}">${fmtDzd(e.remaining)}</td>
+                  <td><span class="num">${e.deadline}</span></td>
+                  ${state.role === "admin" ? `
+                    <td>
+                      ${e.remaining > 0 ? `
+                        <div style="display:flex;gap:6px">
+                          <button type="button" class="btn btn-secondary btn-sm" onclick="openChoiceDrawer(${e.id})">توجيه</button>
+                          <button type="button" class="btn btn-primary btn-sm" onclick="openPaymentDrawer(${e.id})">تسجيل دفعة</button>
+                        </div>
+                      ` : `<span class="badge badge-success">مسوّى بالكامل</span>`}
+                    </td>
+                  ` : ""}
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      `}
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2 class="panel-title">سجل الدفعات التفصيلي</h2></div>
+      ${state.payments.length === 0 ? `
+        <div class="empty-state"><h4>لم تُسجّل دفعات بعد</h4><p>استعمل زر «تسجيل دفعة» بجانب أي استحقاق أعلاه.</p></div>
+      ` : `
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>الشريك</th><th>المبلغ</th><th>التاريخ</th><th>طريقة الدفع</th><th>الحالة</th>${state.role === "admin" ? "<th>الإجراء</th>" : ""}</tr></thead>
+            <tbody>
+              ${state.payments.map(p => `
+                <tr>
+                  <td><strong>${p.partner}</strong></td>
+                  <td style="font-weight:700;color:${p.amount < 0 ? "var(--danger)" : "inherit"}">${fmtDzd(p.amount)}</td>
+                  <td><span class="num">${p.date}</span></td>
+                  <td>${p.method}</td>
+                  <td>${p.amount < 0 ? `<span class="badge badge-danger">قيد عكسي</span>` : p.reversed ? `<span class="badge badge-neutral">معكوسة</span>` : `<span class="badge badge-success">مسددة</span>`}</td>
+                  ${state.role === "admin" ? `<td>${!p.reversed && p.amount > 0 ? `<button type="button" class="btn btn-danger-outline btn-sm" onclick="openReversePaymentModal(${p.id})">عكس دفعة</button>` : "—"}</td>` : ""}
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      `}
+    </section>
+  `;
+}
+
+// =========================================================================
+// Screen N03 — رأس المال (عرض صافٍ + معالج 3 خطوات موحد)
+// =========================================================================
+function renderN03() {
+  return `
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">رأس المال والحركات الرأسمالية</h1>
+        <p class="page-sub">عرض الأرصدة والوزن الزمني؛ جميع عمليات الإيداع والسحب وإعادة التخصيص موحّدة في معالج واحد مع مراجعة الأثر.</p>
+      </div>
+      <div class="page-actions">
+        ${state.role === "admin" ? `<button type="button" class="btn btn-primary" onclick="openCapitalWizard()">+ عملية رأسمالية</button>` : ""}
+      </div>
+    </div>
+
+    <div class="next-step-strip ${state.unallocatedPool === 0 ? "success" : "warn"}">
+      <div>
+        <div class="next-step-kicker">قاعدة توازن رأس المال (Σ التخصيصات = Σ رأس المال)</div>
+        <div class="next-step-title">إجمالي الصندوق: ${fmtDzd(totalPool())} · المخصّص للفرعيات: ${fmtDzd(totalAllocated())} · غير المخصّص في الأم: ${fmtDzd(state.unallocatedPool)}</div>
+        <div class="next-step-reason">${state.unallocatedPool === 0 ? "✓ متوازن بالكامل 100%." : "يوجد رصيد غير مخصّص في صندوق الأم (لا يُحتسب وزنه الزمني للربح حتى يُخصّص لفرعية)."}</div>
+      </div>
+    </div>
+
+    <section class="kpi-grid">
+      ${state.subsidiaries.map(s => `
+        <div class="kpi-card">
+          <div class="kpi-top"><span class="kpi-label">تخصيص ${s.name}</span><span class="badge badge-info">${((s.allocated / totalPool()) * 100).toFixed(1)}%</span></div>
+          <div class="kpi-value">${fmtDzd(s.allocated)}</div>
+          <div class="kpi-meta"><span>جهد ${s.effort}% / مال ${s.money}%</span></div>
+        </div>
+      `).join("")}
+    </section>
+
+    <div class="tabs-bar">
+      <button type="button" class="tab-btn ${state.capitalTab === "investors" ? "active" : ""}" onclick="state.capitalTab='investors';render()">أرصدة المستثمرين</button>
+      <button type="button" class="tab-btn ${state.capitalTab === "pool" ? "active" : ""}" onclick="state.capitalTab='pool';render()">حركات صندوق الأم (${state.capitalMovements.length})</button>
+      <button type="button" class="tab-btn ${state.capitalTab === "allocations" ? "active" : ""}" onclick="state.capitalTab='allocations';render()">حركات التخصيص للفرعيات (${state.allocMovements.length})</button>
+    </div>
+
+    ${state.capitalTab === "investors" ? `
+      <section class="panel"><div class="table-wrap">
+        <table>
+          <thead><tr><th>المستثمر</th><th>إجمالي رأس المال</th><th>نسبة المجمّع</th><th>غير مخصّص (صندوق الأم)</th><th>الحالة</th></tr></thead>
+          <tbody>
+            ${state.participants.filter(p => p.kind !== "effort_only").map(p => `
+              <tr>
+                <td><strong>${p.name}</strong></td>
+                <td style="font-weight:700">${fmtDzd(p.capital)}</td>
+                <td><span class="num">${((p.capital / totalPool()) * 100).toFixed(2)}%</span></td>
+                <td>${fmtDzd(p.unalloc)}</td>
+                <td>${p.unalloc > 0 && state.role === "admin" ? `<button type="button" class="btn btn-primary btn-sm" onclick="openCapitalWizard('allocate', ${p.id})">تخصيص الآن</button>` : `<span class="badge badge-success">مخصّص بالكامل</span>`}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div></section>
+    ` : state.capitalTab === "pool" ? `
+      <section class="panel"><div class="table-wrap">
+        <table>
+          <thead><tr><th>التاريخ</th><th>المشارك</th><th>نوع الحركة</th><th>المبلغ</th><th>أيام السنة</th><th>الوزن الزمني</th><th>مرجع القرار</th></tr></thead>
+          <tbody>
+            ${state.capitalMovements.map(m => `
+              <tr>
+                <td><span class="num">${m.date}</span></td><td><strong>${m.partner}</strong></td><td>${m.kind}</td>
+                <td style="font-weight:700;color:${m.amount < 0 ? "var(--danger)" : "inherit"}">${fmtDzd(m.amount)}</td>
+                <td>${m.days} يوم</td><td><span class="num">${m.weight}%</span></td><td>${m.ref}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div></section>
+    ` : `
+      <section class="panel"><div class="table-wrap">
+        <table>
+          <thead><tr><th>تاريخ التخصيص (السريان)</th><th>المستثمر</th><th>الفرعية</th><th>البيان</th><th>المبلغ</th><th>أيام الوزن الزمني</th><th>مرجع القرار</th></tr></thead>
+          <tbody>
+            ${state.allocMovements.map(a => `
+              <tr>
+                <td><span class="num">${a.date}</span></td><td>${a.partner}</td><td><strong>${a.sub}</strong></td><td>${a.desc}</td>
+                <td style="font-weight:700;color:${a.amount < 0 ? "var(--danger)" : "inherit"}">${fmtDzd(a.amount)}</td><td>${a.days} يوماً</td><td>${a.ref}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div></section>
+    `}
+  `;
+}
+
+// =========================================================================
+// Screen N04 — الأصول والسلف
+// =========================================================================
+function renderN04() {
+  const totalOrig = state.assets.reduce((s, a) => s + a.value, 0);
+  const totalNet = state.assets.reduce((s, a) => s + a.net, 0);
+  return `
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">الأصول والسلف</h1>
+        <p class="page-sub">العمليات التشغيلية المغذّية للميزانيات: الأصول الثابتة (بند الاستثمارات) والسلف قصيرة الأجل بين الفرعيات.</p>
+      </div>
+      <div class="page-actions">
+        ${state.opsTab === "assets"
+          ? `<button type="button" class="btn btn-primary" onclick="openAssetDrawer()">+ إضافة أصل جديد</button>`
+          : `<button type="button" class="btn btn-primary" onclick="openLoanDrawer()">+ تسجيل سلفة جديدة</button>`}
+      </div>
+    </div>
+
+    <div class="tabs-bar">
+      <button type="button" class="tab-btn ${state.opsTab === "assets" ? "active" : ""}" onclick="state.opsTab='assets';render()">الأصول والاهتلاك (${state.assets.length})</button>
+      <button type="button" class="tab-btn ${state.opsTab === "loans" ? "active" : ""}" onclick="state.opsTab='loans';render()">السلف بين الشركات (${state.loans.length})</button>
+    </div>
+
+    ${state.opsTab === "assets" ? `
+      <div class="impact-box warn" style="margin-top:0"><strong>تنبيه تنظيمي:</strong> بيع الأصول أو إخراجها من الخدمة خارج نطاق هذا النظام.</div>
+      <section class="kpi-grid cols-3">
+        <div class="kpi-card"><span class="kpi-label">إجمالي القيمة الأصلية</span><div class="kpi-value">${fmtDzd(totalOrig)}</div></div>
+        <div class="kpi-card"><span class="kpi-label">الاهتلاك المتراكم</span><div class="kpi-value" style="color:var(--warn)">${fmtDzd(totalOrig - totalNet)}</div></div>
+        <div class="kpi-card"><span class="kpi-label">🔒 القيمة الصافية (تغذي الميزانية)</span><div class="kpi-value positive">${fmtDzd(totalNet)}</div></div>
+      </section>
+      <section class="panel"><div class="table-wrap">
+        <table>
+          <thead><tr><th>الشركة</th><th>اسم الأصل</th><th>التصنيف</th><th>القيمة الأصلية</th><th>تاريخ الشراء</th><th>المدة</th><th>القيمة الصافية</th><th>الحالة</th><th>الإجراء</th></tr></thead>
+          <tbody>
+            ${state.assets.map(a => `
+              <tr>
+                <td><strong>${a.subName}</strong></td><td>${a.name}</td><td>${a.cat}</td><td>${fmtDzd(a.value)}</td>
+                <td><span class="num">${a.date}</span></td><td>${a.life} سنوات</td><td style="font-weight:700">${fmtDzd(a.net)}</td>
+                <td><span class="badge ${a.status === "approved" ? "badge-success" : "badge-info"}">${a.status === "approved" ? "معتمد" : "مسودة"}</span></td>
+                <td><button type="button" class="btn btn-secondary btn-sm" onclick="openAssetScheduleDrawer(${a.id})">جدول الاهتلاك</button></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div></section>
+    ` : `
+      <div class="impact-box" style="margin-top:0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <span><strong>فصل محاسبي:</strong> السلف هنا قروض تشغيلية بلا فوائد بين الفرعيات. لإعادة تخصيص رأس المال بقرار الأم، استعمل شاشة رأس المال.</span>
+        ${state.role === "admin" ? `<button type="button" class="btn btn-ghost btn-sm" onclick="go('N03');setTimeout(()=>openCapitalWizard('reallocate'),40)">الانتقال لإعادة التخصيص ←</button>` : ""}
+      </div>
+      <section class="panel"><div class="table-wrap">
+        <table>
+          <thead><tr><th>المموّلة</th><th>المستفيدة</th><th>التاريخ</th><th>المبلغ</th><th>المتبقي</th><th>السبب</th><th>الحالة</th><th>الإجراء</th></tr></thead>
+          <tbody>
+            ${state.loans.map(l => `
+              <tr>
+                <td><strong>${l.lenderName}</strong></td><td><strong>${l.borrowerName}</strong></td><td><span class="num">${l.date}</span></td>
+                <td>${fmtDzd(l.amount)}</td><td style="font-weight:800">${fmtDzd(l.remaining)}</td><td>${l.reason}</td>
+                <td><span class="badge ${l.status === "settled" ? "badge-success" : "badge-warn"}">${l.status === "settled" ? "مسددة" : "قائمة"}</span></td>
+                <td>${l.status === "active" && state.role === "admin" ? `<button type="button" class="btn btn-primary btn-sm" onclick="openRepayDrawer(${l.id})">تسديد</button>` : `<span style="color:var(--text-subtle)">—</span>`}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div></section>
+    `}
+  `;
+}
+
+// =========================================================================
+// Screen N05 — الزكاة
+// =========================================================================
+function renderN05() {
+  const allApproved = state.budgets.filter(b => b.status === "approved").length === state.subsidiaries.length;
+  return `
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">الزكاة السنوية (${state.fy})</h1>
+        <p class="page-sub">حساب وعاء الزكاة لكل شريك ومتابعة التسبيقات المسجلة والرصيد المرحّل.</p>
+      </div>
+      <div class="page-actions">
+        ${state.role === "admin" ? `
+          <button type="button" class="btn btn-secondary" onclick="openZakatAdvanceDrawer()">+ تسجيل تسبيق زكاة</button>
+          <button type="button" class="btn btn-primary" onclick="showToast('تم تحديث حساب الزكاة لسنة ${state.fy}', 'success')">إعادة حساب الزكاة</button>
+        ` : ""}
+      </div>
+    </div>
+
+    <section class="next-step-strip ${allApproved ? "success" : "warn"}">
+      <div>
+        <div class="next-step-kicker">جاهزية اعتماد زكاة ${state.fy}</div>
+        <div class="next-step-title">النصاب مُدخل (850,000.00 د.ج ✓) · ميزانيات الفرعيات: ${state.budgets.filter(b => b.status === "approved").length} من ${state.subsidiaries.length} معتمدة</div>
+        <div class="next-step-reason"><strong>تنبيه شرعي:</strong> الزكاة يخرجها كل شريك بنفسه خارج النظام؛ الأرقام المعروضة للعلم والبيان فقط ولا تُسجَّل دفعات زكاة هنا.</div>
+      </div>
+      ${state.role === "admin" ? `<button type="button" class="btn btn-primary" ${allApproved ? "" : "disabled"} title="${allApproved ? "" : "يجب اعتماد ميزانيات كل الفرعيات أولاً"}">اعتماد الزكاة</button>` : ""}
+    </section>
+
+    <div class="tabs-bar">
+      <button type="button" class="tab-btn ${state.zakatTab === "partners" ? "active" : ""}" onclick="state.zakatTab='partners';render()">حسابات الشركاء (${state.zakatRows.length})</button>
+      <button type="button" class="tab-btn ${state.zakatTab === "advances" ? "active" : ""}" onclick="state.zakatTab='advances';render()">سجل تسبيقات الزكاة (${state.zakatAdvances.length})</button>
+    </div>
+
+    ${state.zakatTab === "partners" ? `
+      <section class="panel">
+        <div class="panel-head"><h2 class="panel-title">انقر على أي شريك لعرض تفصيل الوعاء في درج جانبي</h2></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>الشريك</th><th>الحالة</th><th>الأموال الخاصة</th><th>غير الزكوية</th><th>وعاء الزكاة</th><th>المستحقة</th><th>نصيب التسبيقات</th><th>المتبقي (للعرض)</th></tr></thead>
+            <tbody>
+              ${state.zakatRows.map(z => `
+                <tr class="clickable" onclick="openZakatDetailDrawer(${z.id})">
+                  <td><strong>${z.partner}</strong></td>
+                  <td><span class="badge badge-warn">مسودة غير مكتملة</span></td>
+                  <td>${fmtDzd(z.own)}</td><td>${fmtDzd(z.nonZakat)}</td><td><strong>${fmtDzd(z.base)}</strong></td>
+                  <td>${fmtDzd(z.due)}</td><td>${fmtDzd(z.advShare)}</td><td style="font-weight:800;color:var(--success)">${fmtDzd(z.remaining)}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    ` : `
+      <section class="panel">
+        <div class="panel-head"><h2 class="panel-title">التسبيقات المسجّلة وسط السنة</h2></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>الشركة الفرعية الدافعة</th><th>السنة</th><th>التاريخ</th><th>المبلغ</th></tr></thead>
+            <tbody>
+              ${state.zakatAdvances.map(a => `<tr><td><strong>${a.subName}</strong></td><td><span class="num">${a.fy}</span></td><td><span class="num">${a.date}</span></td><td style="font-weight:700">${fmtDzd(a.amount)}</td></tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `}
+  `;
+}
+
+// =========================================================================
+// Screen N06 — الهيكل والشركاء
+// =========================================================================
+function renderN06() {
+  const filteredParts = state.participants.filter(p =>
+    state.partnerFilter === "all" ? true : state.partnerFilter === "money" ? p.kind !== "effort_only" : p.kind !== "money_only"
+  );
+  return `
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">الهيكل والشركاء</h1>
+        <p class="page-sub">إدارة الشركات الفرعية وحصص الجهد/المال، والمستثمرين وشركاء الجهد ونسبهم المتوازنة (100%).</p>
+      </div>
+      <div class="page-actions">
+        ${state.role === "admin" ? (state.structTab === "companies"
+          ? `<button type="button" class="btn btn-primary" onclick="openAddCompanyDrawer()">+ إضافة شركة</button>`
+          : `<button type="button" class="btn btn-secondary" onclick="openEffortDrawer(2)">موازنة نسب الجهد</button><button type="button" class="btn btn-primary" onclick="openAddPartnerDrawer()">+ إضافة مشارك</button>`) : ""}
+      </div>
+    </div>
+
+    <div class="tabs-bar">
+      <button type="button" class="tab-btn ${state.structTab === "companies" ? "active" : ""}" onclick="state.structTab='companies';render()">الشركات وحصص الجهد/المال (${state.subsidiaries.length})</button>
+      <button type="button" class="tab-btn ${state.structTab === "partners" ? "active" : ""}" onclick="state.structTab='partners';render()">الشركاء ونسب الجهد (${state.participants.length})</button>
+    </div>
+
+    ${state.structTab === "companies" ? `
+      <div class="next-step-strip" style="background:#fff;border-color:var(--border);border-right-color:var(--navy-900)">
+        <div>
+          <div class="next-step-kicker" style="color:var(--navy-900)">الشركة الأم الحاضنة لرأس المال</div>
+          <div class="next-step-title">مجموعة KDS · إجمالي رأس المال المجمّع: ${fmtDzd(totalPool())}</div>
+          <div class="next-step-reason">لا تزاول نشاطاً تشغيلياً ولا ميزانية لها؛ الأرشفة تحفظ السجلات التاريخية ولا تحذفها.</div>
+        </div>
+      </div>
+
+      <section class="panel"><div class="table-wrap">
+        <table>
+          <thead><tr><th>الشركة الفرعية</th><th>المجال</th><th>التأسيس</th><th>حصة الجهد / المال</th><th>رأس المال المخصّص</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
+          <tbody>
+            ${state.subsidiaries.map(s => `
+              <tr>
+                <td><strong>${s.name}</strong></td><td>${s.sector}</td><td><span class="num">${s.founded}</span></td>
+                <td><span class="badge badge-info">جهد ${s.effort}%</span> <span class="badge badge-neutral">مال ${s.money}%</span></td>
+                <td style="font-weight:700">${fmtDzd(s.allocated)}</td>
+                <td><span class="badge ${s.active ? "badge-success" : "badge-neutral"}">${s.active ? "نشطة" : "مؤرشفة"}</span></td>
+                <td>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="openSplitHistoryDrawer(${s.id})">السجل</button>
+                    ${state.role === "admin" && s.active ? `
+                      <button type="button" class="btn btn-secondary btn-sm" onclick="openSplitDrawer(${s.id})">تعديل التقسيم</button>
+                      <button type="button" class="btn btn-danger-outline btn-sm" onclick="openArchiveModal(${s.id})">أرشفة</button>
+                    ` : ""}
+                  </div>
+                </td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div></section>
+    ` : `
+      <section class="kpi-grid">
+        ${state.subsidiaries.map(s => `
+          <div class="kpi-card">
+            <div class="kpi-top"><span class="kpi-label">توازن جهد ${s.name}</span><span class="badge badge-success">100% متوازنة</span></div>
+            <div style="font-size:12.5px;color:var(--text-muted)">${state.participants.filter(p => p.efforts.some(e => e.subId === s.id)).map(p => `${p.name} (${p.efforts.find(e => e.subId === s.id).pct}%)`).join(" · ")}</div>
+            ${state.role === "admin" ? `<button type="button" class="btn btn-ghost btn-sm" style="align-self:flex-start;padding-right:0" onclick="openEffortDrawer(${s.id})">تعديل النسب ←</button>` : ""}
+          </div>
+        `).join("")}
+      </section>
+
+      <section class="panel">
+        <div class="toolbar">
+          <div class="seg-pills">
+            <button type="button" class="seg-pill ${state.partnerFilter === "all" ? "active" : ""}" onclick="state.partnerFilter='all';render()">الكل (${state.participants.length})</button>
+            <button type="button" class="seg-pill ${state.partnerFilter === "money" ? "active" : ""}" onclick="state.partnerFilter='money';render()">المستثمرون بالمال</button>
+            <button type="button" class="seg-pill ${state.partnerFilter === "effort" ? "active" : ""}" onclick="state.partnerFilter='effort';render()">شركاء الجهد</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>الاسم الكامل</th><th>نوع المشاركة</th><th>رأس المال الحالي</th><th>تعيينات الجهد النشطة</th><th>تاريخ البداية</th></tr></thead>
+            <tbody>
+              ${filteredParts.map(p => `
+                <tr>
+                  <td><strong>${p.name}</strong></td>
+                  <td><span class="badge ${p.kind === "money_only" ? "badge-neutral" : "badge-info"}">${p.kind === "money_only" ? "مستثمر (مال فقط)" : p.kind === "effort_only" ? "شريك جهد فقط" : "شريك جهد ومال"}</span></td>
+                  <td>${fmtDzd(p.capital)}</td>
+                  <td>${p.efforts.length ? p.efforts.map(e => `${state.subsidiaries.find(s => s.id === e.subId)?.name} ${e.pct}%`).join(" · ") : "—"}</td>
+                  <td><span class="num">${p.since}</span></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `}
+  `;
+}
+
+// =========================================================================
+// Screen N07 — التقارير والتدقيق (فلاتر سياقية فقط + كشف A4 + سجل التدقيق)
+// =========================================================================
+const REPORT_GROUPS = [
+  { group: "الهيكل ورأس المال", items: [
+    { key: "companies", label: "1. تقرير الشركات", filters: ["company"] },
+    { key: "participants", label: "2. المستثمرون والمشاركات", filters: ["participant"] },
+    { key: "capital", label: "3. تقرير رأس المال", filters: ["company", "participant"] },
+    { key: "capital_movements", label: "4. الحركات الرأسمالية", filters: ["company", "participant", "month", "kind"] },
+    { key: "reallocations", label: "8. إعادة تخصيص رأس المال", filters: ["company", "month"] },
+  ]},
+  { group: "الميزانيات والأرباح", items: [
+    { key: "budgets", label: "9. تقرير الميزانيات", filters: ["company", "status"] },
+    { key: "profits_losses", label: "5. الأرباح والخسائر", filters: ["company"] },
+    { key: "entitlements_payments", label: "6. الاستحقاقات والمدفوعات", filters: ["participant", "status"] },
+  ]},
+  { group: "العمليات والزكاة", items: [
+    { key: "loans", label: "7. تقرير السلف", filters: ["company", "status"] },
+    { key: "assets_depreciation", label: "10. الأصول والاهتلاكات", filters: ["company"] },
+    { key: "zakat", label: "11. تقرير الزكاة", filters: ["participant", "status"] },
+  ]},
+  { group: "الملخصات والحوكمة", items: [
+    { key: "annual", label: "12. التقارير السنوية", filters: ["company"] },
+    { key: "audit_log", label: "13. تقرير سجل التدقيق", filters: ["month"] },
+  ]},
+];
+
+function renderReportPreviewRows(key) {
+  if (key === "capital_movements") {
+    return state.capitalMovements.map(m => `<tr><td><strong>${m.partner}</strong> — ${m.kind}</td><td><span class="num">${m.date}</span></td><td>${fmtDzd(m.amount)}</td><td>وزن <span class="num">${m.weight}%</span> · ${m.ref}</td></tr>`).join("");
+  }
+  if (key === "reallocations" || key === "capital") {
+    return state.allocMovements.map(a => `<tr><td><strong>${a.sub}</strong> — ${a.desc} (${a.partner})</td><td><span class="num">${a.date}</span></td><td>${fmtDzd(a.amount)}</td><td>${a.ref}</td></tr>`).join("");
+  }
+  if (key === "participants") {
+    return state.participants.map(p => `<tr><td><strong>${p.name}</strong></td><td><span class="num">${p.since}</span></td><td>${fmtDzd(p.capital)}</td><td>${p.kind === "money_only" ? "مستثمر (مال فقط)" : p.kind === "effort_only" ? "شريك جهد فقط" : "شريك جهد ومال"}</td></tr>`).join("");
+  }
+  if (key === "budgets" || key === "profits_losses" || key === "annual") {
+    return state.budgets.map(b => `<tr><td><strong>${b.subName}</strong> — ميزانية ${b.fy} (ن${b.version})</td><td><span class="num">${b.fy}/12/31</span></td><td>${fmtDzd(b.netResult)}</td><td><span class="badge ${b.status === "approved" ? "badge-success" : b.status === "submitted" ? "badge-warn" : "badge-info"}">${b.status === "approved" ? "معتمدة" : b.status === "submitted" ? "مقدّمة" : "مسودة"}</span></td></tr>`).join("");
+  }
+  if (key === "entitlements_payments") {
+    if (!state.entitlements.length) return `<tr><td colspan="4"><div class="empty-state"><h4>لا توجد استحقاقات بعد</h4><p>اعتمد توزيعاً من «الدورة السنوية» ليظهر هنا.</p></div></td></tr>`;
+    return state.entitlements.map(e => `<tr><td><strong>${e.partner}</strong> (نصيب ${e.comp} · ${e.subName})</td><td><span class="num">${e.deadline}</span></td><td>${fmtDzd(e.amount)}</td><td>المتبقي: ${fmtDzd(e.remaining)}</td></tr>`).join("");
+  }
+  if (key === "loans") {
+    return state.loans.map(l => `<tr><td><strong>${l.lenderName} ← ${l.borrowerName}</strong> (${l.reason})</td><td><span class="num">${l.date}</span></td><td>${fmtDzd(l.amount)}</td><td>المتبقي: ${fmtDzd(l.remaining)}</td></tr>`).join("");
+  }
+  if (key === "assets_depreciation") {
+    return state.assets.map(a => `<tr><td><strong>${a.name}</strong> (${a.subName} · ${a.cat})</td><td><span class="num">${a.date}</span></td><td>${fmtDzd(a.value)}</td><td>الصافي: ${fmtDzd(a.net)}</td></tr>`).join("");
+  }
+  if (key === "zakat") {
+    return state.zakatRows.map(z => `<tr><td><strong>${z.partner}</strong> — سنة ${z.fy}</td><td><span class="num">${z.fy}/12/31</span></td><td>${fmtDzd(z.base)}</td><td>المتبقي للعرض: ${fmtDzd(z.remaining)}</td></tr>`).join("");
+  }
+  if (key === "audit_log") {
+    return state.auditLogs.map(l => `<tr><td><strong>${l.action}</strong> (${l.actor})</td><td><span class="num">${l.at}</span></td><td>${l.obj} #${l.objId}</td><td>${l.reason}</td></tr>`).join("");
+  }
+  return state.subsidiaries.map(s => `<tr><td><strong>${s.name}</strong> — ${s.sector}</td><td><span class="num">${s.founded}</span></td><td>${fmtDzd(s.allocated)}</td><td><span class="badge ${s.active ? "badge-success" : "badge-neutral"}">${s.active ? "نشطة" : "مؤرشفة"}</span></td></tr>`).join("");
+}
+
+function renderPartnerStatementTab() {
+  const p = state.participants.find(x => x.id === state.stmtPartnerId) || state.participants[0];
+  const sharePct = totalPool() > 0 ? ((p.capital / totalPool()) * 100).toFixed(2) : "0.00";
+  const pEnts = state.entitlements.filter(e => e.partner === p.name);
+  const remEnt = pEnts.reduce((s, e) => s + e.remaining, 0);
+  const pMovs = state.capitalMovements.filter(m => m.partner === p.name);
+  const kindLabel = p.kind === "money_only" ? "مستثمر (مال فقط)" : p.kind === "effort_only" ? "شريك جهد فقط" : "شريك جهد ومال";
+  return `
+    <div class="toolbar no-print" style="max-width:820px;margin:0 auto 14px">
+      <div class="toolbar-filters">
+        <label for="stmtPart" style="font-weight:700;font-size:13px">اختر الشريك:</label>
+        <select id="stmtPart" class="input-inline" onchange="state.stmtPartnerId=+this.value;render()">${state.participants.map(x => `<option value="${x.id}" ${x.id === p.id ? "selected" : ""}>${x.name}</option>`).join("")}</select>
+      </div>
+      <span style="font-size:12.5px;color:var(--text-muted)">بيانات حية متزامنة · زر طباعة واحد فقط في الترويسة أعلاه</span>
+    </div>
+    <article class="a4-sheet">
+      <div style="display:flex;justify-content:space-between;border-bottom:2px solid var(--navy-900);padding-bottom:12px;margin-bottom:16px">
+        <div><div style="font-size:12px;color:var(--text-muted)">مجموعة KDS — الشركة الأم</div><h2 style="margin:2px 0">كشف حساب الشريك: ${p.name}</h2><div style="font-size:12.5px;color:var(--text-muted)">السنة التجارية: ${state.fy} · ${kindLabel}</div></div>
+        <div style="text-align:left;font-size:12.5px;color:var(--text-muted)"><div>المرجع: <span class="num">ST-${state.fy}-${String(p.id).padStart(4, "0")}</span></div><div>تاريخ الإصدار: <span class="num">2026/12/05</span></div></div>
+      </div>
+      <div class="kpi-grid cols-3">
+        <div class="kpi-card"><span class="kpi-label">رأس المال الحالي</span><div class="kpi-value" style="font-size:16px">${fmtDzd(p.capital)}</div></div>
+        <div class="kpi-card"><span class="kpi-label">نسبة المجمّع</span><div class="kpi-value" style="font-size:16px"><span class="num">${sharePct}%</span></div></div>
+        <div class="kpi-card"><span class="kpi-label">الاستحقاقات المتبقية (${state.fy})</span><div class="kpi-value" style="font-size:16px">${fmtDzd(remEnt)}</div></div>
+      </div>
+      <h4 style="margin:14px 0 8px">1. حركات رأس المال (${pMovs.length})</h4>
+      <div class="table-wrap" style="margin-bottom:14px"><table><thead><tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>المرجع</th></tr></thead><tbody>
+        ${pMovs.length ? pMovs.map(m => `<tr><td><span class="num">${m.date}</span></td><td>${m.kind}</td><td>${fmtDzd(m.amount)}</td><td>${m.ref}</td></tr>`).join("") : `<tr><td colspan="4" style="color:var(--text-subtle);text-align:center">لا توجد حركات رأسمالية مسجلة لهذا الشريك.</td></tr>`}
+      </tbody></table></div>
+      <h4 style="margin:14px 0 8px">2. الاستحقاقات والمدفوعات (${pEnts.length})</h4>
+      <div class="table-wrap" style="margin-bottom:14px"><table><thead><tr><th>المصدر</th><th>المستحق</th><th>المدفوع</th><th>المتبقي</th></tr></thead><tbody>
+        ${pEnts.length ? pEnts.map(e => `<tr><td>نصيب ${e.comp} · ${e.subName}</td><td>${fmtDzd(e.amount)}</td><td>${fmtDzd(e.paid)}</td><td>${fmtDzd(e.remaining)}</td></tr>`).join("") : `<tr><td colspan="4" style="color:var(--text-subtle);text-align:center">لا توجد استحقاقات مسجلة لهذا الشريك في سنة ${state.fy}.</td></tr>`}
+      </tbody></table></div>
+      <div class="impact-box warn" style="margin-top:14px"><strong>تنبيه شرعي:</strong> الزكاة يخرجها الشريك بنفسه خارج النظام؛ الأرقام المعروضة للعلم فقط.</div>
+    </article>
+  `;
+}
+
+function renderN07() {
+  const allReports = REPORT_GROUPS.flatMap(g => g.items);
+  const activeRep = allReports.find(r => r.key === state.selectedReport) || allReports[0];
+
+  const auditFiltered = state.auditLogs.filter(l => {
+    const q = state.auditSearch.trim();
+    const matchQ = !q || l.actor.includes(q) || l.action.includes(q) || l.reason.includes(q);
+    const matchO = !state.auditObj || l.obj === state.auditObj;
+    return matchQ && matchO;
+  });
+
+  return `
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">التقارير والتدقيق</h1>
+        <p class="page-sub">التقارير الـ 13 المعتمدة بفلاتر سياقية ذكية، وكشف حساب الشريك (A4)، وسجل التدقيق الإلحاقي.</p>
+      </div>
+      <div class="page-actions no-print">
+        ${state.reportsTab === "catalog" ? `
+          <button type="button" class="btn btn-secondary" onclick="showToast('تم تحميل Excel بالمصادقة بنجاح (${activeRep.label})', 'success')">تصدير Excel</button>
+          <button type="button" class="btn btn-primary" onclick="showToast('تم تحميل PDF بالمصادقة بنجاح (${activeRep.label})', 'success')">تصدير PDF</button>
+        ` : state.reportsTab === "statement" ? `
+          <button type="button" class="btn btn-primary" onclick="window.print()">طباعة / تصدير PDF</button>
+        ` : ""}
+      </div>
+    </div>
+
+    <div class="tabs-bar no-print">
+      <button type="button" class="tab-btn ${state.reportsTab === "catalog" ? "active" : ""}" onclick="state.reportsTab='catalog';render()">التقارير الجاهزة (13)</button>
+      <button type="button" class="tab-btn ${state.reportsTab === "statement" ? "active" : ""}" onclick="state.reportsTab='statement';render()">كشف حساب الشريك (A4)</button>
+      <button type="button" class="tab-btn ${state.reportsTab === "audit" ? "active" : ""}" onclick="state.reportsTab='audit';render()">سجل التدقيق 🔒</button>
+    </div>
+
+    ${state.reportsTab === "catalog" ? `
+      <div class="reports-layout">
+        <aside class="panel" style="padding:12px">
+          ${REPORT_GROUPS.map(g => `
+            <div class="report-cat">${g.group}</div>
+            ${g.items.map(it => `<button type="button" class="report-nav-btn ${state.selectedReport === it.key ? "active" : ""}" onclick="state.selectedReport='${it.key}';render()">${it.label}</button>`).join("")}
+          `).join("")}
+        </aside>
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">${activeRep.label}</h2>
+              <p class="panel-sub">تظهر أدناه الفلاتر المطبّقة فعلياً على هذا التقرير فقط (لا فلاتر وهمية).</p>
+            </div>
+            <span class="badge badge-neutral">قراءة فقط · سنة ${state.fy}</span>
+          </div>
+          <div class="toolbar">
+            <div class="toolbar-filters">
+              ${activeRep.filters.includes("company") ? `<select class="input-inline"><option value="">جميع الشركات</option>${state.subsidiaries.map(s => `<option>${s.name}</option>`).join("")}</select>` : ""}
+              ${activeRep.filters.includes("participant") ? `<select class="input-inline"><option value="">جميع الشركاء</option>${state.participants.map(p => `<option>${p.name}</option>`).join("")}</select>` : ""}
+              ${activeRep.filters.includes("month") ? `<select class="input-inline"><option value="">كامل السنة</option><option>جانفي (1)</option><option>فيفري (2)</option><option>مارس (3)</option><option>أفريل (4)</option></select>` : ""}
+              ${activeRep.filters.includes("kind") ? `<select class="input-inline"><option value="">كافة أنواع الحركات</option><option>إضافة رأسمالية</option><option>سحب رأسمالي</option><option>إعادة تخصيص</option></select>` : ""}
+              ${activeRep.filters.includes("status") ? `<select class="input-inline"><option value="">كافة الحالات</option><option>معتمدة</option><option>مسودة</option></select>` : ""}
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="showToast('تمت إعادة تعيين الفلاتر', 'info')">إعادة تعيين</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>البيان</th><th>التاريخ</th><th>المبلغ (مُنسّق)</th><th>الحالة / التفاصيل</th></tr></thead>
+              <tbody>
+                ${renderReportPreviewRows(activeRep.key)}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    ` : state.reportsTab === "statement" ? renderPartnerStatementTab() : `
+      <section class="panel">
+        <div class="toolbar">
+          <div class="toolbar-filters">
+            <input type="search" class="input-inline" style="min-width:260px" placeholder="بحث واحد بالفاعل أو العملية أو السبب…" value="${state.auditSearch}" oninput="state.auditSearch=this.value;render()" />
+            <select class="input-inline" onchange="state.auditObj=this.value;render()">
+              <option value="">كل الكائنات</option>
+              <option value="ميزانية" ${state.auditObj === "ميزانية" ? "selected" : ""}>ميزانية</option>
+              <option value="سلفة" ${state.auditObj === "سلفة" ? "selected" : ""}>سلفة</option>
+              <option value="أصل" ${state.auditObj === "أصل" ? "selected" : ""}>أصل</option>
+              <option value="تسبيق زكاة" ${state.auditObj === "تسبيق زكاة" ? "selected" : ""}>تسبيق زكاة</option>
+            </select>
+          </div>
+          <span style="font-size:12.5px;color:var(--text-muted)">صفحة 1 من 1 (إجمالي ${auditFiltered.length} سجل)</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>التوقيت</th><th>الفاعل</th><th>العملية</th><th>الكائن</th><th>السبب</th><th>السريان</th><th>المقارنة</th></tr></thead>
+            <tbody>
+              ${auditFiltered.length === 0 ? `<tr><td colspan="7"><div class="empty-state"><h4>لا توجد سجلات مطابقة</h4></div></td></tr>` : auditFiltered.map(l => `
+                <tr>
+                  <td><span class="num">${l.at}</span></td><td><strong>${l.actor}</strong></td><td>${l.action}</td>
+                  <td>${l.obj} #${l.objId}</td><td>${l.reason}</td><td><span class="num">${l.eff}</span></td>
+                  <td><button type="button" class="btn btn-secondary btn-sm" onclick="openAuditDiffDrawer(${l.id})">مقارنة قبل/بعد</button></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `}
+  `;
+}
+
+// =========================================================================
+// Screen N08 — إدارة النظام (للمدير فقط — 4 تبويبات منفصلة)
+// =========================================================================
+function renderN08() {
+  if (state.role !== "admin") return `<div class="panel"><div class="empty-state"><h4>غير مصرح بالوصول</h4><p>هذه الشاشة مخصصة لمدير النظام فقط.</p></div></div>`;
+  return `
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">إدارة النظام</h1>
+        <p class="page-sub">إعدادات تأسيسية ونادرة مفصولة عن شريط العمل اليومي (4 تبويبات واضحة).</p>
+      </div>
+      <div class="page-actions">
+        ${state.adminTab === "years" ? `<button type="button" class="btn btn-primary" onclick="openNewYearModal()">+ فتح سنة تجارية</button>` : ""}
+        ${state.adminTab === "users" ? `<button type="button" class="btn btn-primary" onclick="openNewUserDrawer()">+ حساب شريك جهد</button>` : ""}
+      </div>
+    </div>
+
+    <div class="tabs-bar">
+      <button type="button" class="tab-btn ${state.adminTab === "settings" ? "active" : ""}" onclick="state.adminTab='settings';render()">قواعد الإعدادات</button>
+      <button type="button" class="tab-btn ${state.adminTab === "years" ? "active" : ""}" onclick="state.adminTab='years';render()">السنوات التجارية</button>
+      <button type="button" class="tab-btn ${state.adminTab === "users" ? "active" : ""}" onclick="state.adminTab='users';render()">حسابات شركاء الجهد</button>
+      <button type="button" class="tab-btn ${state.adminTab === "import" ? "active" : ""}" onclick="state.adminTab='import';render()">الاستيراد والترحيل</button>
+    </div>
+
+    ${state.adminTab === "settings" ? `
+      <section class="panel"><div class="table-wrap">
+        <table>
+          <thead><tr><th>القاعدة</th><th>القيمة السارية</th><th>الإصدار</th><th>تاريخ السريان</th><th>الإجراء</th></tr></thead>
+          <tbody>
+            ${state.settings.map(s => `
+              <tr>
+                <td><strong>${s.label}</strong></td><td style="font-weight:700">${s.val}</td><td>ن${s.ver}</td><td><span class="num">${s.eff}</span></td>
+                <td><button type="button" class="btn btn-secondary btn-sm" onclick="openRuleDrawer('${s.key}')">إصدار قيمة جديدة</button></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div></section>
+    ` : state.adminTab === "years" ? `
+      <section class="panel"><div class="table-wrap">
+        <table>
+          <thead><tr><th>السنة التجارية</th><th>البداية</th><th>النهاية</th><th>عدد الأيام</th></tr></thead>
+          <tbody>
+            ${state.fiscalYears.map(y => `<tr><td><strong>${y.label}</strong></td><td><span class="num">${y.start}</span></td><td><span class="num">${y.end}</span></td><td>${y.days} يوماً</td></tr>`).join("")}
+          </tbody>
+        </table>
+      </div></section>
+    ` : state.adminTab === "users" ? `
+      <section class="panel"><div class="table-wrap">
+        <table>
+          <thead><tr><th>اسم المستخدم</th><th>الدور</th><th>الشخص المرتبط</th><th>الحالة</th></tr></thead>
+          <tbody>
+            ${state.users.map(u => `<tr><td><span class="num">${u.username}</span></td><td>${u.role}</td><td>${u.person}</td><td><span class="badge badge-success">${u.active ? "نشط" : "معطّل"}</span></td></tr>`).join("")}
+          </tbody>
+        </table>
+      </div></section>
+    ` : `
+      <section class="panel">
+        <div class="panel-head">
+          <div><h2 class="panel-title">استيراد دفعة الترحيل الافتتاحية (عملية تأسيسية)</h2><p class="panel-sub">معالج آمن من 3 خطوات مع تحميل نموذج قياسي ومعاينة الأرصدة قبل الكتابة.</p></div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('protoImportJson').value=JSON.stringify({fiscal_year:'2026',subsidiaries:['KDS','5G'],participants:4},null,2);validateProtoImport()">تحميل نموذج قياسي</button>
+        </div>
+        <div class="form-field">
+          <label for="protoImportJson">بيانات دفعة الترحيل (JSON)</label>
+          <textarea id="protoImportJson" rows="5" dir="ltr" placeholder='{"fiscal_year": "2026", ...}' oninput="validateProtoImport()"></textarea>
+          <span class="field-error" id="protoImportErr"></span>
+        </div>
+        <div id="protoImportPreview"></div>
+        <button type="button" class="btn btn-primary" id="protoImportSubmit" disabled onclick="showToast('تم فحص الدفعة؛ في النظام الفعلي تُعرض نافذة التأكيد النهائية قبل الكتابة.', 'success')">معاينة وتأكيد الاستيراد</button>
+      </section>
+    `}
+  `;
+}
+
+// =========================================================================
+// Interactive Drawers & Wizards (Every Key Flow Works Live!)
+// =========================================================================
+
+// 1. Unified 3-Step Capital Wizard (4 Operations: Add, Allocate from Parent, Withdraw, Reallocate)
+let wizState = { step: 1, kind: "add", partnerId: 1, amount: "", date: "", ref: "قرار-رأس-مال-2026", fromSub: 2, toSub: 3, withdrawSrc: "2", allocs: { 2: 0, 3: 0, 4: 0, 5: 0 } };
+function daysFromDateToYearEnd(dispDate) {
+  const p = parseArabicDate(dispDate);
+  if (!p.complete || p.invalid) return 365;
+  const start = new Date(p.iso + "T00:00:00Z");
+  const end = new Date(state.fy + "-12-31T00:00:00Z");
+  const diff = Math.floor((end - start) / 86400000) + 1;
+  return Math.max(0, Math.min(366, diff));
+}
+function openCapitalWizard(defaultKind = "add", defaultPartnerId = null) {
+  const unallocPart = state.participants.find(p => p.kind !== "effort_only" && p.unalloc > 0);
+  const pid = defaultPartnerId || (defaultKind === "allocate" && unallocPart ? unallocPart.id : 1);
+  const pObj = state.participants.find(p => p.id === pid);
+  const defaultRef = defaultKind === "reallocate" ? "قرار-تخصيص-2026" : defaultKind === "allocate" ? "قرار-تخصيص-أم-2026" : defaultKind === "withdraw" ? "قرار-سحب-2026" : "قرار-رأس-مال-2026";
+  wizState = {
+    step: defaultKind === "allocate" ? 1 : 1,
+    kind: defaultKind,
+    partnerId: pid,
+    amount: defaultKind === "allocate" && pObj ? String(pObj.unalloc || 0) : "",
+    date: "",
+    ref: defaultRef,
+    fromSub: 2,
+    toSub: 3,
+    withdrawSrc: "2",
+    allocs: { 2: 0, 3: 0, 4: 0, 5: 0 },
+  };
+  renderCapitalWizard();
+}
+function getWizMaxAvailable() {
+  const s = wizState;
+  const part = state.participants.find(p => p.id === s.partnerId);
+  if (s.kind === "withdraw") {
+    if (s.withdrawSrc === "unallocated") {
+      return Math.min(part ? part.capital : 0, part ? part.unalloc : 0);
+    }
+    const sub = state.subsidiaries.find(c => String(c.id) === s.withdrawSrc);
+    const subAvail = sub ? sub.allocated : 0;
+    const partInSub = sub && part
+      ? state.allocMovements
+          .filter(m => m.partner === part.name && m.sub === sub.name)
+          .reduce((sum, m) => sum + Number(m.amount || 0), 0)
+      : 0;
+    const effectiveSubAvail = partInSub > 0 ? Math.min(subAvail, partInSub) : subAvail;
+    return Math.min(part ? part.capital : 0, effectiveSubAvail);
+  }
+  if (s.kind === "reallocate") {
+    return state.subsidiaries.find(c => c.id === s.fromSub)?.allocated || 0;
+  }
+  if (s.kind === "allocate") {
+    return part ? part.unalloc : 0;
+  }
+  return Infinity;
+}
+function renderCapitalWizard() {
+  const s = wizState;
+  const part = state.participants.find(p => p.id === s.partnerId);
+  const amt = s.kind === "allocate" ? (part ? part.unalloc : 0) : Number(s.amount || 0);
+  const allocSum = Object.values(s.allocs).reduce((a, b) => a + Number(b || 0), 0);
+  const maxAvail = getWizMaxAvailable();
+
+  let body = "";
+  if (s.step === 1) {
+    body = `
+      <div class="choice-cards">
+        <button type="button" class="choice-card ${s.kind === "add" ? "active" : ""}" onclick="wizState.kind='add';wizState.ref='قرار-رأس-مال-2026';renderCapitalWizard()"><strong>إيداع وتخصيص</strong><span>ضخ جديد في الأم وتوزيعه</span></button>
+        <button type="button" class="choice-card ${s.kind === "allocate" ? "active" : ""}" onclick="wizState.kind='allocate';wizState.ref='قرار-تخصيص-أم-2026';renderCapitalWizard()"><strong>تخصيص من صندوق الأم</strong><span>تخصيص رصيد غير مخصّص بتاريخ مستقل</span></button>
+        <button type="button" class="choice-card ${s.kind === "withdraw" ? "active" : ""}" onclick="wizState.kind='withdraw';wizState.ref='قرار-سحب-2026';renderCapitalWizard()"><strong>سحب رأسمالي</strong><span>سحب ضمن الرصيد المتاح فقط</span></button>
+        <button type="button" class="choice-card ${s.kind === "reallocate" ? "active" : ""}" onclick="wizState.kind='reallocate';wizState.ref='قرار-تخصيص-2026';renderCapitalWizard()"><strong>إعادة تخصيص</strong><span>نقل بين فرعيتين ضمن المتاح</span></button>
+      </div>
+      ${s.kind !== "reallocate" ? `
+        <div class="form-field">
+          <label for="wizPart">المشارك (صاحب المال) <span class="req">*</span></label>
+          <select id="wizPart" onchange="wizState.partnerId=+this.value;renderCapitalWizard()">
+            ${state.participants.filter(p => p.kind !== "effort_only").map(p => `<option value="${p.id}" ${s.partnerId === p.id ? "selected" : ""}>${p.name} (${s.kind === "allocate" ? `غير مخصّص: ${fmtPlainDzd(p.unalloc)}` : `رأس المال: ${fmtPlainDzd(p.capital)}`})</option>`).join("")}
+          </select>
+        </div>
+      ` : `
+        <div class="grid-2" style="gap:10px">
+          <div class="form-field">
+            <label for="wizFrom">الشركة المصدرة (تخفيض) <span class="req">*</span></label>
+            <select id="wizFrom" onchange="wizState.fromSub=+this.value; if(wizState.toSub===wizState.fromSub){wizState.toSub=state.subsidiaries.find(x=>x.id!==wizState.fromSub).id;} renderCapitalWizard()">
+              ${state.subsidiaries.map(c => `<option value="${c.id}" ${s.fromSub === c.id ? "selected" : ""}>${c.name} (${fmtPlainDzd(c.allocated)})</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="wizTo">الشركة المستقبلة (زيادة) <span class="req">*</span></label>
+            <select id="wizTo" onchange="wizState.toSub=+this.value">
+              ${state.subsidiaries.filter(c => c.id !== s.fromSub).map(c => `<option value="${c.id}" ${s.toSub === c.id ? "selected" : ""}>${c.name}</option>`).join("")}
+            </select>
+            <span class="field-hint">تُستبعد الشركة المصدرة تلقائياً لمنع الخطأ.</span>
+          </div>
+        </div>
+      `}
+      ${s.kind === "withdraw" ? `
+        <div class="form-field">
+          <label for="wizSrc">مصدر السحب <span class="req">*</span></label>
+          <select id="wizSrc" onchange="wizState.withdrawSrc=this.value;renderCapitalWizard()">
+            <option value="unallocated" ${s.withdrawSrc === "unallocated" ? "selected" : ""}>صندوق الأم (غير المخصّص: ${fmtPlainDzd(state.unallocatedPool)})</option>
+            ${state.subsidiaries.map(c => `<option value="${c.id}" ${s.withdrawSrc === String(c.id) ? "selected" : ""}>فرعية: ${c.name} (${fmtPlainDzd(c.allocated)})</option>`).join("")}
+          </select>
+        </div>
+      ` : ""}
+      ${s.kind === "allocate" ? `
+        <div class="impact-box ${maxAvail > 0 ? "" : "warn"}">
+          <div class="impact-row"><span>الرصيد غير المخصّص المتاح للتخصيص:</span><strong>${fmtDzd(maxAvail)}</strong></div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:4px">ملاحظة محاسبية: يبدأ احتساب الوزن الزمني للأرباح من <strong>تاريخ التخصيص</strong> أدناه وليس من تاريخ الإيداع في الأم.</div>
+        </div>
+      ` : ""}
+      <div class="grid-2" style="gap:10px">
+        ${s.kind !== "allocate" ? `
+          <div class="form-field">
+            <label for="wizAmt">المبلغ (د.ج) <span class="req">*</span></label>
+            <input id="wizAmt" type="number" min="1" step="1000" dir="ltr" value="${s.amount}" placeholder="مثال: 1000000" oninput="wizState.amount=this.value;document.getElementById('wizAmt').classList.remove('invalid');document.getElementById('wizAmtErr').textContent=''" />
+            ${Number.isFinite(maxAvail) ? `<span class="field-hint">الحد الأقصى المتاح: ${fmtPlainDzd(maxAvail)}</span>` : ""}
+            <span class="field-error" id="wizAmtErr"></span>
+          </div>
+        ` : ""}
+        <div class="form-field" style="${s.kind === "allocate" ? "grid-column:span 2" : ""}">
+          <label for="wizDate">${s.kind === "allocate" ? "تاريخ التخصيص المستقل (يبدأ منه الوزن الزمني)" : "تاريخ السريان"} <span class="req">*</span></label>
+          <input id="wizDate" type="text" dir="ltr" inputmode="numeric" value="${s.date}" placeholder="2026/03/02" />
+          <span class="field-hint">اكتب 8 أرقام (يوم/شهر/سنة) مثل 02032026 فيُنسّق تلقائياً</span>
+          <span class="field-error" id="wizDateErr"></span>
+        </div>
+      </div>
+      <div class="form-field">
+        <label for="wizRef">مرجع القرار / المستند (معبّأ تلقائياً)</label>
+        <input id="wizRef" type="text" value="${s.ref}" oninput="wizState.ref=this.value" />
+      </div>
+    `;
+  } else if (s.step === 2) {
+    const budgetAmt = s.kind === "allocate" ? maxAvail : amt;
+    if (s.kind === "add" || s.kind === "allocate") {
+      body = `
+        <div class="toolbar">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="wizEqualSplit(${budgetAmt})">توزيع المتاح بالتساوي على الفرعيات</button>
+          ${s.kind === "add" ? `<button type="button" class="btn btn-secondary btn-sm" onclick="wizState.allocs={2:0,3:0,4:0,5:0};renderCapitalWizard()">إبقاء الكل في صندوق الأم</button>` : ""}
+        </div>
+        ${state.subsidiaries.map(c => `
+          <div class="form-field" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+            <label for="wizAlloc_${c.id}" style="margin:0">${c.name} <span style="font-weight:400;color:var(--text-subtle)">(الحالي: ${fmtPlainDzd(c.allocated)})</span></label>
+            <input id="wizAlloc_${c.id}" type="number" min="0" step="1000" class="budget-input" style="width:160px" value="${s.allocs[c.id] || 0}" oninput="wizState.allocs[${c.id}]=Math.max(0,+this.value||0);updateWizAllocUI(${budgetAmt})" />
+          </div>
+        `).join("")}
+        <div id="wizAllocSummary" class="impact-box ${allocSum > budgetAmt || (s.kind === "allocate" && allocSum <= 0) ? "danger" : "success"}">
+          ${renderWizAllocSummaryHtml(budgetAmt, allocSum)}
+        </div>
+      `;
+    } else {
+      body = `<div class="impact-box">لا توجد خطوة توزيع إضافية لعملية «${s.kind === "withdraw" ? "السحب" : "إعادة التخصيص"}» — انتقل مباشرةً لمراجعة الأثر.</div>`;
+    }
+  } else {
+    const pName = part?.name || "";
+    const effectiveAmt = s.kind === "allocate" ? allocSum : amt;
+    const delta = s.kind === "add" ? amt : s.kind === "withdraw" ? -amt : 0;
+    const days = daysFromDateToYearEnd(s.date);
+    body = `
+      <div class="impact-box">
+        <strong style="display:block;margin-bottom:8px">ملخص الأثر المالي قبل التأكيد (معاملة واحدة ذرّية 🔒)</strong>
+        <div class="impact-row"><span>نوع العملية:</span><strong>${s.kind === "add" ? "إيداع وتخصيص" : s.kind === "allocate" ? "تخصيص من صندوق الأم" : s.kind === "withdraw" ? "سحب رأسمالي" : "إعادة تخصيص بين فرعيتين"}</strong></div>
+        ${s.kind !== "reallocate" ? `<div class="impact-row"><span>المشارك:</span><strong>${pName}</strong></div>` : `<div class="impact-row"><span>التحويل:</span><strong>${state.subsidiaries.find(c => c.id === s.fromSub)?.name} ← ${state.subsidiaries.find(c => c.id === s.toSub)?.name}</strong></div>`}
+        <div class="impact-row"><span>المبلغ وتاريخ السريان:</span><strong>${fmtDzd(effectiveAmt)} · <span class="num">${s.date}</span></strong></div>
+        ${s.kind === "allocate" ? `<div class="impact-row"><span>بداية احتساب الوزن الزمني:</span><strong>من <span class="num">${s.date}</span> (${days} يوماً متبقياً في ${state.fy})</strong></div>` : ""}
+        <div class="impact-row"><span>رأس المال المجمّع (قبل ← بعد):</span><strong>${fmtDzd(totalPool())} ← ${fmtDzd(totalPool() + delta)}</strong></div>
+        <div class="impact-row"><span>فحص التوازن بعد التنفيذ:</span><span class="badge badge-success">✓ متوازن 100%</span></div>
+      </div>
+    `;
+  }
+
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop center" onclick="if(event.target===this)closeOverlay()">
+      <div class="modal-box" role="dialog" aria-modal="true" aria-label="معالج العملية الرأسمالية">
+        <div class="overlay-head">
+          <div><h3>عملية رأسمالية موحّدة — خطوة ${s.step} من 3</h3><p>إيداع، تخصيص من صندوق الأم، سحب، أو إعادة تخصيص مع مراجعة الأثر.</p></div>
+          <button type="button" class="close-x" aria-label="إغلاق" onclick="closeOverlay()">✕</button>
+        </div>
+        <div class="overlay-body">
+          <div class="wiz-steps">
+            <div class="wiz-pill ${s.step === 1 ? "active" : "done"}">1. النوع والبيانات</div>
+            <div class="wiz-pill ${s.step === 2 ? "active" : s.step > 2 ? "done" : ""}">2. التخصيص</div>
+            <div class="wiz-pill ${s.step === 3 ? "active" : ""}">3. الأثر والتأكيد</div>
+          </div>
+          ${body}
+        </div>
+        <div class="overlay-foot">
+          <button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button>
+          <div style="display:flex;gap:8px">
+            ${s.step > 1 ? `<button type="button" class="btn btn-secondary" onclick="wizState.step=${(s.kind === "add" || s.kind === "allocate") ? s.step - 1 : 1};renderCapitalWizard()">السابق</button>` : ""}
+            ${s.step < 3
+              ? `<button type="button" class="btn btn-primary" id="wizNextBtn" onclick="wizNext()">التالي ←</button>`
+              : `<button type="button" class="btn btn-success" onclick="wizCommit()">تأكيد واعتماد العملية</button>`}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+  if (s.step === 1) attachDateField("wizDate", "wizDateErr", (v) => { wizState.date = v; });
+}
+
+function renderWizAllocSummaryHtml(budgetAmt, allocSum) {
+  const rem = budgetAmt - allocSum;
+  return `
+    <div class="impact-row"><span>${wizState.kind === "allocate" ? "الرصيد المتاح في صندوق الأم:" : "مبلغ الإيداع:"}</span><strong>${fmtDzd(budgetAmt)}</strong></div>
+    <div class="impact-row"><span>المخصّص للفرعيات:</span><strong>${fmtDzd(allocSum)}</strong></div>
+    <div class="impact-row"><span>المتبقي غير المخصّص في الأم:</span><strong>${fmtDzd(rem)}</strong></div>
+    ${rem < 0 ? `<div style="font-weight:700;margin-top:6px">⚠️ لا يجوز تخصيص مبلغ أكبر من المتاح (${fmtPlainDzd(budgetAmt)}).</div>` : ""}
+  `;
+}
+
+function updateWizAllocUI(budgetAmt) {
+  const allocSum = Object.values(wizState.allocs).reduce((a, b) => a + Number(b || 0), 0);
+  const box = document.getElementById("wizAllocSummary");
+  if (box) {
+    const invalid = allocSum > budgetAmt || (wizState.kind === "allocate" && allocSum <= 0);
+    box.className = `impact-box ${invalid ? "danger" : "success"}`;
+    box.innerHTML = renderWizAllocSummaryHtml(budgetAmt, allocSum);
+  }
+}
+
+function wizEqualSplit(budgetAmt) {
+  const amt = Number(budgetAmt ?? wizState.amount ?? 0);
+  const each = Math.floor(amt / state.subsidiaries.length);
+  state.subsidiaries.forEach((c, i) => { wizState.allocs[c.id] = i === 0 ? amt - each * (state.subsidiaries.length - 1) : each; });
+  renderCapitalWizard();
+}
+function wizNext() {
+  const s = wizState;
+  const maxAvail = getWizMaxAvailable();
+  if (s.step === 1) {
+    let ok = true;
+    if (s.kind === "allocate") {
+      if (maxAvail <= 0) {
+        showToast("لا يوجد رصيد غير مخصّص متاح لهذا المستثمر في صندوق الأم.", "error");
+        return;
+      }
+    } else {
+      const amt = Number(s.amount || 0);
+      if (amt <= 0) {
+        document.getElementById("wizAmt").classList.add("invalid");
+        document.getElementById("wizAmtErr").textContent = "أدخل مبلغاً أكبر من الصفر.";
+        ok = false;
+      } else if (Number.isFinite(maxAvail) && amt > maxAvail) {
+        document.getElementById("wizAmt").classList.add("invalid");
+        document.getElementById("wizAmtErr").textContent = `المبلغ يتجاوز الرصيد المتاح (${fmtPlainDzd(maxAvail)}).`;
+        ok = false;
+      }
+    }
+    const p = parseArabicDate(document.getElementById("wizDate").value);
+    if (!p.complete || p.invalid) { document.getElementById("wizDate").classList.add("invalid"); document.getElementById("wizDateErr").textContent = "أدخل تاريخ سريان صحيح (مثال: 2026/03/02)."; ok = false; }
+    else {
+      if (s.kind === "allocate" && part) {
+        const deposits = state.capitalMovements
+          .filter(m => m.partner === part.name && m.kind === "إضافة رأسمالية" && m.date)
+          .map(m => m.date)
+          .sort();
+        if (deposits.length > 0 && p.display < deposits[0]) {
+          document.getElementById("wizDate").classList.add("invalid");
+          document.getElementById("wizDateErr").textContent = `تاريخ التخصيص (${p.display}) لا يجوز أن يسبق تاريخ الإيداع (${deposits[0]}).`;
+          ok = false;
+        }
+      }
+      if (ok) s.date = p.display;
+    }
+    if (!ok) return;
+    s.step = (s.kind === "add" || s.kind === "allocate") ? 2 : 3;
+    renderCapitalWizard();
+  } else if (s.step === 2) {
+    const budgetAmt = s.kind === "allocate" ? maxAvail : Number(s.amount);
+    const allocSum = Object.values(s.allocs).reduce((a, b) => a + Number(b || 0), 0);
+    if (s.kind === "allocate" && allocSum <= 0) { showToast("أدخل مبلغ تخصيص أكبر من الصفر.", "error"); return; }
+    if (allocSum > budgetAmt) { showToast(`مجموع التخصيصات يتجاوز المتاح (${fmtPlainDzd(budgetAmt)}).`, "error"); return; }
+    s.step = 3;
+    renderCapitalWizard();
+  }
+}
+function wizCommit() {
+  const s = wizState;
+  const amt = Number(s.amount || 0);
+  const part = state.participants.find(p => p.id === s.partnerId);
+  const days = daysFromDateToYearEnd(s.date);
+  const weight = +((days / 365) * 100).toFixed(2);
+
+  if (s.kind === "add") {
+    part.capital += amt;
+    let allocatedNow = 0;
+    state.subsidiaries.forEach(c => {
+      const a = Number(s.allocs[c.id] || 0);
+      if (a > 0) {
+        c.allocated += a; allocatedNow += a;
+        state.allocMovements.unshift({ date: s.date, partner: part.name, sub: c.name, desc: "تخصيص من إيداع جديد", amount: a, days, ref: s.ref });
+      }
+    });
+    const unalloc = amt - allocatedNow;
+    part.unalloc += unalloc; state.unallocatedPool += unalloc;
+    const allocatedDays = allocatedNow > 0 ? days : 0;
+    const allocatedWeight = allocatedNow > 0 ? +(((allocatedNow / amt) * (days / 365)) * 100).toFixed(2) : 0;
+    state.capitalMovements.unshift({ date: s.date, partner: part.name, kind: "إضافة رأسمالية", amount: amt, days: allocatedDays, weight: allocatedWeight, ref: s.ref });
+  } else if (s.kind === "allocate") {
+    let allocatedNow = 0;
+    state.subsidiaries.forEach(c => {
+      const a = Number(s.allocs[c.id] || 0);
+      if (a > 0) {
+        c.allocated += a; allocatedNow += a;
+        state.allocMovements.unshift({ date: s.date, partner: part.name, sub: c.name, desc: "تخصيص من صندوق الأم", amount: a, days, ref: s.ref });
+      }
+    });
+    part.unalloc = Math.max(0, part.unalloc - allocatedNow);
+    state.unallocatedPool = Math.max(0, state.unallocatedPool - allocatedNow);
+  } else if (s.kind === "withdraw") {
+    part.capital = Math.max(0, part.capital - amt);
+    if (s.withdrawSrc === "unallocated") {
+      part.unalloc = Math.max(0, part.unalloc - amt);
+      state.unallocatedPool = Math.max(0, state.unallocatedPool - amt);
+    } else {
+      const c = state.subsidiaries.find(x => String(x.id) === s.withdrawSrc);
+      if (c) c.allocated = Math.max(0, c.allocated - amt);
+    }
+    state.capitalMovements.unshift({ date: s.date, partner: part.name, kind: "سحب رأسمالي", amount: -amt, days, weight, ref: s.ref });
+  } else {
+    const f = state.subsidiaries.find(c => c.id === s.fromSub);
+    const t = state.subsidiaries.find(c => c.id === s.toSub);
+    f.allocated -= amt; t.allocated += amt;
+    state.allocMovements.unshift({ date: s.date, partner: "قرار الأم", sub: t.name, desc: `إعادة تخصيص من ${f.name}`, amount: amt, days, ref: s.ref });
+    state.allocMovements.unshift({ date: s.date, partner: "قرار الأم", sub: f.name, desc: `إعادة تخصيص إلى ${t.name}`, amount: -amt, days, ref: s.ref });
+  }
+  closeOverlay();
+  showToast("تم تنفيذ العملية الرأسمالية بنجاح وبقاء التوازن 100%.", "success");
+  render();
+}
+
+// 2. Budget & Distribution Flows
+function openOrStartBudget(subId) {
+  const existing = state.budgets.find(b => b.subId === subId);
+  if (existing) { openBudget(existing.id); return; }
+  const sub = state.subsidiaries.find(s => s.id === subId);
+  const newB = { id: Date.now(), subId, subName: sub.name, fy: state.fy, version: 1, kind: "أصلية", status: "draft", cash: sub.allocated, suppliers: 0, capital: sub.allocated, beforeGrants: 0, grants: 0, netResult: 0, prevResult: 0, distributed: false, lines: { cash_treasury: sub.allocated, partners_capital: sub.allocated } };
+  state.budgets.push(newB);
+  openBudget(newB.id);
+  showToast(`تم فتح مسودة ميزانية ${sub.name} مباشرة.`, "info");
+}
+function openBudget(id) {
+  const b = state.budgets.find(x => x.id === id);
+  state.screen = "N02"; state.cycleStage = "budgets"; state.editingBudgetId = id;
+  state.budgetDraftLines = Object.assign({ cash_treasury: b.cash, debts_suppliers: b.suppliers, partners_capital: b.capital }, b.lines || {});
+  state.budgetDirty = false;
+  closeOverlay(); render();
+}
+function leaveBudget() {
+  if (state.budgetDirty && !confirm("لديك تعديلات غير محفوظة. هل تريد العودة دون حفظ؟")) return;
+  state.editingBudgetId = null; state.budgetDirty = false; render();
+}
+function saveBudgetDraft(id) {
+  const b = state.budgets.find(x => x.id === id);
+  const calc = computeBudgetPreview(b, state.budgetDraftLines || {});
+  b.lines = Object.assign({}, state.budgetDraftLines);
+  b.cash = Number(b.lines.cash_treasury || 0);
+  b.suppliers = Number(b.lines.debts_suppliers || 0);
+  b.beforeGrants = calc.beforeGrants;
+  b.grants = calc.grants;
+  b.netResult = calc.netResult;
+  state.budgetDirty = false;
+  showToast("تم حفظ مسودة الميزانية بنجاح.", "success"); render();
+}
+function submitBudget(id) {
+  saveBudgetDraft(id);
+  const b = state.budgets.find(x => x.id === id); b.status = "submitted";
+  showToast(`تم تقديم ميزانية ${b.subName} للاعتماد.`, "success"); render();
+}
+function returnBudgetDraft(id) {
+  const b = state.budgets.find(x => x.id === id); b.status = "draft";
+  showToast(`تمت إعادة ميزانية ${b.subName} إلى حالة مسودة للتعديل.`, "info"); render();
+}
+function approveBudget(id) {
+  const b = state.budgets.find(x => x.id === id); b.status = "approved";
+  showToast(`تم اعتماد ميزانية ${b.subName} وقفلها. يمكنك الآن معاينة واعتماد التوزيع.`, "success"); render();
+}
+function openNewBudgetDrawer() {
+  const available = state.subsidiaries.filter(s => !state.budgets.some(b => b.subId === s.id));
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>إنشاء ميزانية جديدة</h3><p>اختر الفرعية لفتح محرر الميزانية مباشرة.</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          ${available.length === 0 ? `<div class="empty-state"><h4>كل الفرعيات لديها ميزانيات لسنة ${state.fy}</h4></div>` : `
+            <div class="form-field"><label for="nbSub">الشركة الفرعية</label><select id="nbSub">${available.map(s => `<option value="${s.id}">${s.name}</option>`).join("")}</select></div>
+            <div class="form-field"><label>السنة التجارية</label><input type="text" value="${state.fy}" disabled /></div>
+          `}
+        </div>
+        <div class="overlay-foot">
+          <button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button>
+          ${available.length ? `<button type="button" class="btn btn-primary" onclick="const id=+document.getElementById('nbSub').value;closeOverlay();openOrStartBudget(id)">إنشاء وفتح المحرر</button>` : ""}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// Mandatory Preview Before Distribution Approval (Fixes S09 blind approval!)
+function openDistPreviewModal(budgetId) {
+  const b = state.budgets.find(x => x.id === budgetId);
+  const sub = state.subsidiaries.find(s => s.id === b.subId);
+  const effPool = +(b.netResult * (sub.effort / 100)).toFixed(2);
+  const monPool = +(b.netResult - effPool).toFixed(2);
+  const previewLines = [
+    { partner: "مصباح كمال", comp: "جهد", amount: +(effPool * 0.5).toFixed(2) },
+    { partner: "شقبقب صالح", comp: "جهد", amount: +(effPool * 0.5).toFixed(2) },
+    { partner: "مصباح كمال", comp: "مال", amount: +(monPool * 0.30).toFixed(2) },
+    { partner: "شقبقب صالح", comp: "مال", amount: +(monPool * 0.33).toFixed(2) },
+    { partner: "مصباح ياسين", comp: "مال", amount: +(monPool * 0.22).toFixed(2) },
+    { partner: "العلواني عبد الله", comp: "مال", amount: +(monPool - +(monPool * 0.30).toFixed(2) - +(monPool * 0.33).toFixed(2) - +(monPool * 0.22).toFixed(2)).toFixed(2) },
+  ];
+  window._pendingDist = { budget: b, lines: previewLines };
+
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop center" onclick="if(event.target===this)closeOverlay()">
+      <div class="modal-box" role="dialog" aria-modal="true">
+        <div class="overlay-head">
+          <div><h3>معاينة أثر التوزيع قبل القفل — ${b.subName} (${b.fy})</h3><p>راجع النتيجة الصافية وأنصبة الشركاء؛ هذا الإجراء يقفل التوزيع ويولّد الاستحقاقات.</p></div>
+          <button type="button" class="close-x" onclick="closeOverlay()">✕</button>
+        </div>
+        <div class="overlay-body">
+          <div class="impact-box">
+            <div class="impact-row"><span>النتيجة قبل المنح:</span><strong>${fmtDzd(b.beforeGrants)}</strong></div>
+            <div class="impact-row"><span>إجمالي المنح المستقطعة:</span><strong>${fmtDzd(b.grants)}</strong></div>
+            <div class="impact-row"><span>النتيجة الصافية الموزَّعة (جهد ${sub.effort}% / مال ${sub.money}%):</span><strong style="color:var(--success)">${fmtDzd(b.netResult)}</strong></div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>الشريك</th><th>المكوّن</th><th>النصيب المتوقع</th></tr></thead>
+              <tbody>${previewLines.map(l => `<tr><td><strong>${l.partner}</strong></td><td><span class="badge ${l.comp === "جهد" ? "badge-info" : "badge-neutral"}">${l.comp}</span></td><td style="font-weight:700">${fmtDzd(l.amount)}</td></tr>`).join("")}</tbody>
+            </table>
+          </div>
+        </div>
+        <div class="overlay-foot">
+          <button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button>
+          <button type="button" class="btn btn-success" onclick="confirmDistribution()">تأكيد واعتماد التوزيع 🔒</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+function confirmDistribution() {
+  const { budget, lines } = window._pendingDist;
+  budget.distributed = true;
+  state.distributions.unshift({ id: Date.now(), subName: budget.subName, fy: budget.fy, beforeGrants: budget.beforeGrants, grants: budget.grants, netResult: budget.netResult, lines });
+  lines.forEach((l, i) => {
+    state.entitlements.push({ id: Date.now() + i, partner: l.partner, comp: l.comp, subName: budget.subName, amount: l.amount, reinvested: 0, paid: 0, remaining: l.amount, deadline: "2027/08/01" });
+  });
+  closeOverlay();
+  state.cycleStage = "entitlements";
+  showToast(`تم اعتماد توزيع ${budget.subName} وتوليد ${lines.length} استحقاقات. أنت الآن في شاشة التوجيه والدفع.`, "success");
+  render();
+}
+
+// 3. Entitlement Choice & Payment Drawers (Pre-filled + Contextual Validation)
+function openChoiceDrawer(entId) {
+  const e = state.entitlements.find(x => x.id === entId);
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>توجيه استحقاق: ${e.partner}</h3><p>نصيب ${e.comp} · المتبقي المتاح: ${fmtPlainDzd(e.remaining)}</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="form-field"><label for="chW">مبلغ السحب النقدي (د.ج)</label><input id="chW" type="number" dir="ltr" min="0" value="${e.remaining}" /></div>
+          <div class="form-field"><label for="chR">مبلغ إعادة الضخ (يسري 2027/01/01) (د.ج)</label><input id="chR" type="number" dir="ltr" min="0" value="0" /><span class="field-error" id="chErr"></span></div>
+        </div>
+        <div class="overlay-foot">
+          <button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button>
+          <button type="button" class="btn btn-primary" onclick="submitChoice(${e.id})">اعتماد التوجيه</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+function submitChoice(entId) {
+  const e = state.entitlements.find(x => x.id === entId);
+  const w = Number(document.getElementById("chW").value || 0);
+  const r = Number(document.getElementById("chR").value || 0);
+  const err = document.getElementById("chErr");
+  if (w + r <= 0) { err.textContent = "يجب أن يكون مجموع السحب وإعادة الضخ أكبر من الصفر."; return; }
+  if (w + r > e.remaining + 0.01) { err.textContent = `المجموع (${fmtPlainDzd(w + r)}) يتجاوز المتبقي (${fmtPlainDzd(e.remaining)}).`; return; }
+  e.reinvested += r; e.remaining = +(e.remaining - r).toFixed(2);
+  closeOverlay(); showToast(`تم توجيه استحقاق ${e.partner} بنجاح.`, "success"); render();
+}
+
+function openPaymentDrawer(entId) {
+  const e = state.entitlements.find(x => x.id === entId);
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>تسجيل دفعة: ${e.partner}</h3><p>نصيب ${e.comp} · المتبقي للدفع: ${fmtPlainDzd(e.remaining)}</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="form-field"><label for="payAmt">مبلغ الدفعة (معبّأ تلقائياً بالمتبقي) <span class="req">*</span></label><input id="payAmt" type="number" dir="ltr" value="${e.remaining}" /><span class="field-error" id="payAmtErr"></span></div>
+          <div class="form-field"><label for="payMethod">طريقة الدفع</label><select id="payMethod"><option>تحويل بنكي</option><option>شيك</option><option>نقداً</option></select></div>
+          <div class="form-field"><label for="payDate">تاريخ الدفع <span class="req">*</span></label><input id="payDate" type="text" dir="ltr" inputmode="numeric" placeholder="2026/05/01" /><span class="field-hint">اكتب 8 أرقام (يوم/شهر/سنة) مثل 01052026</span><span class="field-error" id="payDateErr"></span></div>
+        </div>
+        <div class="overlay-foot">
+          <button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button>
+          <button type="button" class="btn btn-primary" onclick="submitPayment(${e.id})">تسجيل الدفعة</button>
+        </div>
+      </div>
+    </div>
+  `;
+  attachDateField("payDate", "payDateErr");
+}
+function submitPayment(entId) {
+  const e = state.entitlements.find(x => x.id === entId);
+  const amt = Number(document.getElementById("payAmt").value || 0);
+  const p = parseArabicDate(document.getElementById("payDate").value);
+  let ok = true;
+  if (amt <= 0 || amt > e.remaining + 0.01) { document.getElementById("payAmtErr").textContent = `أدخل مبلغاً بين 1 و ${fmtPlainDzd(e.remaining)}.`; ok = false; }
+  if (!p.complete || p.invalid) { document.getElementById("payDateErr").textContent = "أدخل تاريخ دفع صحيح (مثال: 2026/05/01)."; ok = false; }
+  if (!ok) return;
+  e.paid += amt; e.remaining = +(e.remaining - amt).toFixed(2);
+  state.payments.unshift({ id: Date.now(), entId, partner: e.partner, amount: amt, date: p.display, method: document.getElementById("payMethod").value, reversed: false });
+  closeOverlay(); showToast(`تم تسجيل دفعة ${fmtPlainDzd(amt)} للشريك ${e.partner}.`, "success"); render();
+}
+function openReversePaymentModal(payId) {
+  const p = state.payments.find(x => x.id === payId);
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop center" onclick="if(event.target===this)closeOverlay()">
+      <div class="modal-box" style="width:480px" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>عكس الدفعة (${fmtPlainDzd(p.amount)})</h3><p>لا يُحذف السجل؛ يُنشأ قيد عكسي سالب موثّق بالسبب.</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="form-field"><label for="revReason">السبب الإلزامي للعكس <span class="req">*</span></label><textarea id="revReason" rows="3" placeholder="اكتب سبب عكس الدفعة…"></textarea><span class="field-error" id="revErr"></span></div>
+        </div>
+        <div class="overlay-foot">
+          <button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button>
+          <button type="button" class="btn btn-danger" onclick="confirmReversePayment(${payId})">تأكيد العكس الموثّق</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+function confirmReversePayment(payId) {
+  const reason = document.getElementById("revReason").value.trim();
+  if (!reason) { document.getElementById("revErr").textContent = "السبب الإلزامي مطلوب لتوثيق العكس."; return; }
+  const p = state.payments.find(x => x.id === payId);
+  p.reversed = true;
+  const e = state.entitlements.find(x => x.id === p.entId);
+  if (e) { e.paid -= p.amount; e.remaining = +(e.remaining + p.amount).toFixed(2); }
+  state.payments.unshift({ id: Date.now(), entId: p.entId, partner: p.partner, amount: -p.amount, date: "2026/12/05", method: p.method, reversed: true });
+  closeOverlay(); showToast("تم إنشاء قيد عكسي سالب وإعادة الرصيد المتبقي.", "success"); render();
+}
+
+// 4. Assets, Loans, Zakat, Companies, Partners, Settings Drawers
+function openAssetDrawer() {
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>إضافة أصل ثابت جديد</h3><p>يُحسب الاهتلاك اليومي خطياً ويغذي بند الاستثمارات تلقائياً.</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="form-field"><label for="asSub">الشركة المالكة</label><select id="asSub">${state.subsidiaries.map(s => `<option value="${s.id}">${s.name}</option>`).join("")}</select></div>
+          <div class="form-field"><label for="asCat">التصنيف</label><select id="asCat"><option>معدات النقل</option><option>العتاد والتجهيزات</option><option>تهيئة المحلات</option><option>التجهيزات الاجتماعية</option></select></div>
+          <div class="form-field"><label for="asName">اسم الأصل <span class="req">*</span></label><input id="asName" type="text" placeholder="مثال: شاحنة تبريد" /><span class="field-error" id="asNameErr"></span></div>
+          <div class="form-field"><label for="asVal">القيمة الأصلية (د.ج) <span class="req">*</span></label><input id="asVal" type="number" dir="ltr" min="1" placeholder="120000" /><span class="field-error" id="asValErr"></span></div>
+          <div class="grid-2" style="gap:10px">
+            <div class="form-field"><label for="asDate">تاريخ الشراء <span class="req">*</span></label><input id="asDate" type="text" dir="ltr" placeholder="2026/01/01" /><span class="field-error" id="asDateErr"></span></div>
+            <div class="form-field"><label for="asLife">المدة (سنوات) <span class="req">*</span></label><input id="asLife" type="number" dir="ltr" min="1" value="5" /><span class="field-error" id="asLifeErr"></span></div>
+          </div>
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button><button type="button" class="btn btn-primary" onclick="submitAsset()">حفظ الأصل</button></div>
+      </div>
+    </div>
+  `;
+  attachDateField("asDate", "asDateErr");
+}
+function submitAsset() {
+  const name = document.getElementById("asName").value.trim();
+  const val = Number(document.getElementById("asVal").value || 0);
+  const life = Number(document.getElementById("asLife").value || 0);
+  const p = parseArabicDate(document.getElementById("asDate").value);
+  let ok = true;
+  if (!name) { document.getElementById("asNameErr").textContent = "اسم الأصل مطلوب ولا يُقبل فارغاً."; ok = false; }
+  if (val <= 0) { document.getElementById("asValErr").textContent = "أدخل قيمة أصلية أكبر من الصفر."; ok = false; }
+  if (life < 1 || !Number.isInteger(life)) { document.getElementById("asLifeErr").textContent = "المدة عدد صحيح ≥ 1."; ok = false; }
+  if (!p.complete || p.invalid) { document.getElementById("asDateErr").textContent = "أدخل تاريخ شراء صحيح."; ok = false; }
+  if (!ok) return;
+  const sub = state.subsidiaries.find(s => s.id === +document.getElementById("asSub").value);
+  const yr = +(val / life).toFixed(2);
+  state.assets.unshift({ id: Date.now(), subId: sub.id, subName: sub.name, cat: document.getElementById("asCat").value, name, value: val, date: p.display, life, yearly: yr, net: +(val - yr).toFixed(2), status: state.role === "admin" ? "approved" : "draft" });
+  closeOverlay(); showToast(`تم حفظ الأصل «${name}» بنجاح.`, "success"); render();
+}
+function openAssetScheduleDrawer(id) {
+  const a = state.assets.find(x => x.id === id);
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>جدول الاهتلاك السنوي: ${a.name}</h3><p>${a.subName} · القيمة: ${fmtPlainDzd(a.value)} · ${a.life} سنوات</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="table-wrap"><table><thead><tr><th>السنة</th><th>القسط السنوي</th><th>القيمة الصافية</th></tr></thead><tbody>
+            ${Array.from({ length: a.life }, (_, i) => `<tr><td><span class="num">${2026 + i}</span></td><td>${fmtDzd(a.yearly)}</td><td>${fmtDzd(Math.max(0, a.value - a.yearly * (i + 1)))}</td></tr>`).join("")}
+          </tbody></table></div>
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إغلاق</button></div>
+      </div>
+    </div>
+  `;
+}
+
+function openLoanDrawer() {
+  const buildBorrowers = (lenderId) => state.subsidiaries.filter(s => s.id !== lenderId).map(s => `<option value="${s.id}">${s.name}</option>`).join("");
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>تسجيل سلفة بين فرعيتين</h3><p>سلفة تشغيلية بلا فوائد؛ تُستبعد المموّلة تلقائياً من قائمة المستفيدة.</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="form-field"><label for="lnL">الشركة المموّلة</label><select id="lnL" onchange="document.getElementById('lnB').innerHTML=state.subsidiaries.filter(s=>s.id!==+this.value).map(s=>'<option value='+s.id+'>'+s.name+'</option>').join('')">${state.subsidiaries.map(s => `<option value="${s.id}">${s.name}</option>`).join("")}</select></div>
+          <div class="form-field"><label for="lnB">الشركة المستفيدة</label><select id="lnB">${buildBorrowers(state.subsidiaries[0].id)}</select></div>
+          <div class="form-field"><label for="lnAmt">مبلغ السلفة (د.ج) <span class="req">*</span></label><input id="lnAmt" type="number" dir="ltr" min="1" placeholder="100000" /><span class="field-error" id="lnAmtErr"></span></div>
+          <div class="form-field"><label for="lnReason">السبب</label><input id="lnReason" type="text" value="تمويل تشغيلي" /></div>
+          <div class="form-field"><label for="lnDate">تاريخ السلفة <span class="req">*</span></label><input id="lnDate" type="text" dir="ltr" placeholder="2026/04/01" /><span class="field-error" id="lnDateErr"></span></div>
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button><button type="button" class="btn btn-primary" onclick="submitLoan()">حفظ السلفة</button></div>
+      </div>
+    </div>
+  `;
+  attachDateField("lnDate", "lnDateErr");
+}
+function submitLoan() {
+  const amt = Number(document.getElementById("lnAmt").value || 0);
+  const p = parseArabicDate(document.getElementById("lnDate").value);
+  let ok = true;
+  if (amt <= 0) { document.getElementById("lnAmtErr").textContent = "أدخل مبلغ سلفة أكبر من الصفر."; ok = false; }
+  if (!p.complete || p.invalid) { document.getElementById("lnDateErr").textContent = "أدخل تاريخ سلفة صحيح."; ok = false; }
+  if (!ok) return;
+  const l = state.subsidiaries.find(s => s.id === +document.getElementById("lnL").value);
+  const b = state.subsidiaries.find(s => s.id === +document.getElementById("lnB").value);
+  state.loans.unshift({ id: Date.now(), lenderId: l.id, lenderName: l.name, borrowerId: b.id, borrowerName: b.name, date: p.display, amount: amt, remaining: amt, reason: document.getElementById("lnReason").value || "تمويل تشغيلي", status: "active" });
+  closeOverlay(); showToast(`تم تسجيل سلفة ${fmtPlainDzd(amt)} من ${l.name} إلى ${b.name}.`, "success"); render();
+}
+function openRepayDrawer(loanId) {
+  const l = state.loans.find(x => x.id === loanId);
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>تسديد سلفة: ${l.lenderName} ← ${l.borrowerName}</h3><p>الرصيد المتبقي: ${fmtPlainDzd(l.remaining)}</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="form-field"><label for="rpAmt">مبلغ التسديد (معبّأ بالمتبقي) <span class="req">*</span></label><input id="rpAmt" type="number" dir="ltr" value="${l.remaining}" /><span class="field-error" id="rpAmtErr"></span></div>
+          <div class="form-field"><label for="rpDate">تاريخ التسديد <span class="req">*</span></label><input id="rpDate" type="text" dir="ltr" placeholder="2026/05/01" /><span class="field-error" id="rpDateErr"></span></div>
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button><button type="button" class="btn btn-primary" onclick="submitRepay(${l.id})">تأكيد التسديد</button></div>
+      </div>
+    </div>
+  `;
+  attachDateField("rpDate", "rpDateErr");
+}
+function submitRepay(loanId) {
+  const l = state.loans.find(x => x.id === loanId);
+  const amt = Number(document.getElementById("rpAmt").value || 0);
+  const p = parseArabicDate(document.getElementById("rpDate").value);
+  let ok = true;
+  if (amt <= 0 || amt > l.remaining) { document.getElementById("rpAmtErr").textContent = `أدخل مبلغاً بين 1 و ${fmtPlainDzd(l.remaining)}.`; ok = false; }
+  if (!p.complete || p.invalid) { document.getElementById("rpDateErr").textContent = "أدخل تاريخ تسديد صحيح."; ok = false; }
+  if (!ok) return;
+  l.remaining -= amt;
+  if (l.remaining <= 0) { l.remaining = 0; l.status = "settled"; }
+  closeOverlay(); showToast("تم تسجيل التسديد بنجاح.", "success"); render();
+}
+
+function openZakatDetailDrawer(id) {
+  const z = state.zakatRows.find(x => x.id === id);
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>تفصيل وعاء الزكاة: ${z.partner}</h3><p>سنة ${z.fy} · النصاب 850,000.00 د.ج (بلغ النصاب ✓)</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="impact-box">
+            <div class="impact-row"><span>1. الأموال الخاصة (رأس المال + النتيجة)</span><strong>${fmtDzd(z.own)}</strong></div>
+            <div class="impact-row"><span>2. يُخصم: نصيب غير الزكوية</span><strong>${fmtDzd(-z.nonZakat)}</strong></div>
+            <div class="impact-row"><span>🔒 صافي وعاء الزكاة</span><strong>${fmtDzd(z.base)}</strong></div>
+          </div>
+          <div class="impact-box success">
+            <div class="impact-row"><span>إجمالي الزكاة المستحقة (2.6%)</span><strong>${fmtDzd(z.due)}</strong></div>
+            <div class="impact-row"><span>يُخصم: نصيب التسبيقات والمرحّل</span><strong>${fmtDzd(-z.advShare)}</strong></div>
+            <div class="impact-row"><span>صافي المتبقي على الشريك (للعرض)</span><strong style="color:var(--success)">${fmtDzd(z.remaining)}</strong></div>
+          </div>
+          <div class="impact-box warn"><strong>تنبيه شرعي:</strong> يخرج الشريك المبلغ المتبقي بنفسه خارج النظام.</div>
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إغلاق</button></div>
+      </div>
+    </div>
+  `;
+}
+function openZakatAdvanceDrawer() {
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>تسجيل تسبيق زكاة وسط السنة</h3><p>سيظهر فوراً في تبويب «سجل تسبيقات الزكاة».</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="form-field"><label for="zaSub">الفرعية الدافعة</label><select id="zaSub">${state.subsidiaries.map(s => `<option value="${s.name}">${s.name}</option>`).join("")}</select></div>
+          <div class="form-field"><label for="zaAmt">مبلغ التسبيق (د.ج) <span class="req">*</span></label><input id="zaAmt" type="number" dir="ltr" min="1" placeholder="50000" /><span class="field-error" id="zaAmtErr"></span></div>
+          <div class="form-field"><label for="zaDate">تاريخ الدفع <span class="req">*</span></label><input id="zaDate" type="text" dir="ltr" placeholder="2026/06/01" /><span class="field-error" id="zaDateErr"></span></div>
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button><button type="button" class="btn btn-primary" onclick="submitZakatAdv()">تسجيل التسبيق</button></div>
+      </div>
+    </div>
+  `;
+  attachDateField("zaDate", "zaDateErr");
+}
+function submitZakatAdv() {
+  const amt = Number(document.getElementById("zaAmt").value || 0);
+  const p = parseArabicDate(document.getElementById("zaDate").value);
+  let ok = true;
+  if (amt <= 0) { document.getElementById("zaAmtErr").textContent = "المبلغ يجب أن يكون أكبر من الصفر."; ok = false; }
+  if (!p.complete || p.invalid) { document.getElementById("zaDateErr").textContent = "أدخل تاريخ دفع صحيح."; ok = false; }
+  if (!ok) return;
+  state.zakatAdvances.unshift({ id: Date.now(), subName: document.getElementById("zaSub").value, amount: amt, date: p.display, fy: state.fy });
+  state.zakatTab = "advances";
+  closeOverlay(); showToast("تم تسجيل تسبيق الزكاة وإضافته لسجل التسبيقات.", "success"); render();
+}
+
+// Structure Drawers (Auto-100% Split, Mandatory Archive Confirm, Effort Rebalance WITH Row Delete!)
+function openSplitDrawer(subId) {
+  const s = state.subsidiaries.find(x => x.id === subId);
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>تعديل تقسيم الجهد/المال: ${s.name}</h3><p>مجموع الحصتين يُضبط تلقائياً على 100% في كلا الاتجاهين.</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="grid-2" style="gap:10px">
+            <div class="form-field"><label for="spE">حصة الجهد (%)</label><input id="spE" type="number" dir="ltr" min="0" max="100" value="${s.effort}" oninput="const v=Math.min(100,Math.max(0,+this.value||0));document.getElementById('spM').value=100-v" /></div>
+            <div class="form-field"><label for="spM">حصة المال (%)</label><input id="spM" type="number" dir="ltr" min="0" max="100" value="${s.money}" oninput="const v=Math.min(100,Math.max(0,+this.value||0));document.getElementById('spE').value=100-v" /></div>
+          </div>
+          <div class="form-field"><label for="spDate">تاريخ السريان <span class="req">*</span></label><input id="spDate" type="text" dir="ltr" placeholder="2026/07/01" /><span class="field-error" id="spDateErr"></span></div>
+          <div class="form-field"><label for="spRef">مرجع القرار</label><input id="spRef" type="text" value="قرار-تقسيم-2026" /></div>
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button><button type="button" class="btn btn-primary" onclick="submitSplit(${subId})">حفظ التقسيم (100%)</button></div>
+      </div>
+    </div>
+  `;
+  attachDateField("spDate", "spDateErr");
+}
+function submitSplit(subId) {
+  const p = parseArabicDate(document.getElementById("spDate").value);
+  if (!p.complete || p.invalid) { document.getElementById("spDateErr").textContent = "أدخل تاريخ سريان صحيح."; return; }
+  const s = state.subsidiaries.find(x => x.id === subId);
+  s.effort = +document.getElementById("spE").value; s.money = +document.getElementById("spM").value;
+  s.splitHistory.unshift({ from: p.display, to: "سارٍ", effort: s.effort, money: s.money, ref: document.getElementById("spRef").value });
+  closeOverlay(); showToast(`تم تحديث تقسيم ${s.name} إلى ${s.effort}% جهد / ${s.money}% مال.`, "success"); render();
+}
+function openSplitHistoryDrawer(subId) {
+  const s = state.subsidiaries.find(x => x.id === subId);
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>السجل التاريخي للحصص 🔒 — ${s.name}</h3><p>متاح لجميع الأدوار للقراءة والمراجعة.</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          ${s.splitHistory.map(h => `<div class="impact-box"><div class="impact-row"><span>الفترة:</span><strong><span class="num">${h.from}</span> ← ${h.to}</strong></div><div class="impact-row"><span>النسبة:</span><strong>جهد ${h.effort}% · مال ${h.money}%</strong></div><div class="impact-row"><span>المرجع:</span><span>${h.ref}</span></div></div>`).join("")}
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إغلاق</button></div>
+      </div>
+    </div>
+  `;
+}
+function openArchiveModal(subId) {
+  const s = state.subsidiaries.find(x => x.id === subId);
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop center" onclick="if(event.target===this)closeOverlay()">
+      <div class="modal-box" style="width:460px" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>تأكيد أرشفة الشركة: ${s.name}</h3><p>تحميك هذه الخطوة من الأرشفة العرضية بنقرة واحدة.</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="form-field"><label for="archReason">سبب الأرشفة الإلزامي <span class="req">*</span></label><textarea id="archReason" rows="2" placeholder="اكتب سبب الأرشفة لتوثيقه في سجل التدقيق…"></textarea><span class="field-error" id="archErr"></span></div>
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button><button type="button" class="btn btn-danger" onclick="if(!document.getElementById('archReason').value.trim()){document.getElementById('archErr').textContent='السبب إلزامي.';return;} state.subsidiaries.find(x=>x.id===${subId}).active=false; closeOverlay(); showToast('تمت أرشفة الشركة وتوثيق السبب.','success'); render()">تأكيد الأرشفة</button></div>
+      </div>
+    </div>
+  `;
+}
+
+let effortRows = [];
+function openEffortDrawer(subId) {
+  effortRows = state.participants.filter(p => p.efforts.some(e => e.subId === subId)).map(p => ({ partId: p.id, pct: p.efforts.find(e => e.subId === subId).pct }));
+  if (!effortRows.length) effortRows = [{ partId: 1, pct: 100 }];
+  renderEffortDrawer(subId);
+}
+function renderEffortDrawer(subId) {
+  const sum = effortRows.reduce((a, r) => a + Number(r.pct || 0), 0);
+  const okSum = Math.abs(sum - 100) < 0.01;
+  const effPartners = state.participants.filter(p => p.kind !== "money_only");
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>موازنة نسب الجهد (100%)</h3><p>مُعبّأة تلقائياً بالنسب الحالية، ومع زر حذف لكل سطر.</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="form-field"><label for="efSub">الشركة الفرعية</label><select id="efSub" onchange="openEffortDrawer(+this.value)">${state.subsidiaries.map(s => `<option value="${s.id}" ${s.id === subId ? "selected" : ""}>${s.name}</option>`).join("")}</select></div>
+          <div id="effortSumBox" class="impact-box ${okSum ? "success" : "danger"}">مجموع نسب الجهد الحالي: <strong><span class="num">${sum.toFixed(2)}%</span></strong> ${okSum ? "✓ متوازن" : "— يجب أن يساوي 100% بالضبط"}</div>
+          ${effortRows.map((r, i) => `
+            <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+              <select class="input-inline" style="flex:1" onchange="effortRows[${i}].partId=+this.value">${effPartners.map(p => `<option value="${p.id}" ${p.id === r.partId ? "selected" : ""}>${p.name}</option>`).join("")}</select>
+              <input type="number" dir="ltr" class="input-inline" style="width:90px" min="0" max="100" value="${r.pct}" oninput="effortRows[${i}].pct=Math.max(0,+this.value||0);updateEffortSumUI()" />
+              ${effortRows.length > 1 ? `<button type="button" class="btn btn-danger-outline btn-sm" aria-label="حذف السطر" onclick="effortRows.splice(${i},1);renderEffortDrawer(${subId})">حذف</button>` : ""}
+            </div>
+          `).join("")}
+          <button type="button" class="btn btn-secondary btn-sm" style="margin-bottom:14px" onclick="effortRows.push({partId:${effPartners[0].id},pct:0});renderEffortDrawer(${subId})">+ إضافة شريك جهد</button>
+          <div class="form-field"><label for="efDate">تاريخ السريان <span class="req">*</span></label><input id="efDate" type="text" dir="ltr" placeholder="2026/07/01" /><span class="field-error" id="efDateErr"></span></div>
+        </div>
+        <div class="overlay-foot">
+          <button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button>
+          <button type="button" class="btn btn-primary" id="effortSaveBtn" ${okSum ? "" : "disabled"} onclick="const p=parseArabicDate(document.getElementById('efDate').value);if(!p.complete||p.invalid){document.getElementById('efDateErr').textContent='أدخل تاريخ سريان صحيح.';return;} closeOverlay(); showToast('تم حفظ نسب الجهد المتوازنة (100%).','success')">حفظ النسب (100%)</button>
+        </div>
+      </div>
+    </div>
+  `;
+  attachDateField("efDate", "efDateErr");
+}
+function updateEffortSumUI() {
+  const sum = effortRows.reduce((a, r) => a + Number(r.pct || 0), 0);
+  const okSum = Math.abs(sum - 100) < 0.01;
+  const box = document.getElementById("effortSumBox");
+  const btn = document.getElementById("effortSaveBtn");
+  if (box) {
+    box.className = `impact-box ${okSum ? "success" : "danger"}`;
+    box.innerHTML = `مجموع نسب الجهد الحالي: <strong><span class="num">${sum.toFixed(2)}%</span></strong> ${okSum ? "✓ متوازن" : "— يجب أن يساوي 100% بالضبط"}`;
+  }
+  if (btn) btn.disabled = !okSum;
+}
+
+function openAddCompanyDrawer() {
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>إضافة شركة فرعية جديدة</h3></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="form-field"><label for="ncName">اسم الشركة <span class="req">*</span></label><input id="ncName" type="text" /><span class="field-error" id="ncNameErr"></span></div>
+          <div class="form-field"><label for="ncSec">المجال</label><input id="ncSec" type="text" placeholder="مثال: اللوجستيك" /></div>
+          <div class="form-field"><label for="ncDate">تاريخ التأسيس <span class="req">*</span></label><input id="ncDate" type="text" dir="ltr" placeholder="2026/03/02" /><span class="field-error" id="ncDateErr"></span></div>
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button><button type="button" class="btn btn-primary" onclick="const n=document.getElementById('ncName').value.trim();const p=parseArabicDate(document.getElementById('ncDate').value);if(!n){document.getElementById('ncNameErr').textContent='اسم الشركة مطلوب.';return;}if(!p.complete||p.invalid){document.getElementById('ncDateErr').textContent='أدخل تاريخ تأسيس صحيح.';return;}state.subsidiaries.push({id:Date.now(),name:n,sector:document.getElementById('ncSec').value||'عام',founded:p.display,effort:60,money:40,allocated:0,active:true,splitHistory:[{from:p.display,to:'سارٍ',effort:60,money:40,ref:'قرار-تأسيس'}]});closeOverlay();showToast('تمت إضافة الشركة الفرعية بنجاح.','success');render()">حفظ الشركة</button></div>
+      </div>
+    </div>
+  `;
+  attachDateField("ncDate", "ncDateErr");
+}
+function openAddPartnerDrawer() {
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>إضافة مشارك جديد</h3></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="form-field"><label for="npName">الاسم الكامل <span class="req">*</span></label><input id="npName" type="text" /><span class="field-error" id="npNameErr"></span></div>
+          <div class="form-field"><label for="npKind">نوع المشاركة</label><select id="npKind"><option value="money_only">مستثمر (مال فقط)</option><option value="effort_only">شريك جهد فقط</option><option value="effort_and_money">شريك جهد ومال معاً</option></select></div>
+          <div class="form-field"><label for="npDate">تاريخ البداية <span class="req">*</span></label><input id="npDate" type="text" dir="ltr" placeholder="2026/03/02" /><span class="field-error" id="npDateErr"></span></div>
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button><button type="button" class="btn btn-primary" onclick="const n=document.getElementById('npName').value.trim();const p=parseArabicDate(document.getElementById('npDate').value);if(!n){document.getElementById('npNameErr').textContent='الاسم الكامل مطلوب.';return;}if(!p.complete||p.invalid){document.getElementById('npDateErr').textContent='أدخل تاريخ بداية صحيح.';return;}state.participants.push({id:Date.now(),name:n,kind:document.getElementById('npKind').value,capital:0,unalloc:0,since:p.display,efforts:[]});closeOverlay();showToast('تم تسجيل المشارك بنجاح.','success');render()">تسجيل المشارك</button></div>
+      </div>
+    </div>
+  `;
+  attachDateField("npDate", "npDateErr");
+}
+
+// Smart Context-Aware Rule Drawer (N08)
+function openRuleDrawer(key) {
+  const r = state.settings.find(x => x.key === key);
+  const inputHtml = r.type === "money"
+    ? `<input id="rlVal" type="number" dir="ltr" min="1" value="${r.raw}" /><span class="field-hint">المبلغ بالدينار الجزائري (د.ج)</span>`
+    : r.type === "percent"
+    ? `<input id="rlVal" type="number" dir="ltr" min="0" max="100" step="0.1" value="${r.raw}" /><span class="field-hint">أدخل النسبة المئوية مثل 2.6 (يُحوَّل تلقائياً لـ 2.60%)</span>`
+    : r.type === "days"
+    ? `<input id="rlVal" type="number" dir="ltr" min="1" max="365" value="${r.raw}" /><span class="field-hint">عدد الأيام بالأرقام الصحيحة</span>`
+    : `<input id="rlVal" type="text" dir="ltr" value="${r.raw}" placeholder="MM-DD مثال 08-01" /><span class="field-hint">صيغة شهر-يوم مثل 08-01</span>`;
+
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>إصدار قاعدة جديدة: ${r.label}</h3><p>القيمة السارية حالياً: ${r.val} (الإصدار ${r.ver})</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="form-field"><label for="rlVal">القيمة الجديدة (${r.unit}) <span class="req">*</span></label>${inputHtml}<span class="field-error" id="rlValErr"></span></div>
+          <div class="form-field"><label for="rlDate">تاريخ السريان <span class="req">*</span></label><input id="rlDate" type="text" dir="ltr" placeholder="2027/01/01" /><span class="field-error" id="rlDateErr"></span></div>
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button><button type="button" class="btn btn-primary" onclick="submitRule('${key}')">اعتماد الإصدار الجديد</button></div>
+      </div>
+    </div>
+  `;
+  attachDateField("rlDate", "rlDateErr");
+}
+function submitRule(key) {
+  const r = state.settings.find(x => x.key === key);
+  const v = document.getElementById("rlVal").value.trim();
+  const p = parseArabicDate(document.getElementById("rlDate").value);
+  if (!v) { document.getElementById("rlValErr").textContent = "القيمة الجديدة مطلوبة."; return; }
+  if (!p.complete || p.invalid) { document.getElementById("rlDateErr").textContent = "أدخل تاريخ سريان صحيح."; return; }
+  r.raw = v; r.ver += 1; r.eff = p.display;
+  r.val = r.type === "money" ? fmtPlainDzd(v) : r.type === "percent" ? `${Number(v).toFixed(2)}%` : r.type === "days" ? `${v} يوماً` : v;
+  closeOverlay(); showToast(`تم اعتماد الإصدار ${r.ver} لقاعدة «${r.label}».`, "success"); render();
+}
+function openNewYearModal() {
+  const nextYr = String(Math.max(...state.fiscalYears.map(y => +y.label)) + 1);
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop center" onclick="if(event.target===this)closeOverlay()">
+      <div class="modal-box" style="width:440px" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>تأكيد فتح سنة تجارية جديدة</h3></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="form-field"><label for="nyInput">السنة الجديدة</label><input id="nyInput" type="number" dir="ltr" value="${nextYr}" /></div>
+          <div class="impact-box">سيتم فتح السنة التجارية الجديدة وإضافتها لقائمة الفلاتر والميزانيات.</div>
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button><button type="button" class="btn btn-primary" onclick="const yr=document.getElementById('nyInput').value; if(state.fiscalYears.some(y=>y.label===yr)){showToast('السنة موجودة مسبقاً.','error');return;} state.fiscalYears.push({label:yr,start:yr+'/01/01',end:yr+'/12/31',days:365}); const opt=document.createElement('option');opt.value=yr;opt.textContent=yr;document.getElementById('fySelect').appendChild(opt); closeOverlay(); showToast('تم فتح السنة التجارية '+yr+' بنجاح.','success'); render()">تأكيد الفتح</button></div>
+      </div>
+    </div>
+  `;
+}
+function openNewUserDrawer() {
+  const effOnly = state.participants.filter(p => p.kind !== "money_only");
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>إنشاء حساب شريك جهد</h3><p>القائمة محصورة بشركاء الجهد فقط (دون المستثمرين بالمال فقط).</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="form-field"><label for="nuPerson">شريك الجهد <span class="req">*</span></label><select id="nuPerson">${effOnly.map(p => `<option value="${p.name}">${p.name}</option>`).join("")}</select></div>
+          <div class="form-field"><label for="nuUser">اسم المستخدم <span class="req">*</span></label><input id="nuUser" type="text" dir="ltr" placeholder="مثال: kamal_kds" /><span class="field-error" id="nuUserErr"></span></div>
+          <div class="form-field"><label for="nuPass">كلمة المرور <span class="req">*</span></label><input id="nuPass" type="password" dir="ltr" /><span class="field-error" id="nuPassErr"></span></div>
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button><button type="button" class="btn btn-primary" onclick="const u=document.getElementById('nuUser').value.trim();const pw=document.getElementById('nuPass').value;if(!u){document.getElementById('nuUserErr').textContent='اسم المستخدم مطلوب.';return;}if(pw.length<6){document.getElementById('nuPassErr').textContent='كلمة المرور 6 أحرف على الأقل.';return;}state.users.push({id:Date.now(),username:u,role:'شريك جهد',person:document.getElementById('nuPerson').value,active:true});closeOverlay();showToast('تم إنشاء حساب شريك الجهد بنجاح.','success');render()">إنشاء الحساب</button></div>
+      </div>
+    </div>
+  `;
+}
+
+// Other Drawers: SourceDrawer (100% Arabic!), ProfitSimulator (LTR negative!), AuditDiff, Pending, GlobalSearch
+function openSourceDrawer(kind) {
+  const map = {
+    capital: { t: "رأس المال المجمّع", v: fmtDzd(totalPool()), f: "مجموع حركات رأس المال المعتمدة في صندوق الشركة الأم مطروحاً منها السحوبات والتخفيضات.", s: "سجل حركات صندوق الشركة الأم · سجل تخصيصات الفرعيات" },
+    net: { t: "النتيجة الصافية للسنة", v: fmtDzd(state.budgets.filter(b => b.status === "approved").reduce((a, b) => a + b.netResult, 0)), f: "مجموع (النتيجة قبل المنح − المنح المستقطعة) لجميع الميزانيات المعتمدة.", s: "سجل الميزانيات المعتمدة · سجل نتائج الشركات والمنح" },
+    ent: { t: "الاستحقاقات القائمة", v: fmtDzd(state.entitlements.reduce((a, e) => a + e.remaining, 0)), f: "إجمالي الاستحقاقات المولَّدة من التوزيعات المعتمدة − (المدفوعات + المُعاد ضخه).", s: "سجل استحقاقات الشركاء · سجل المدفوعات" },
+    checks: { t: "فحوصات سلامة واتساق النظام", v: "6 / 6 سليمة", f: "تحقق آلي يومي من توازن رأس المال، نسب الجهد 100%، معادلات الميزانية، مجموع التوزيعات، سقف الاستحقاقات، وفصل الاعتماد.", s: "فحوصات الاتساق الدورية في الخادم" },
+  };
+  const info = map[kind];
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>مصدر الرقم: ${info.t}</h3><p>تتبع محاسبي بالعربية الكاملة (بلا أسماء جداول برمجية).</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="kpi-card" style="margin-bottom:14px"><span class="kpi-label">القيمة المعروضة</span><div class="kpi-value">${info.v}</div></div>
+          <div class="impact-box"><strong>المنهجية والمعادلة:</strong><p style="margin:6px 0 0">${info.f}</p></div>
+          <div class="impact-box" style="background:var(--surface-muted);border-color:var(--border)"><strong>السجلات المرجعية:</strong><p style="margin:6px 0 0">${info.s}</p></div>
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إغلاق (Esc)</button></div>
+      </div>
+    </div>
+  `;
+}
+
+function openProfitSimulator() {
+  const vals = [1800000, 1400000, -450000, 650000];
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop center" onclick="if(event.target===this)closeOverlay()">
+      <div class="modal-box" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>محاكي الأرباح والتوزيع التقديري</h3><p>محاكاة فورية بنسبة المنح الفعلية (2%) — لا يكتب في القاعدة ويُغلق بـ Escape.</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="table-wrap"><table><thead><tr><th>الفرعية</th><th>النتيجة المتوقعة (د.ج)</th><th>حصة الجهد</th><th>حصة المال</th></tr></thead><tbody>
+            ${state.subsidiaries.map((s, i) => {
+              const v = vals[i] || 0;
+              const eff = v > 0 ? +(v * 0.98 * s.effort / 100).toFixed(0) : 0;
+              const mon = v > 0 ? +(v * 0.98 * s.money / 100).toFixed(0) : v;
+              return `<tr><td><strong>${s.name}</strong></td><td><input type="number" class="budget-input" dir="ltr" value="${v}" /></td><td>${fmtDzd(eff)}</td><td style="color:${mon < 0 ? "var(--danger)" : "inherit"}">${fmtDzd(mon)}</td></tr>`;
+            }).join("")}
+          </tbody></table></div>
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إغلاق</button></div>
+      </div>
+    </div>
+  `;
+}
+
+function openAuditDiffDrawer(logId) {
+  const l = state.auditLogs.find(x => x.id === logId);
+  const renderKv = (obj) => !obj ? `<div style="color:var(--text-subtle)">لا توجد بيانات سابقة (سجل جديد)</div>` : Object.entries(obj).map(([k, v]) => `<div class="impact-row"><span>${k}</span><strong>${v}</strong></div>`).join("");
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>مقارنة التغييرات: ${l.action}</h3><p><span class="num">${l.at}</span> · الفاعل: ${l.actor}</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="impact-box" style="background:var(--surface-muted);border-color:var(--border)"><strong style="display:block;margin-bottom:6px">قبل العملية</strong>${renderKv(l.oldVal)}</div>
+          <div class="impact-box success"><strong style="display:block;margin-bottom:6px">بعد العملية</strong>${renderKv(l.newVal)}</div>
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إغلاق</button></div>
+      </div>
+    </div>
+  `;
+}
+
+function openPendingDrawer() {
+  const items = pendingItems();
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop" onclick="if(event.target===this)closeOverlay()">
+      <div class="drawer" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>بانتظار الاعتماد (${items.length})</h3><p>انقر على أي عنصر للانتقال مباشرة إلى سجله.</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          ${items.length === 0 ? `<div class="empty-state"><h4>لا توجد معاملات معلقة</h4><p>كل الاعتمادات مكتملة حالياً.</p></div>` : items.map(it => `
+            <div class="panel" style="padding:13px 15px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px">
+              <div><strong style="font-size:13.5px">${it.title}</strong><div style="font-size:12px;color:var(--text-muted)">${it.sub}</div></div>
+              <button type="button" class="btn btn-primary btn-sm" onclick="runPendingTask('${it.id}')">فتح ←</button>
+            </div>
+          `).join("")}
+        </div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إغلاق (Esc)</button></div>
+      </div>
+    </div>
+  `;
+}
+function runPendingTask(id) {
+  const t = pendingItems().find(x => x.id === id);
+  closeOverlay();
+  if (t) t.action();
+}
+
+function openGlobalSearch() {
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop center" onclick="if(event.target===this)closeOverlay()">
+      <div class="modal-box" style="width:540px" role="dialog" aria-modal="true" aria-label="البحث الشامل">
+        <div class="overlay-head"><div><h3>البحث الشامل والوصول السريع</h3><p>ينقلك مباشرة إلى السجل المحدد ويحترم صلاحية الدور الحالي.</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body">
+          <div class="form-field"><input id="gsInput" type="search" placeholder="ابحث باسم شركة، شريك، أو شاشة…" oninput="renderGlobalSearchList(this.value)" autofocus /></div>
+          <div id="gsResults"></div>
+        </div>
+      </div>
+    </div>
+  `;
+  renderGlobalSearchList("");
+  setTimeout(() => document.getElementById("gsInput")?.focus(), 20);
+}
+function renderGlobalSearchList(q) {
+  const s = q.trim();
+  const rows = [];
+  if (state.role === "admin") rows.push({ cat: "إجراء سريع", label: "+ عملية رأسمالية (إيداع / سحب / إعادة تخصيص)", run: () => { closeOverlay(); go("N03"); setTimeout(openCapitalWizard, 40); } });
+  rows.push({ cat: "إجراء سريع", label: "كشف حساب الشريك (A4)", run: () => { closeOverlay(); state.reportsTab = "statement"; go("N07"); } });
+  state.subsidiaries.forEach(c => rows.push({ cat: "شركة ← ميزانية", label: `${c.name} (${fmtPlainDzd(c.allocated)})`, run: () => { closeOverlay(); openOrStartBudget(c.id); } }));
+  state.participants.forEach(p => rows.push({ cat: "شريك", label: p.name, run: () => { closeOverlay(); state.structTab = "partners"; go("N06"); } }));
+  if (state.role === "admin") rows.push({ cat: "شاشة", label: "إدارة النظام (الإعدادات والسنوات)", run: () => { closeOverlay(); go("N08"); } });
+
+  const hits = rows.filter(r => !s || r.label.includes(s) || r.cat.includes(s)).slice(0, 8);
+  window._gsHits = hits;
+  document.getElementById("gsResults").innerHTML = hits.length === 0 ? `<div class="empty-state"><h4>لا توجد نتائج مطابقة</h4></div>` : hits.map((h, i) => `
+    <button type="button" class="report-nav-btn" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border:1px solid var(--border);margin-bottom:6px" onclick="window._gsHits[${i}].run()">
+      <span>${h.label}</span><span class="badge badge-neutral">${h.cat}</span>
+    </button>
+  `).join("");
+}
+
+function openCorrectionModal(budgetId) {
+  document.getElementById("overlayRoot").innerHTML = `
+    <div class="overlay-backdrop center" onclick="if(event.target===this)closeOverlay()">
+      <div class="modal-box" style="width:480px" role="dialog" aria-modal="true">
+        <div class="overlay-head"><div><h3>إصدار نسخة تصحيحية للميزانية</h3><p>تبقى النسخة الحالية محفوظة وتُنشأ نسخة جديدة للمراجعة.</p></div><button type="button" class="close-x" onclick="closeOverlay()">✕</button></div>
+        <div class="overlay-body"><div class="form-field"><label for="corR">السبب الإلزامي للتصحيح <span class="req">*</span></label><textarea id="corR" rows="3"></textarea><span class="field-error" id="corErr"></span></div></div>
+        <div class="overlay-foot"><button type="button" class="btn btn-secondary" onclick="closeOverlay()">إلغاء</button><button type="button" class="btn btn-primary" onclick="if(!document.getElementById('corR').value.trim()){document.getElementById('corErr').textContent='السبب الإلزامي مطلوب.';return;} closeOverlay(); showToast('تم إنشاء النسخة التصحيحية (محاكاة).','success')">إصدار النسخة التصحيحية</button></div>
+      </div>
+    </div>
+  `;
+}
+
+function validateProtoImport() {
+  const txt = document.getElementById("protoImportJson").value.trim();
+  const err = document.getElementById("protoImportErr");
+  const prev = document.getElementById("protoImportPreview");
+  const btn = document.getElementById("protoImportSubmit");
+  if (!txt) { err.textContent = ""; prev.innerHTML = ""; btn.disabled = true; return; }
+  try {
+    const data = JSON.parse(txt);
+    err.textContent = "";
+    prev.innerHTML = `<div class="impact-box success">✓ صيغة JSON سليمة (${Object.keys(data).length} أقسام رئيسية) — جاهز للمعاينة النهائية.</div>`;
+    btn.disabled = false;
+  } catch {
+    err.textContent = "صيغة JSON غير صالحة. تحقق من الأقواس والفواصل.";
+    prev.innerHTML = "";
+    btn.disabled = true;
+  }
+}
+
+// =========================================================================
+// Keyboard Shortcuts (Escape closes ANY overlay, Ctrl+K opens Global Search)
+// =========================================================================
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    closeOverlay();
+    toggleSidebar(false);
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    openGlobalSearch();
+  }
+});
+
+// =========================================================================
+// Main Render
+// =========================================================================
+function render() {
+  renderSidebar();
+  const el = document.getElementById("pageContent");
+  const map = { N01: renderN01, N02: renderN02, N03: renderN03, N04: renderN04, N05: renderN05, N06: renderN06, N07: renderN07, N08: renderN08 };
+  el.innerHTML = (map[state.screen] || renderN01)();
+}
+render();
+</script>
+</body>
+</html>
