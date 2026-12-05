@@ -49,6 +49,10 @@ def create_intercompany_loan(
         raise LoanValidationError(
             f"الشركة المستفيدة '{borrower.name}' يجب أن تكون شركة فرعية."
         )
+    if not lender.is_active:
+        raise LoanValidationError(f"الشركة الممولة '{lender.name}' مؤرشفة ولا يمكن إنشاء سلفة جديدة لها.")
+    if not borrower.is_active:
+        raise LoanValidationError(f"الشركة المستفيدة '{borrower.name}' مؤرشفة ولا يمكن إنشاء سلفة جديدة لها.")
     if lender.pk == borrower.pk:
         raise LoanValidationError(
             "لا يجوز أن تكون الشركة الممولة والشركة المستفيدة هي الشركة نفسها."

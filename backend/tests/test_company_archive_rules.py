@@ -258,3 +258,127 @@ def test_unarchive_company_is_admin_only_requires_reason_and_logs_audit() -> Non
     assert sub.is_active is True
     assert sub.archived_at is None
     assert AuditLog.objects.filter(action="unarchive_company", object_id=sub.pk, reason="استئناف النشاط بقرار مجلس الإدارة").exists()
+
+
+@pytest.mark.django_db
+def test_archived_company_blocks_new_inflows_assets_loans_budgets_and_allows_outflows() -> None:
+    from apps.assets.exceptions import AssetValidationError
+    from apps.budgets.exceptions import BudgetValidationError
+    from apps.capital.exceptions import CapitalValidationError
+    from apps.capital.services import allocate_capital, reallocate, record_profit_reinvest
+    from apps.loans.exceptions import LoanValidationError
+
+    admin, fy, sub, other, part1 = _bootstrap_archive_fixture()
+    # Give sub some historical capital before archiving directly in DB (simulating KDS/5G case)
+    add_capital(
+        participation=part1,
+        amount=Decimal("400000.00"),
+        effective_on=date(2026, 1, 1),
+        allocations=[(sub, Decimal("400000.00"))],
+        decision_ref="hist-cap",
+        performed_by=admin,
+    )
+    sub.is_active = False
+    sub.save(update_fields=["is_active"])
+
+    # Unallocated pool for allocate test
+    add_capital(
+        participation=part1,
+        amount=Decimal("100000.00"),
+        effective_on=date(2026, 2, 1),
+        allocations=[],
+        decision_ref="unalloc-cap",
+        performed_by=admin,
+    )
+
+    # 1. Blocked: add_capital with allocation to archived sub
+    with pytest.raises(CapitalValidationError):
+        add_capital(
+            participation=part1,
+            amount=Decimal("50000.00"),
+            effective_on=date(2026, 3, 1),
+            allocations=[(sub, Decimal("50000.00"))],
+            decision_ref="blk-add",
+            performed_by=admin,
+        )
+
+    # 2. Blocked: allocate_capital to archived sub
+    with pytest.raises(CapitalValidationError):
+        allocate_capital(
+            participation=part1,
+            allocations=[(sub, Decimal("50000.00"))],
+            effective_on=date(2026, 3, 1),
+            decision_ref="blk-alloc",
+            performed_by=admin,
+        )
+
+    # 3. Blocked: reallocate TO archived sub
+    add_capital(
+        participation=part1,
+        amount=Decimal("100000.00"),
+        effective_on=date(2026, 2, 1),
+        allocations=[(other, Decimal("100000.00"))],
+        decision_ref="other-cap",
+        performed_by=admin,
+    )
+    with pytest.raises(CapitalValidationError):
+        reallocate(
+            from_subsidiary=other,
+            to_subsidiary=sub,
+            amount=Decimal("50000.00"),
+            effective_on=date(2026, 3, 1),
+            decision_ref="blk-realloc-to",
+            performed_by=admin,
+        )
+
+    # 4. Blocked: record_profit_reinvest into archived sub
+    with pytest.raises(CapitalValidationError):
+        record_profit_reinvest(
+            participation=part1,
+            amount=Decimal("10000.00"),
+            source_subsidiary=sub,
+            effective_on=date(2027, 1, 1),
+            decision_ref="blk-reinv",
+            performed_by=admin,
+        )
+
+    # 5. Blocked: create_asset, create_intercompany_loan, create_budget
+    with pytest.raises(AssetValidationError):
+        create_asset(
+            subsidiary=sub,
+            category="العتاد والتجهيزات",
+            name="أصل مرفوض",
+            original_value=Decimal("10000.00"),
+            acquired_on=date(2026, 3, 1),
+            useful_life_years=4,
+            entered_by=admin,
+        )
+    with pytest.raises(LoanValidationError):
+        create_intercompany_loan(
+            lender=other,
+            borrower=sub,
+            amount=Decimal("10000.00"),
+            loan_date=date(2026, 3, 1),
+            reason="سلفة مرفوضة",
+            entered_by=admin,
+        )
+    with pytest.raises(BudgetValidationError):
+        create_budget(subsidiary=sub, fiscal_year=fy, actor=admin)
+
+    # 6. Allowed: reallocate FROM archived sub and withdraw_capital FROM archived sub
+    reallocate(
+        from_subsidiary=sub,
+        to_subsidiary=other,
+        amount=Decimal("100000.00"),
+        effective_on=date(2026, 3, 1),
+        decision_ref="ok-realloc-from",
+        performed_by=admin,
+    )
+    withdraw_capital(
+        participation=part1,
+        amount=Decimal("300000.00"),
+        from_subsidiary=sub,
+        effective_on=date(2026, 4, 1),
+        decision_ref="ok-wd-from",
+        performed_by=admin,
+    )

@@ -32,6 +32,14 @@ def _validate_subsidiary(company: Company) -> None:
         )
 
 
+def _validate_active_subsidiary(company: Company) -> None:
+    _validate_subsidiary(company)
+    if not company.is_active:
+        raise CapitalValidationError(
+            f"الشركة '{company.name}' مؤرشفة ولا يمكن الإيداع أو التخصيص أو إعادة الضخ إليها."
+        )
+
+
 def _validate_money_participation(participation: Participation) -> None:
     if participation.kind == Participation.Kind.EFFORT_ONLY:
         raise CapitalValidationError(
@@ -567,6 +575,7 @@ def add_capital(
     alloc_sum = ZERO
     normalized_allocs: list[tuple[Company, Decimal, Participation]] = []
     for sub, sub_amt in alloc_list:
+        _validate_active_subsidiary(sub)
         sub_amt_dec = round_money(Decimal(str(sub_amt)))
         if sub_amt_dec <= ZERO:
             raise CapitalValidationError("مبلغ التخصيص في عملية الإضافة يجب أن يكون موجباً.")
@@ -619,7 +628,7 @@ def allocate_capital(
     total_to_allocate = ZERO
     alloc_lines: list[tuple[Company, Decimal, Participation, CapitalMovement | None]] = []
     for sub, sub_amt in allocations:
-        _validate_subsidiary(sub)
+        _validate_active_subsidiary(sub)
         amt_dec = round_money(Decimal(str(sub_amt)))
         if amt_dec <= ZERO:
             raise CapitalValidationError("مبلغ التخصيص لكل شركة فرعية يجب أن يكون أكبر من الصفر.")
@@ -713,7 +722,7 @@ def reallocate(
 ) -> CapitalOperation:
     """Reallocate capital between two subsidiaries (preserving per-investor tracking)."""
     _validate_subsidiary(from_subsidiary)
-    _validate_subsidiary(to_subsidiary)
+    _validate_active_subsidiary(to_subsidiary)
     if from_subsidiary.pk == to_subsidiary.pk:
         raise CapitalValidationError("لا يمكن إعادة التخصيص من الشركة الفرعية إلى نفسها.")
 
@@ -1039,6 +1048,7 @@ def record_profit_reinvest(
     entered_at: datetime | None = None,
 ) -> CapitalOperation:
     """Record profit reinvestment in parent and allocate it directly to the profit-generating subsidiary."""
+    _validate_active_subsidiary(source_subsidiary)
     amt_dec = round_money(Decimal(str(amount)))
     if amt_dec <= ZERO:
         raise CapitalValidationError("مبلغ إعادة ضخ الأرباح يجب أن يكون موجباً.")

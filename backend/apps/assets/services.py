@@ -33,6 +33,8 @@ def create_asset(
     """Create a fixed asset for a subsidiary company (useful_life_years stored on the asset)."""
     if subsidiary.type != Company.CompanyType.SUBSIDIARY:
         raise AssetValidationError("الأصول تخص الشركات الفرعية فقط ولا تخص الشركة الأم.")
+    if not subsidiary.is_active:
+        raise AssetValidationError(f"الشركة '{subsidiary.name}' مؤرشفة ولا يمكن إضافة أصول جديدة لها.")
 
     name = str(name or "").strip()
     if not name:
