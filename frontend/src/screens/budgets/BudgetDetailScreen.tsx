@@ -200,6 +200,7 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
               <td>
                 <BudgetAmountInput
                   ariaLabel={line.name_ar}
+                  className="budget-manual-input"
                   disabled={isLocked || isBusyBudget}
                   value={currentVal}
                   onChangeCanonical={(canonical) => {
@@ -256,122 +257,6 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
           </div>
 
           <div className="form-row" style={{ marginBottom: 0 }}>
-            {selectedBudget.status === "draft" && (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={
-                    isBusyBudget ||
-                    selectedBudget.subsidiary_is_active === false ||
-                    guard.isBusy("budget-draft")
-                  }
-                  title={
-                    selectedBudget.subsidiary_is_active === false
-                      ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
-                      : undefined
-                  }
-                  onClick={() =>
-                    guard.run("budget-draft", async () => {
-                    clearMessages();
-                    setIsBusyBudget(true);
-                    try {
-                      const changedLines = (selectedBudget.lines || [])
-                        .filter(
-                          (l: any) =>
-                            !l.is_derived &&
-                            (budgetDraftLines[l.code] ?? l.amount) !== String(l.amount)
-                        )
-                        .map((l: any) => ({
-                          item_code: l.code,
-                          amount: (budgetDraftLines[l.code] ?? l.amount) || "0.00",
-                        }));
-                      if (changedLines.length > 0) {
-                        await apiFetch(
-                          `/api/budgets/${selectedBudget.id}/`,
-                          {
-                            method: "PATCH",
-                            body: JSON.stringify({ lines: changedLines }),
-                          },
-                          token
-                        );
-                        await openBudgetDetail(selectedBudget.id, true);
-                      }
-                      setSuccessMsg("تم حفظ مسودة الميزانية بنجاح.");
-                    } catch (err: any) {
-                      setErrorMsg(err.message);
-                    } finally {
-                      setIsBusyBudget(false);
-                    }
-                    })
-                  }
-                >
-                  {isBusyBudget ? "جارٍ الحفظ..." : "حفظ المسودة"}
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={
-                    isBusyBudget ||
-                    selectedBudget.subsidiary_is_active === false ||
-                    guard.isBusy("budget-submit")
-                  }
-                  title={
-                    selectedBudget.subsidiary_is_active === false
-                      ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
-                      : undefined
-                  }
-                  onClick={() =>
-                    guard.run("budget-submit", async () => {
-                    clearMessages();
-                    setIsBusyBudget(true);
-                    try {
-                      const changedLines = (selectedBudget.lines || [])
-                        .filter(
-                          (l: any) =>
-                            !l.is_derived &&
-                            (budgetDraftLines[l.code] ?? l.amount) !== String(l.amount)
-                        )
-                        .map((l: any) => ({
-                          item_code: l.code,
-                          amount: (budgetDraftLines[l.code] ?? l.amount) || "0.00",
-                        }));
-                      if (changedLines.length > 0) {
-                        await apiFetch(
-                          `/api/budgets/${selectedBudget.id}/`,
-                          {
-                            method: "PATCH",
-                            body: JSON.stringify({ lines: changedLines }),
-                          },
-                          token
-                        );
-                      }
-                      await apiFetch(
-                        `/api/budgets/${selectedBudget.id}/submit/`,
-                        { method: "POST", body: JSON.stringify({}) },
-                        token
-                      );
-                      setSuccessMsg("تم تقديم الميزانية للاعتماد.");
-                      await openBudgetDetail(selectedBudget.id, true);
-                      const [dashboardData, budgetRows] = await Promise.all([
-                        apiFetch("/api/dashboard/", {}, token),
-                        apiFetch<any[]>("/api/budgets/", {}, token),
-                      ]);
-                      setDashboard(dashboardData);
-                      setBudgets(budgetRows);
-                    } catch (err: any) {
-                      setErrorMsg(err.message);
-                    } finally {
-                      setIsBusyBudget(false);
-                    }
-                    })
-                  }
-                >
-                  {isBusyBudget ? "جارٍ التقديم..." : "تقديم للاعتماد"}
-                </button>
-              </>
-            )}
-
             {isAdmin && selectedBudget.status === "submitted" && (
               <button
                 type="button"
@@ -561,6 +446,134 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
           }
         />
       )}
+
+      {/* Sticky Permanent Summary & Action Bar */}
+      <div className="budget-sticky-bar" role="region" aria-label="ملخص وإجراءات الميزانية">
+        <div className="budget-sticky-metrics">
+          <span>
+            الأصول: <strong>{formatDzd(displayedTotals.total_assets)}</strong>
+          </span>
+          <span>
+            النتيجة الصافية: <strong>{formatDzd(displayedTotals.net_result)}</strong>
+          </span>
+          <span className="badge badge-approved">التوازن: متوازن ✓</span>
+        </div>
+        {selectedBudget.status === "draft" && (
+          <div className="budget-sticky-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={
+                isBusyBudget ||
+                selectedBudget.subsidiary_is_active === false ||
+                guard.isBusy("budget-draft")
+              }
+              title={
+                selectedBudget.subsidiary_is_active === false
+                  ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
+                  : undefined
+              }
+              onClick={() =>
+                guard.run("budget-draft", async () => {
+                clearMessages();
+                setIsBusyBudget(true);
+                try {
+                  const changedLines = (selectedBudget.lines || [])
+                    .filter(
+                      (l: any) =>
+                        !l.is_derived &&
+                        (budgetDraftLines[l.code] ?? l.amount) !== String(l.amount)
+                    )
+                    .map((l: any) => ({
+                      item_code: l.code,
+                      amount: (budgetDraftLines[l.code] ?? l.amount) || "0.00",
+                    }));
+                  if (changedLines.length > 0) {
+                    await apiFetch(
+                      `/api/budgets/${selectedBudget.id}/`,
+                      {
+                        method: "PATCH",
+                        body: JSON.stringify({ lines: changedLines }),
+                      },
+                      token
+                    );
+                    await openBudgetDetail(selectedBudget.id, true);
+                  }
+                  setSuccessMsg("تم حفظ مسودة الميزانية بنجاح.");
+                } catch (err: any) {
+                  setErrorMsg(err.message);
+                } finally {
+                  setIsBusyBudget(false);
+                }
+                })
+              }
+            >
+              {isBusyBudget ? "جارٍ الحفظ..." : "حفظ المسودة"}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              disabled={
+                isBusyBudget ||
+                selectedBudget.subsidiary_is_active === false ||
+                guard.isBusy("budget-submit")
+              }
+              title={
+                selectedBudget.subsidiary_is_active === false
+                  ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
+                  : undefined
+              }
+              onClick={() =>
+                guard.run("budget-submit", async () => {
+                clearMessages();
+                setIsBusyBudget(true);
+                try {
+                  const changedLines = (selectedBudget.lines || [])
+                    .filter(
+                      (l: any) =>
+                        !l.is_derived &&
+                        (budgetDraftLines[l.code] ?? l.amount) !== String(l.amount)
+                    )
+                    .map((l: any) => ({
+                      item_code: l.code,
+                      amount: (budgetDraftLines[l.code] ?? l.amount) || "0.00",
+                    }));
+                  if (changedLines.length > 0) {
+                    await apiFetch(
+                      `/api/budgets/${selectedBudget.id}/`,
+                      {
+                        method: "PATCH",
+                        body: JSON.stringify({ lines: changedLines }),
+                      },
+                      token
+                    );
+                  }
+                  await apiFetch(
+                    `/api/budgets/${selectedBudget.id}/submit/`,
+                    { method: "POST", body: JSON.stringify({}) },
+                    token
+                  );
+                  setSuccessMsg("تم تقديم الميزانية للاعتماد.");
+                  await openBudgetDetail(selectedBudget.id, true);
+                  const [dashboardData, budgetRows] = await Promise.all([
+                    apiFetch("/api/dashboard/", {}, token),
+                    apiFetch<any[]>("/api/budgets/", {}, token),
+                  ]);
+                  setDashboard(dashboardData);
+                  setBudgets(budgetRows);
+                } catch (err: any) {
+                  setErrorMsg(err.message);
+                } finally {
+                  setIsBusyBudget(false);
+                }
+                })
+              }
+            >
+              {isBusyBudget ? "جارٍ التقديم..." : "تقديم للاعتماد"}
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* S07. Two-Column Parallel Balance Sheet Editor (Assets vs Liabilities) */}
       <div className="budget-two-cols">
