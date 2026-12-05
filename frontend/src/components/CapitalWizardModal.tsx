@@ -137,7 +137,8 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
     if (!matchingFy) return "";
     const blockingBudgets = budgets.filter(
       (b) =>
-        (b.fiscal_year === matchingFy.id ||
+        (String(b.fiscal_year) === String(matchingFy.label) ||
+          b.fiscal_year === matchingFy.id ||
           String(b.fiscal_year_label) === String(matchingFy.label)) &&
         (b.status === "approved" || b.status === "superseded"),
     );
