@@ -948,19 +948,24 @@ tfoot td {
     width: 100%;
     box-sizing: border-box;
   }
-  .entitlements-cards-panel .table-scroll {
+  .entitlements-cards-panel .table-scroll,
+  .mobile-cards-panel .table-scroll {
     overflow-x: visible;
   }
   .entitlements-cards-panel table,
-  .entitlements-cards-panel tbody {
+  .entitlements-cards-panel tbody,
+  .mobile-cards-panel table,
+  .mobile-cards-panel tbody {
     display: block;
     width: 100%;
     min-width: 0;
   }
-  .entitlements-cards-panel thead {
+  .entitlements-cards-panel thead,
+  .mobile-cards-panel thead {
     display: none;
   }
-  .entitlements-cards-panel tbody tr {
+  .entitlements-cards-panel tbody tr,
+  .mobile-cards-panel tbody tr {
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
@@ -972,7 +977,8 @@ tfoot td {
     width: 100%;
     box-sizing: border-box;
   }
-  .entitlements-cards-panel tbody td {
+  .entitlements-cards-panel tbody td,
+  .mobile-cards-panel tbody td {
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -983,7 +989,8 @@ tfoot td {
     border: none;
     white-space: normal;
   }
-  .entitlements-cards-panel tbody td[data-label]::before {
+  .entitlements-cards-panel tbody td[data-label]::before,
+  .mobile-cards-panel tbody td[data-label]::before {
     content: attr(data-label) ": ";
     font-weight: 600;
     font-size: 0.82rem;

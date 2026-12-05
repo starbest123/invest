@@ -3,8 +3,10 @@ import { apiFetch } from "../../api";
 import { SubmitGuard } from "../../hooks/useSubmitGuard";
 import { DateField } from "../../components/DateField";
 import { DataTable } from "../../components/DataTable";
-import { formatDzd, FieldError, MoneyInput, StatusBadge, SubmitReason } from "../../components/SharedComponents";
+import { BudgetAmountInput } from "../../components/BudgetAmountInput";
+import { Drawer } from "../../components/ui/Drawer";
 import { formatDate } from "../../utils/format";
+import { formatDzd, FieldError, StatusBadge, SubmitReason } from "../../components/SharedComponents";
 
 const ASSET_LIFE_ERROR = "مدة الاهتلاك يجب أن تكون عدداً صحيحاً لا يقل عن سنة واحدة.";
 
@@ -69,8 +71,10 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
   isAdmin,
 }) => {
   const previewLife = normalizeAssetLife(assetLife);
+  const [addDrawerOpen, setAddDrawerOpen] = useState(false);
   const [assetLifeError, setAssetLifeError] = useState("");
   const [assetNameError, setAssetNameError] = useState("");
+  const [assetValueError, setAssetValueError] = useState("");
   const assetReasons = [
     ...(assetName.trim() ? [] : ["أدخل اسم الأصل."]),
     ...(Number(assetValue || 0) > 0 ? [] : ["أدخل قيمة أصلية أكبر من الصفر."]),
@@ -87,6 +91,16 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                     في الميزانية تلقائياً
                   </p>
                 </div>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    clearMessages();
+                    setAddDrawerOpen(true);
+                  }}
+                >
+                  إدخال أصل جديد
+                </button>
               </div>
 
               <div className="alert-warning">
@@ -123,8 +137,11 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                 </div>
               </div>
 
-              <div className="panel">
-                <h3>إدخال أصل جديد</h3>
+              <Drawer
+                open={addDrawerOpen}
+                onClose={() => setAddDrawerOpen(false)}
+                title="إدخال أصل جديد"
+              >
                 <div className="form-row">
                   <div className="form-field">
                     <label htmlFor="asset-sub">الشركة المالكة</label>
@@ -170,12 +187,31 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                       <FieldError id="asset-name-error">{assetNameError}</FieldError>
                     )}
                   </div>
-                  <MoneyInput
-                    id="asset-val"
-                    label="القيمة الأصلية"
-                    value={assetValue}
-                    onChange={setAssetValue}
-                  />
+                  <div className="form-field">
+                    <label htmlFor="asset-val">القيمة الأصلية (د.ج)</label>
+                    <BudgetAmountInput
+                      id="asset-val"
+                      ariaLabel="القيمة الأصلية"
+                      value={assetValue}
+                      error={assetValueError}
+                      onChangeCanonical={(canonical, parseErr) => {
+                        if (parseErr) {
+                          setAssetValueError(parseErr);
+                          return;
+                        }
+                        if (canonical.startsWith("-")) {
+                          setAssetValue(canonical);
+                          setAssetValueError("لا يجوز إدخال مبلغ سالب في هذا الحقل.");
+                          return;
+                        }
+                        setAssetValue(canonical);
+                        setAssetValueError("");
+                      }}
+                    />
+                    {assetValueError && (
+                      <FieldError id="asset-val-error">{assetValueError}</FieldError>
+                    )}
+                  </div>
                   <DateField
                     id="asset-date"
                     label="تاريخ الشراء"
@@ -205,11 +241,14 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                       <FieldError id="asset-life-error">{assetLifeError}</FieldError>
                     )}
                   </div>
+                </div>
+                <div style={{ marginTop: "0.75rem" }}>
                   <button
                     type="button"
                     className="btn"
                     disabled={
                       !assetName.trim() ||
+                      Boolean(assetValueError) ||
                       Number(assetValue || 0) <= 0 ||
                       !assetDate ||
                       previewLife === null ||
@@ -247,6 +286,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                         setSuccessMsg("تم إدخال الأصل بنجاح.");
                         setAssetName("");
                         setAssetNameError("");
+                        setAddDrawerOpen(false);
                         setAssets(await apiFetch("/api/assets/", {}, token));
                       } catch (err: any) {
                         setErrorMsg(err.message);
@@ -280,58 +320,74 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                     </div>
                   );
                 })()}
-              </div>
+              </Drawer>
 
               {selectedAssetSchedule && (
-                <div className="panel panel-derived">
+                <div
+                  className="detail-modal-backdrop"
+                  role="presentation"
+                  onClick={() => setSelectedAssetSchedule(null)}
+                >
                   <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                    }}
+                    className="detail-modal-card wizard-modal-card"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="جدول الاهتلاك السنوي"
+                    onClick={(ev) => ev.stopPropagation()}
                   >
-                    <h3 style={{ margin: 0 }}>
-                      جدول الاهتلاك السنوي للأصل: {selectedAssetSchedule.name} (
-                      {selectedAssetSchedule.subsidiary_name})
-                    </h3>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() => setSelectedAssetSchedule(null)}
+                    <div className="detail-modal-header">
+                      <h3 style={{ margin: 0 }}>
+                        جدول الاهتلاك السنوي للأصل: {selectedAssetSchedule.name} (
+                        {selectedAssetSchedule.subsidiary_name})
+                      </h3>
+                      <button
+                        type="button"
+                        className="filters-close-btn"
+                        onClick={() => setSelectedAssetSchedule(null)}
+                        aria-label="إغلاق الجدول"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    <DataTable
+                      caption="جدول اهتلاك الأصل"
+                      colSpan={5}
+                      isEmpty={(selectedAssetSchedule.schedule ?? []).length === 0}
+                      emptyMessage="لا يوجد جدول اهتلاك لهذا الأصل."
+                      head={
+                        <>
+                          <th>السنة</th>
+                          <th>الأيام المحسوبة</th>
+                          <th>قسط السنة</th>
+                          <th>الاهتلاك المتراكم</th>
+                          <th>القيمة الصافية</th>
+                        </>
+                      }
                     >
-                      إغلاق الجدول
-                    </button>
+                        {(selectedAssetSchedule.schedule ?? []).map((row: any) => (
+                          <tr key={row.year}>
+                            <td>{row.year}</td>
+                            <td>{row.days_counted} يوم</td>
+                            <td>{formatDzd(row.amount)}</td>
+                            <td>{formatDzd(row.accumulated_after)}</td>
+                            <td>{formatDzd(row.net_after)}</td>
+                          </tr>
+                        ))}
+                    </DataTable>
+                    <div className="detail-modal-actions">
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => setSelectedAssetSchedule(null)}
+                      >
+                        إغلاق الجدول
+                      </button>
+                    </div>
                   </div>
-                  <DataTable
-                    caption="جدول اهتلاك الأصل"
-                    colSpan={5}
-                    isEmpty={(selectedAssetSchedule.schedule ?? []).length === 0}
-                    emptyMessage="لا يوجد جدول اهتلاك لهذا الأصل."
-                    head={
-                      <>
-                        <th>السنة</th>
-                        <th>الأيام المحسوبة</th>
-                        <th>قسط السنة</th>
-                        <th>الاهتلاك المتراكم</th>
-                        <th>القيمة الصافية</th>
-                      </>
-                    }
-                  >
-                      {(selectedAssetSchedule.schedule ?? []).map((row: any) => (
-                        <tr key={row.year}>
-                          <td>{row.year}</td>
-                          <td>{row.days_counted} يوم</td>
-                          <td>{formatDzd(row.amount)}</td>
-                          <td>{formatDzd(row.accumulated_after)}</td>
-                          <td>{formatDzd(row.net_after)}</td>
-                        </tr>
-                      ))}
-                  </DataTable>
                 </div>
               )}
 
-              <div className="panel">
+              <div className="panel mobile-cards-panel">
                 <h3>سجل الأصول</h3>
                 <DataTable
                   caption="سجل الأصول"
@@ -355,22 +411,22 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                 >
                     {assets.map((a) => (
                       <tr key={a.id}>
-                        <td>{a.subsidiary_name}</td>
-                        <td>
+                        <td data-label="الشركة المالكة">{a.subsidiary_name}</td>
+                        <td data-label="الأصل">
                           <strong>{a.name}</strong>
                         </td>
-                        <td>{a.category}</td>
-                        <td>{formatDzd(a.original_value)}</td>
-                        <td>{formatDate(a.acquired_on)}</td>
-                        <td>{a.useful_life_years}</td>
-                        <td>{formatDzd(a.year_depreciation ?? "0.00")}</td>
-                        <td>
+                        <td data-label="التصنيف">{a.category}</td>
+                        <td data-label="القيمة الأصلية">{formatDzd(a.original_value)}</td>
+                        <td data-label="تاريخ الشراء">{formatDate(a.acquired_on)}</td>
+                        <td data-label="مدة الاهتلاك">{a.useful_life_years}</td>
+                        <td data-label="قسط السنة">{formatDzd(a.year_depreciation ?? "0.00")}</td>
+                        <td data-label="القيمة الصافية">
                           <strong>{formatDzd(a.net_value ?? a.original_value)}</strong>
                         </td>
-                        <td>
+                        <td data-label="الحالة">
                           <StatusBadge status={a.is_approved ? "approved" : "draft"} />
                         </td>
-                        <td>
+                        <td data-label="الإجراءات">
                           <div style={{ display: "flex", gap: "0.35rem" }}>
                             {(a.schedule ?? []).length > 0 && (
                               <button

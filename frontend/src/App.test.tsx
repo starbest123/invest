@@ -316,6 +316,7 @@ describe("Financial Screens (Success + Rejection + Role Visibility)", () => {
   it("S12 rejects invalid asset life before sending the asset", async () => {
     const fetchMock = assetFetchMock();
     render(<App initialUser={adminUser} initialToken="tok" initialScreen="S12" />);
+    fireEvent.click(await screen.findByRole("button", { name: "إدخال أصل جديد" }));
     await waitFor(() =>
       expect(screen.getByLabelText(/مدة الاهتلاك/)).toBeInTheDocument()
     );
@@ -349,6 +350,7 @@ describe("Financial Screens (Success + Rejection + Role Visibility)", () => {
   it("S12 sends the validated 4-year life and previews 4 full years", async () => {
     const fetchMock = assetFetchMock();
     render(<App initialUser={adminUser} initialToken="tok" initialScreen="S12" />);
+    fireEvent.click(await screen.findByRole("button", { name: "إدخال أصل جديد" }));
     await waitFor(() =>
       expect(screen.getByLabelText(/مدة الاهتلاك/)).toBeInTheDocument()
     );
@@ -593,6 +595,17 @@ describe("Task 21 — no prefilled financial defaults", () => {
       status: "draft",
       payments: [],
     },
+    {
+      id: 2,
+      lender_name: "فرعية الممول",
+      borrower_name: "فرعية المستفيد",
+      loan_date: "2026-03-01",
+      amount: "100.00",
+      remaining: "100.00",
+      reason: "تشغيلي نشط",
+      status: "active",
+      payments: [],
+    },
   ];
 
   const makeFixture = (budgetStatus: string) => (url: string): unknown => {
@@ -751,8 +764,7 @@ describe("Task 21 — no prefilled financial defaults", () => {
     { screen: "S05", label: /مبلغ السحب/, action: "سحب رأسمالي" },
     { screen: "S05", label: /مبلغ إعادة التخصيص/, action: "إعادة تخصيص" },
     { screen: "S11", label: /مبلغ السلفة/ },
-    { screen: "S11", label: /مبلغ التسديد/ },
-    { screen: "S12", label: /القيمة الأصلية/ },
+    { screen: "S12", label: /القيمة الأصلية/, action: "إدخال أصل جديد" },
     { screen: "S13", label: /مبلغ تسبيق الزكاة/ },
     { screen: "S16", label: "القيمة الجديدة" },
   ];
@@ -1050,15 +1062,13 @@ describe("Task 21 — no prefilled financial defaults", () => {
       },
     },
     {
-      name: "S11 repay POST /api/loans/1/repay/",
+      name: "S11 repay POST /api/loans/2/repay/",
       screen: "S11",
-      button: "تسجيل التسديد",
-      url: /^\/api\/loans\/1\/repay\/?$/,
+      button: "تأكيد التسديد",
+      url: /^\/api\/loans\/2\/repay\/?$/,
       method: "POST",
       setup: async () => {
-        fireEvent.change(await screen.findByLabelText(/مبلغ التسديد/), {
-          target: { value: "10.00" },
-        });
+        fireEvent.click(await screen.findByRole("button", { name: "تسديد" }));
       },
     },
     {
@@ -1069,24 +1079,13 @@ describe("Task 21 — no prefilled financial defaults", () => {
       method: "POST",
     },
     {
-      name: "S11 reallocate POST /api/capital/reallocate/",
-      screen: "S11",
-      button: "اعتماد إعادة التخصيص",
-      url: /^\/api\/capital\/reallocate\/?$/,
-      method: "POST",
-      setup: () => {
-        fireEvent.click(
-          screen.getByRole("button", { name: "ب. إعادة تخصيص رأس المال (قرار الأم)" })
-        );
-      },
-    },
-    {
       name: "S12 asset POST /api/assets/",
       screen: "S12",
       button: "حفظ الأصل",
       url: /^\/api\/assets\/?$/,
       method: "POST",
-      setup: () => {
+      setup: async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "إدخال أصل جديد" }));
         fireEvent.change(screen.getByLabelText(/اسم الأصل/), {
           target: { value: "أصل اختبار" },
         });
@@ -1284,15 +1283,11 @@ describe("Task 21 — no prefilled financial defaults", () => {
           /\/api\/(companies|fiscal-years)\//.test(url) ? [] : makeFixture("draft")(url),
       },
       { screen: "S11", button: "حفظ السلفة", reason: /تاريخ السلفة/ },
-      { screen: "S11", button: "تسجيل التسديد", reason: /تاريخ التسديد/ },
       {
         screen: "S11",
-        button: "اعتماد إعادة التخصيص",
-        reason: /تاريخ إعادة التخصيص/,
-        setup: () =>
-          fireEvent.click(
-            screen.getByRole("button", { name: "ب. إعادة تخصيص رأس المال (قرار الأم)" })
-          ),
+        button: "تأكيد التسديد",
+        reason: /تاريخ التسديد/,
+        setup: async () => fireEvent.click(await screen.findByRole("button", { name: "تسديد" })),
       },
       {
         screen: "S10",
@@ -1300,7 +1295,12 @@ describe("Task 21 — no prefilled financial defaults", () => {
         reason: /تاريخ الدفع/,
         setup: async () => fireEvent.click(await screen.findByRole("button", { name: "دفع" })),
       },
-      { screen: "S12", button: "حفظ الأصل", reason: /تاريخ الشراء/ },
+      {
+        screen: "S12",
+        button: "حفظ الأصل",
+        reason: /تاريخ الشراء/,
+        setup: async () => fireEvent.click(await screen.findByRole("button", { name: "إدخال أصل جديد" })),
+      },
       { screen: "S13", button: "تسجيل تسبيق زكاة", reason: /تاريخ الدفع/ },
       { screen: "S16", button: "إصدار جديد", reason: /تاريخ السريان/ },
     ];
@@ -1355,6 +1355,7 @@ describe("Task 21 — no prefilled financial defaults", () => {
     it("S12 puts the asset life message under its field", async () => {
       installFetch(makeFixture("draft"));
       render(<App initialUser={adminUser} initialToken="tok" initialScreen="S12" />);
+      fireEvent.click(await screen.findByRole("button", { name: "إدخال أصل جديد" }));
       const life = await screen.findByLabelText(/مدة الاهتلاك/);
       fireEvent.change(life, { target: { value: "-2.5" } });
       expect(life).toHaveAttribute("aria-invalid", "true");
@@ -1633,11 +1634,6 @@ describe("Task 7 — zakat advance refresh", () => {
 describe("Task 9 — allocated capital refresh", () => {
   it.each([
     { screen: "S05" as const, tab: "إعادة تخصيص", button: "تنفيذ إعادة التخصيص" },
-    {
-      screen: "S11" as const,
-      tab: "ب. إعادة تخصيص رأس المال (قرار الأم)",
-      button: "اعتماد إعادة التخصيص",
-    },
   ])("allocated capital refreshes after reallocation: $screen", async ({ screen: initialScreen, tab, button }) => {
     let companyCalls = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(
@@ -1731,7 +1727,8 @@ describe("Task 10 — first loan selection", () => {
             amount: "100.00",
             loan_date: "2026-03-01",
             reason: "تشغيلي",
-            status: "draft",
+            status: "active",
+            remaining: "100.00",
           };
           loans = [created];
           return new Response(JSON.stringify(created), { status: 201 });
@@ -1776,15 +1773,15 @@ describe("Task 10 — first loan selection", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "حفظ السلفة" }));
     expect(await screen.findByText("تم تسجيل السلفة بنجاح.")).toBeInTheDocument();
-    expect(await screen.findByLabelText("السلفة")).toBeInTheDocument();
 
+    fireEvent.click(await screen.findByRole("button", { name: "تسديد" }));
     fireEvent.change(await screen.findByLabelText(/مبلغ التسديد/), {
       target: { value: "10.00" },
     });
-    fireEvent.change(document.getElementById("repay-date") as HTMLInputElement, {
+    fireEvent.change(document.getElementById("modal-repay-date") as HTMLInputElement, {
       target: { value: "2026-06-01" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "تسجيل التسديد" }));
+    fireEvent.click(screen.getByRole("button", { name: "تأكيد التسديد" }));
     expect(await screen.findByText("تم تسجيل تسديد السلفة بنجاح.")).toBeInTheDocument();
     expect(postUrls).toContain("/api/loans/7/repay/");
   });
@@ -2532,7 +2529,7 @@ describe("Task 22 — empty dates, current fiscal year, and date-driven refs", (
                 amount: "100.00",
                 remaining: "100.00",
                 reason: "تشغيلي",
-                status: "draft",
+                status: "active",
                 payments: [],
               },
             ]),
@@ -2629,9 +2626,7 @@ describe("Task 22 — empty dates, current fiscal year, and date-driven refs", (
     { screen: "S05", ids: ["cap-date"] },
     { screen: "S05", ids: ["w-date"], tab: "سحب رأسمالي" },
     { screen: "S05", ids: ["re-date"], tab: "إعادة تخصيص" },
-    { screen: "S11", ids: ["loan-date", "repay-date"] },
-    { screen: "S11", ids: ["ic-re-date"], tab: "ب. إعادة تخصيص رأس المال (قرار الأم)" },
-    { screen: "S12", ids: ["asset-date"] },
+    { screen: "S11", ids: ["loan-date"] },
     { screen: "S13", ids: ["z-adv-date"] },
     { screen: "S16", ids: ["rule-date"] },
   ];
@@ -2736,10 +2731,8 @@ describe("Task 22 — empty dates, current fiscal year, and date-driven refs", (
     { screen: "S11", button: "حفظ السلفة", dateId: "loan-date", setup: () => {
       fireEvent.change(screen.getByLabelText(/مبلغ السلفة/), { target: { value: "10.00" } });
     } },
-    { screen: "S11", button: "تسجيل التسديد", dateId: "repay-date", setup: () => {
-      fireEvent.change(screen.getByLabelText(/مبلغ التسديد/), { target: { value: "10.00" } });
-    } },
-    { screen: "S12", button: "حفظ الأصل", dateId: "asset-date", setup: () => {
+    { screen: "S11", button: "تأكيد التسديد", dateId: "modal-repay-date", tab: "تسديد" },
+    { screen: "S12", button: "حفظ الأصل", dateId: "asset-date", tab: "إدخال أصل جديد", setup: () => {
       fireEvent.change(screen.getByLabelText(/اسم الأصل/), { target: { value: "أصل اختبار" } });
       fireEvent.change(screen.getByLabelText(/القيمة الأصلية/), { target: { value: "100.00" } });
     } },

@@ -1462,6 +1462,7 @@ export const App: React.FC<{
               token={token}
               fiscalYears={fiscalYears}
               subsidiaries={subsidiaries}
+              budgets={budgets}
               zakatFyId={zakatFyId}
               setZakatFyId={setZakatFyId}
               zakatAdvSubId={zakatAdvSubId}
