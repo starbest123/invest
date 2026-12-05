@@ -141,7 +141,7 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
         </div>
       )}
 
-      <div className="panel">
+      <div className="panel entitlements-cards-panel">
         <h3>جدول الاستحقاقات</h3>
         <DataTable caption="استحقاقات الشركاء" head={<>
               <th>الشريك</th>
@@ -166,11 +166,11 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
               const remNum = Number(e.remaining || 0);
               return (
                 <tr key={e.id}>
-                  <td>
+                  <td data-label="الشريك">
                     <strong>{e.participant_name}</strong>
                   </td>
-                  <td>{e.fiscal_year}</td>
-                  <td>
+                  <td data-label="السنة">{e.fiscal_year}</td>
+                  <td data-label="المصدر">
                     <span className="badge badge-draft">
                       {e.component === "effort"
                         ? "جهد"
@@ -179,12 +179,14 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                           : "—"}
                     </span>
                   </td>
-                  <td>{e.kind_display}</td>
-                  <td>{formatDzd(e.amount)}</td>
-                  <td>{formatDzd(e.paid)}</td>
-                  <td>{formatDzd(e.reinvested)}</td>
-                  <td>{formatDzd(e.remaining)}</td>
-                  <td>
+                  <td data-label="النوع">{e.kind_display}</td>
+                  <td data-label="المستحق">{formatDzd(e.amount)}</td>
+                  <td data-label="المدفوع">{formatDzd(e.paid)}</td>
+                  <td data-label="المُعاد ضخه">{formatDzd(e.reinvested)}</td>
+                  <td data-label="المتبقي">
+                    <strong>{formatDzd(e.remaining)}</strong>
+                  </td>
+                  <td data-label="موعد السحب">
                     <div>{formatDate(e.deadline)}</div>
                     {daysLeft !== null && remNum > 0 && (
                       <span
@@ -202,7 +204,7 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                     )}
                   </td>
                   {isAdmin && (
-                    <td>
+                    <td data-label="الإجراءات">
                       {remNum > 0 ? (
                         <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
                           <button
@@ -538,7 +540,7 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
         />
       )}
 
-      <div className="panel">
+      <div className="panel entitlements-cards-panel">
         <h3>سجل الدفعات المسددة التفصيلي</h3>
         <DataTable caption="دفعات الاستحقاقات" head={<>
               <th>الشريك</th>
@@ -553,12 +555,12 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
             {entitlements.flatMap((e) =>
               (e.payments || []).map((p: any) => (
                 <tr key={p.id}>
-                  <td>{e.participant_name}</td>
-                  <td>{e.fiscal_year}</td>
-                  <td>{formatDzd(p.amount)}</td>
-                  <td>{formatDate(p.paid_on)}</td>
-                  <td>{p.method || "—"}</td>
-                  <td>
+                  <td data-label="الشريك">{e.participant_name}</td>
+                  <td data-label="السنة">{e.fiscal_year}</td>
+                  <td data-label="المبلغ">{formatDzd(p.amount)}</td>
+                  <td data-label="تاريخ الدفع">{formatDate(p.paid_on)}</td>
+                  <td data-label="الطريقة">{p.method || "—"}</td>
+                  <td data-label="الحالة">
                     {p.reverses_id ? (
                       <span className="badge badge-incomplete">قيد عكسي</span>
                     ) : p.is_reversed ? (
@@ -568,7 +570,7 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                     )}
                   </td>
                   {isAdmin && (
-                    <td>
+                    <td data-label="الإجراء">
                       {!p.is_reversed && Number(p.amount) > 0 && (
                         <>
                           <button
