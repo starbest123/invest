@@ -13,7 +13,7 @@ import { DateField } from "../../components/DateField";
 import { formatDate } from "../../utils/format";
 import { AllocationModal } from "./AllocationModal";
 import { DataTable } from "../../components/DataTable";
-import { CapitalWizardModal } from "../../components/CapitalWizardModal";
+import { CapitalWizardKind, CapitalWizardModal } from "../../components/CapitalWizardModal";
 
 export interface CapitalScreenProps {
   guard: SubmitGuard;
@@ -145,6 +145,9 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
   const withdrawReasons = capDate ? [] : ["أدخل تاريخ السحب."];
   const capitalReallocReasons = reallocDate ? [] : ["أدخل تاريخ إعادة التخصيص."];
   const [showWizard, setShowWizard] = React.useState(false);
+  const [wizardKind, setWizardKind] = React.useState<CapitalWizardKind>("add");
+  const [wizardPartId, setWizardPartId] = React.useState<string>("");
+  const [tableTab, setTableTab] = React.useState<"balances" | "movements" | "allocations">("balances");
 
   return (
     <div className="ds-capital-page">
@@ -160,9 +163,13 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
             <button
               type="button"
               className="btn ds-btn-wizard"
-              onClick={() => setShowWizard(true)}
+              onClick={() => {
+                setWizardKind("add");
+                setWizardPartId("");
+                setShowWizard(true);
+              }}
             >
-              + معالج الإيداع والتخصيص (3 خطوات)
+              + عملية رأسمالية موحّدة (3 خطوات)
             </button>
             <button
               type="button"
@@ -200,6 +207,8 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
       <CapitalWizardModal
         open={showWizard}
         onClose={() => setShowWizard(false)}
+        initialKind={wizardKind}
+        initialParticipationId={wizardPartId}
         participants={participants}
         subsidiaries={subsidiaries}
         capitalOverview={capitalOverview}
@@ -566,7 +575,39 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
         </div>
       )}
 
+      {/* Capital Ledger Tables organized in 3 clean tabs */}
+      <div className="tabs-bar" role="tablist" aria-label="جداول رأس المال">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tableTab === "balances"}
+          className={`btn ${tableTab === "balances" ? "" : "btn-secondary"}`}
+          onClick={() => setTableTab("balances")}
+        >
+          أرصدة المستثمرين ({(capitalOverview?.investor_balances ?? []).filter((ib: any) => Number(ib.total_capital || 0) > 0 || Number(ib.unallocated_capital || 0) > 0).length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tableTab === "movements"}
+          className={`btn ${tableTab === "movements" ? "" : "btn-secondary"}`}
+          onClick={() => setTableTab("movements")}
+        >
+          حركات صندوق الأم ({(capitalOverview?.movements ?? []).length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tableTab === "allocations"}
+          className={`btn ${tableTab === "allocations" ? "" : "btn-secondary"}`}
+          onClick={() => setTableTab("allocations")}
+        >
+          سجل التخصيصات للفرعيات ({(capitalOverview?.allocation_movements ?? []).length})
+        </button>
+      </div>
+
       {/* Investor Balances (Total = Allocated + Unallocated) & Action Button */}
+      {tableTab === "balances" && (
       <div className="panel">
         <h3>أرصدة المستثمرين في الشركة الأم والأرصدة غير المخصّصة</h3>
         <DataTable caption="أرصدة المستثمرين في الشركة الأم" head={<>
@@ -647,7 +688,9 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
 
         </DataTable>
       </div>
+      )}
 
+      {tableTab === "movements" && (
       <div className="panel">
         <h3>سجل حركات صندوق الشركة الأم (الإيداع والسحب وإعادة الضخ والخسائر)</h3>
         <DataTable caption="حركات صندوق الشركة الأم" head={<>
@@ -680,7 +723,9 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
 
         </DataTable>
       </div>
+      )}
 
+      {tableTab === "allocations" && (
       <div className="panel">
         <h3>
           سجل حركات التخصيص للفرعيات والمقاصة الداخلية (تاريخ بداية الوزن الزمني الفعلي)
@@ -715,6 +760,7 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
 
         </DataTable>
       </div>
+      )}
     </div>
   );
 };
