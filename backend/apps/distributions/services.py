@@ -12,7 +12,7 @@ from apps.budgets.models import Budget, CompanyResult
 from apps.budgets.services import register_unpaid_entitlements_provider
 from apps.capital.models import AllocationMovement, CapitalOperation
 from apps.capital.services import get_pool_weights_for_year, record_profit_reinvest
-from apps.companies.models import Company, CompanySplit, EffortAssignment
+from apps.companies.models import Company, CompanySplit, EffortAssignment, Participation
 from apps.core.models import FiscalYear
 from apps.core.services import audit, get_rule
 from calc.daily_split import (
@@ -52,21 +52,8 @@ def _compute_subsidiary_activity_start(
 
 
 @transaction.atomic
-def prepare_distribution(
-    *,
-    company_result: CompanyResult,
-    idempotency_key: str,
-    actor: Any = None,
-) -> Distribution:
-    """Prepare a draft distribution for an approved CompanyResult (idempotent)."""
-    existing_by_key = Distribution.objects.filter(idempotency_key=idempotency_key).first()
-    if existing_by_key is not None:
-        return existing_by_key
-
-    existing_by_result = Distribution.objects.filter(company_result=company_result).first()
-    if existing_by_result is not None:
-        return existing_by_result
-
+def _compute_distribution_calc_details(*, company_result: CompanyResult) -> dict[str, Any]:
+    """Compute distribution breakdown dictionary using pure calc/ functions (no DB writes)."""
     budget = company_result.budget
     if budget.status != Budget.Status.APPROVED or company_result.status != "approved":
         raise DistributionValidationError(
@@ -127,7 +114,7 @@ def prepare_distribution(
             investor_weights=investor_weights,
         )
 
-        calc_details = {
+        return {
             "result_type": "profit",
             "activity_start": activity_start.isoformat(),
             "activity_end": activity_end.isoformat(),
@@ -139,12 +126,12 @@ def prepare_distribution(
             "money_shares": {str(k): str(v) for k, v in profit_calc.money_shares.items()},
             "pool_display_ratios": {str(k): str(v) for k, v in weights.display_ratios.items()},
         }
-    elif company_result.result_type == CompanyResult.ResultType.LOSS:
+    if company_result.result_type == CompanyResult.ResultType.LOSS:
         loss_calc = compute_loss_distribution(
             net_loss=company_result.net_result,
             investor_weights=investor_weights,
         )
-        calc_details = {
+        return {
             "result_type": "loss",
             "activity_start": activity_start.isoformat(),
             "activity_end": activity_end.isoformat(),
@@ -152,13 +139,82 @@ def prepare_distribution(
             "loss_shares": {str(k): str(v) for k, v in loss_calc.loss_shares.items()},
             "pool_display_ratios": {str(k): str(v) for k, v in weights.display_ratios.items()},
         }
-    else:
-        calc_details = {
-            "result_type": "zero",
-            "activity_start": activity_start.isoformat(),
-            "activity_end": activity_end.isoformat(),
-            "active_days": (activity_end - activity_start).days + 1,
+    return {
+        "result_type": "zero",
+        "activity_start": activity_start.isoformat(),
+        "activity_end": activity_end.isoformat(),
+        "active_days": (activity_end - activity_start).days + 1,
+    }
+
+
+def preview_distribution(*, company_result: CompanyResult) -> dict[str, Any]:
+    """Return a read-only preview of distribution lines using the exact calculation function without DB writes."""
+    budget = company_result.budget
+    details = _compute_distribution_calc_details(company_result=company_result)
+    res_type = details.get("result_type")
+
+    raw_rows: list[tuple[int, str, Decimal]] = []
+    if res_type == "profit":
+        for pid_str, amt_str in sorted(details.get("effort_shares", {}).items(), key=lambda kv: int(kv[0])):
+            amt = round_money(Decimal(amt_str))
+            if amt != ZERO:
+                raw_rows.append((int(pid_str), DistributionLine.Component.EFFORT, amt))
+        for pid_str, amt_str in sorted(details.get("money_shares", {}).items(), key=lambda kv: int(kv[0])):
+            amt = round_money(Decimal(amt_str))
+            if amt != ZERO:
+                raw_rows.append((int(pid_str), DistributionLine.Component.MONEY, amt))
+    elif res_type == "loss":
+        for pid_str, amt_str in sorted(details.get("loss_shares", {}).items(), key=lambda kv: int(kv[0])):
+            amt = round_money(Decimal(amt_str))
+            if amt != ZERO:
+                raw_rows.append((int(pid_str), DistributionLine.Component.LOSS, amt))
+
+    part_ids = {pid for pid, _, _ in raw_rows}
+    parts_map = {
+        p.pk: p
+        for p in Participation.objects.select_related("person").filter(pk__in=part_ids)
+    }
+
+    lines = [
+        {
+            "participation_id": pid,
+            "participant_name": parts_map[pid].person.full_name if pid in parts_map else f"#{pid}",
+            "component": comp,
+            "share_amount": str(amt),
         }
+        for pid, comp, amt in raw_rows
+    ]
+
+    return {
+        "budget_id": budget.pk,
+        "subsidiary_name": budget.subsidiary.name,
+        "fiscal_year": budget.fiscal_year.label,
+        "result_type": res_type,
+        "result_before_grants": str(company_result.result_before_grants),
+        "total_grants": str(company_result.grants_total),
+        "net_result": str(company_result.net_result),
+        "active_days": details.get("active_days"),
+        "lines": lines,
+    }
+
+
+def prepare_distribution(
+    *,
+    company_result: CompanyResult,
+    idempotency_key: str,
+    actor: Any = None,
+) -> Distribution:
+    """Prepare a draft distribution for an approved CompanyResult (idempotent)."""
+    existing_by_key = Distribution.objects.filter(idempotency_key=idempotency_key).first()
+    if existing_by_key is not None:
+        return existing_by_key
+
+    existing_by_result = Distribution.objects.filter(company_result=company_result).first()
+    if existing_by_result is not None:
+        return existing_by_result
+
+    fy = company_result.budget.fiscal_year
+    calc_details = _compute_distribution_calc_details(company_result=company_result)
 
     dist = Distribution.objects.create(
         company_result=company_result,

@@ -82,6 +82,11 @@ urlpatterns = [
     path("api/loans/<int:loan_id>/repay/", api.loan_repay_view, name="api-loan-repay"),
     path("api/distributions/", api.distributions_list_view, name="api-distributions"),
     path(
+        "api/distributions/preview/",
+        api.distribution_preview_view,
+        name="api-distribution-preview",
+    ),
+    path(
         "api/distributions/approve/",
         api.distribution_approve_view,
         name="api-distribution-approve",

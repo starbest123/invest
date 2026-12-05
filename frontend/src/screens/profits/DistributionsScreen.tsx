@@ -37,6 +37,7 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
   setErrorMsg,
   distributions,
 }) => {
+  const [previewData, setPreviewData] = React.useState<any | null>(null);
   const approvedBudgets = budgets.filter((b) => b.status === "approved");
   const hasApprovedBudget = approvedBudgets.length > 0;
   const hasAnyDist = distributions.length > 0;
@@ -114,9 +115,117 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
                   key={b.id}
                   type="button"
                   className="btn btn-success"
-                  disabled={guard.isBusy(`distribution-approve-${b.id}`)}
+                  disabled={
+                    guard.isBusy(`distribution-preview-${b.id}`) ||
+                    guard.isBusy(`distribution-approve-${b.id}`)
+                  }
                   onClick={() =>
-                    guard.run(`distribution-approve-${b.id}`, async () => {
+                    guard.run(`distribution-preview-${b.id}`, async () => {
+                      clearMessages();
+                      try {
+                        const res = await apiFetch(
+                          "/api/distributions/preview/",
+                          {
+                            method: "POST",
+                            body: JSON.stringify({ budget_id: b.id }),
+                          },
+                          token
+                        );
+                        setPreviewData(res);
+                      } catch (err: any) {
+                        setErrorMsg(err.message);
+                      }
+                    })
+                  }
+                >
+                  {guard.isBusy(`distribution-preview-${b.id}`)
+                    ? "جارٍ تحميل المعاينة…"
+                    : `معاينة واعتماد توزيع ${b.subsidiary_name} (${b.fiscal_year})`}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {isAdmin && previewData && (
+        <div
+          className="detail-modal-overlay"
+          onClick={() => !guard.isBusy(`distribution-approve-${previewData.budget_id}`) && setPreviewData(null)}
+        >
+          <div
+            className="detail-modal-card wizard-modal-card"
+            role="dialog"
+            aria-label={`معاينة توزيع ${previewData.subsidiary_name}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="wizard-modal-head">
+              <h3 style={{ margin: 0 }}>
+                معاينة التوزيع قبل القفل — {previewData.subsidiary_name} ({previewData.fiscal_year})
+              </h3>
+              <button
+                type="button"
+                className="filters-close-btn"
+                disabled={guard.isBusy(`distribution-approve-${previewData.budget_id}`)}
+                onClick={() => setPreviewData(null)}
+                aria-label="إغلاق المعاينة"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="alert-info" style={{ marginBottom: "0.75rem" }}>
+              النتيجة قبل المنح: <strong>{formatDzd(previewData.result_before_grants)}</strong> ·
+              المنح: <strong>{formatDzd(previewData.total_grants)}</strong> ·
+              الصافي الموزَّع: <strong>{formatDzd(previewData.net_result)}</strong>
+            </div>
+            <DataTable
+              caption="معاينة أنصبة الشركاء"
+              colSpan={3}
+              exportable={false}
+              searchable={false}
+              head={
+                <>
+                  <th>الشريك</th>
+                  <th>العنصر</th>
+                  <th>النصيب المتوقع</th>
+                </>
+              }
+            >
+              {(previewData.lines ?? []).map((l: any, idx: number) => (
+                <tr key={idx}>
+                  <td><strong>{l.participant_name}</strong></td>
+                  <td>
+                    <span
+                      className={`badge ${
+                        l.component === "effort"
+                          ? "badge-submitted"
+                          : l.component === "loss"
+                            ? "badge-incomplete"
+                            : "badge-draft"
+                      }`}
+                    >
+                      {l.component === "effort" ? "جهد" : l.component === "loss" ? "خسارة" : "مال"}
+                    </span>
+                  </td>
+                  <td><strong>{formatDzd(l.share_amount)}</strong></td>
+                </tr>
+              ))}
+            </DataTable>
+            <div className="wizard-modal-foot" style={{ marginTop: "1rem" }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={guard.isBusy(`distribution-approve-${previewData.budget_id}`)}
+                onClick={() => setPreviewData(null)}
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                className="btn btn-success"
+                disabled={guard.isBusy(`distribution-approve-${previewData.budget_id}`)}
+                onClick={() =>
+                  guard.run(`distribution-approve-${previewData.budget_id}`, async () => {
                     clearMessages();
                     try {
                       await apiFetch(
@@ -124,15 +233,16 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
                         {
                           method: "POST",
                           body: JSON.stringify({
-                            budget_id: b.id,
-                            idempotency_key: `UI-DIST-${b.id}`,
+                            budget_id: previewData.budget_id,
+                            idempotency_key: `UI-DIST-${previewData.budget_id}`,
                           }),
                         },
                         token
                       );
                       setSuccessMsg(
-                        `تم اعتماد التوزيع وإنشاء الاستحقاقات لـ ${b.subsidiary_name} (${b.fiscal_year}).`
+                        `تم اعتماد التوزيع وإنشاء الاستحقاقات لـ ${previewData.subsidiary_name} (${previewData.fiscal_year}).`
                       );
+                      setPreviewData(null);
                       setDistributions(await apiFetch("/api/distributions/", {}, token));
                       const ents = await apiFetch<any[]>("/api/entitlements/", {}, token);
                       setEntitlements(ents);
@@ -143,14 +253,15 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
                     } catch (err: any) {
                       setErrorMsg(err.message);
                     }
-                    })
-                  }
-                >
-                  اعتماد توزيع {b.subsidiary_name} ({b.fiscal_year})
-                </button>
-              ))}
+                  })
+                }
+              >
+                {guard.isBusy(`distribution-approve-${previewData.budget_id}`)
+                  ? "جارٍ الاعتماد…"
+                  : "تأكيد واعتماد التوزيع"}
+              </button>
             </div>
-          )}
+          </div>
         </div>
       )}
 

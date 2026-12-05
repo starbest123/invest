@@ -52,6 +52,7 @@ from apps.distributions.models import Distribution, Entitlement, Payment
 from apps.distributions.services import (
     approve_distribution,
     prepare_distribution,
+    preview_distribution,
     record_entitlement_choice,
     record_payment,
     reverse_payment,
@@ -895,6 +896,22 @@ def loan_repay_view(request: Request, loan_id: int) -> Response:
         )
         return Response({"id": rep.pk}, status=status.HTTP_201_CREATED)
     except (CoreDomainError, KeyError, ValueError, InvalidOperation) as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def distribution_preview_view(request: Request) -> Response:
+    """Preview a distribution for an approved budget without writing any DB records (admin only)."""
+    try:
+        budget = get_object_or_404(Budget, pk=int(request.data["budget_id"]))
+        if not hasattr(budget, "company_result"):
+            return Response(
+                {"detail": "لا توجد نتيجة شركة معتمدة لهذه الميزانية بعد."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(preview_distribution(company_result=budget.company_result))
+    except (CoreDomainError, KeyError, ValueError) as exc:
         return _domain_error_response(exc)
 
 
