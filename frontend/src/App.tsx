@@ -1014,15 +1014,8 @@ export const App: React.FC<{
               {
                 keys: ["S03", "S04"],
                 tabs: [
-                  { key: "S03", label: "الشركات وحصص الجهد/المال" },
-                  { key: "S04", label: "الشركاء ونسب الجهد" },
-                ],
-              },
-              {
-                keys: ["S14", "S15"],
-                tabs: [
-                  { key: "S14", label: "التقارير وكشف الشريك" },
-                  { key: "S15", label: "سجل التدقيق" },
+                  { key: "S03", label: "الشركات" },
+                  { key: "S04", label: "المشاركون ونسب الجهد" },
                 ],
               },
               ...(isAdmin
@@ -1050,6 +1043,8 @@ export const App: React.FC<{
                       if (!confirmLeaveUnsavedBudget()) return;
                       clearMessages();
                       setSelectedBudget(null);
+                      if (tab.key === "S09") setProfitsSectionTab("distributions");
+                      if (tab.key === "S10") setProfitsSectionTab("entitlements");
                       setScreen(tab.key);
                     }}
                   >
@@ -1091,29 +1086,6 @@ export const App: React.FC<{
           {/* ===================================================================
               S03 + S04. الهيكل والشركاء (تبويب الشركات | تبويب المشاركون ونسب الجهد)
           =================================================================== */}
-          {(screen === "S03" || screen === "S04") && (
-            <div className="tabs-bar" role="tablist" aria-label="الهيكل والشركاء" style={{ marginBottom: "1rem" }}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={screen === "S03"}
-                className={`tab-btn ${screen === "S03" ? "active" : ""}`}
-                onClick={() => setScreen("S03")}
-              >
-                الشركات
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={screen === "S04"}
-                className={`tab-btn ${screen === "S04" ? "active" : ""}`}
-                onClick={() => setScreen("S04")}
-              >
-                المشاركون ونسب الجهد
-              </button>
-            </div>
-          )}
-
           {screen === "S03" && (
             <CompaniesScreen
               guard={submitGuard}
@@ -1323,25 +1295,6 @@ export const App: React.FC<{
           {/* ===================================================================
               S09 + S10. الأرباح والاستحقاقات (النتائج والتوزيعات + الاستحقاقات والمدفوعات)
           =================================================================== */}
-          {(screen === "S09" || screen === "S10") && (
-            <div className="tabs-bar" style={{ marginBottom: "1rem" }}>
-              <button
-                type="button"
-                className={`tab-btn ${profitsSectionTab === "distributions" ? "active" : ""}`}
-                onClick={() => setProfitsSectionTab("distributions")}
-              >
-                أ. النتائج والتوزيعات
-              </button>
-              <button
-                type="button"
-                className={`tab-btn ${profitsSectionTab === "entitlements" ? "active" : ""}`}
-                onClick={() => setProfitsSectionTab("entitlements")}
-              >
-                ب. الاستحقاقات والمدفوعات
-              </button>
-            </div>
-          )}
-
           {(screen === "S09" || screen === "S10") && profitsSectionTab === "distributions" && (
             <DistributionsScreen
               guard={submitGuard}
