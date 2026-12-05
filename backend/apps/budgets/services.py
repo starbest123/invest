@@ -464,6 +464,14 @@ def create_budget(
     return budget
 
 
+def _ensure_active_subsidiary_for_budget(budget: Budget, action_label: str) -> None:
+    sub = Company.objects.get(pk=budget.subsidiary_id)
+    if not sub.is_active:
+        raise BudgetValidationError(
+            f"الشركة '{sub.name}' مؤرشفة ولا يمكن {action_label}؛ يرجى إلغاء الأرشفة أولاً."
+        )
+
+
 @transaction.atomic
 def update_manual_budget_line(
     *,
@@ -473,6 +481,7 @@ def update_manual_budget_line(
     actor: Any = None,
 ) -> BudgetLine:
     """Update a manual budget line, record BudgetLineEdit 🔒, and refresh derived lines."""
+    _ensure_active_subsidiary_for_budget(budget, "تعديل بنود ميزانيتها")
     if budget.status in {Budget.Status.APPROVED, Budget.Status.SUPERSEDED}:
         raise BudgetLockedError("لا يجوز تعديل بنود ميزانية معتمدة أو مستبدَلة.")
 
@@ -529,6 +538,7 @@ def submit_budget(
     actor: Any = None,
 ) -> Budget:
     """Transition budget from draft to submitted and compute reconciliation with prior year."""
+    _ensure_active_subsidiary_for_budget(budget, "تقديم ميزانيتها")
     if budget.status != Budget.Status.DRAFT:
         raise BudgetValidationError("لا يمكن تقديم ميزانية ليست في حالة مسودة.")
 
@@ -609,6 +619,7 @@ def approve_budget(
 ) -> Budget:
     """Approve a submitted budget in a single transaction (WORKFLOWS.md W4)."""
     locked_budget = Budget.objects.select_for_update().get(pk=budget.pk)
+    _ensure_active_subsidiary_for_budget(locked_budget, "اعتماد ميزانيتها")
     if locked_budget.status != Budget.Status.SUBMITTED:
         raise BudgetValidationError("لا يمكن اعتماد ميزانية لم تُقدَّم للاعتماد بعد.")
 

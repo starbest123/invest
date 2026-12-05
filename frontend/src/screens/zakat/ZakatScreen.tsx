@@ -70,7 +70,12 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
       ? ["أكمل حسابات الزكاة (مسودة غير مكتملة) قبل الاعتماد."]
       : []),
   ];
-  const advanceReasons = zakatAdvDate ? [] : ["أدخل تاريخ الدفع."];
+  const selectedAdvSub = subsidiaries.find((s) => String(s.id) === zakatAdvSubId);
+  const isAdvSubArchived = selectedAdvSub?.is_active === false;
+  const advanceReasons = [
+    ...(zakatAdvDate ? [] : ["أدخل تاريخ الدفع."]),
+    ...(isAdvSubArchived ? ["الشركة مؤرشفة — ألغِ الأرشفة أولاً."] : []),
+  ];
   return (
             <div>
               <div className="page-header">
@@ -207,7 +212,7 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
                     <button
                       type="button"
                       className="btn btn-secondary"
-                      disabled={!zakatAdvDate || guard.isBusy("zakat-advance")}
+                      disabled={!zakatAdvDate || isAdvSubArchived || guard.isBusy("zakat-advance")}
                       aria-describedby="zakat-advance-reason"
                       onClick={() =>
                         guard.run("zakat-advance", async () => {

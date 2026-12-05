@@ -91,7 +91,16 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  disabled={isBusyBudget || guard.isBusy("budget-draft")}
+                  disabled={
+                    isBusyBudget ||
+                    selectedBudget.subsidiary_is_active === false ||
+                    guard.isBusy("budget-draft")
+                  }
+                  title={
+                    selectedBudget.subsidiary_is_active === false
+                      ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
+                      : undefined
+                  }
                   onClick={() =>
                     guard.run("budget-draft", async () => {
                     clearMessages();
@@ -132,7 +141,16 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
                 <button
                   type="button"
                   className="btn"
-                  disabled={isBusyBudget || guard.isBusy("budget-submit")}
+                  disabled={
+                    isBusyBudget ||
+                    selectedBudget.subsidiary_is_active === false ||
+                    guard.isBusy("budget-submit")
+                  }
+                  title={
+                    selectedBudget.subsidiary_is_active === false
+                      ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
+                      : undefined
+                  }
                   onClick={() =>
                     guard.run("budget-submit", async () => {
                     clearMessages();
@@ -188,7 +206,16 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
               <button
                 type="button"
                 className="btn btn-success"
-                disabled={isBusyBudget || guard.isBusy("budget-approve")}
+                disabled={
+                  isBusyBudget ||
+                  selectedBudget.subsidiary_is_active === false ||
+                  guard.isBusy("budget-approve")
+                }
+                title={
+                  selectedBudget.subsidiary_is_active === false
+                    ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
+                    : undefined
+                }
                 onClick={() =>
                   guard.run("budget-approve", async () => {
                   clearMessages();
@@ -230,6 +257,11 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
               </button>
             )}
           </div>
+          {selectedBudget.subsidiary_is_active === false && (
+            <div className="muted" style={{ marginTop: "0.45rem", fontSize: "0.85rem" }}>
+              الشركة مؤرشفة — ألغِ الأرشفة أولاً لتعديل أو تقديم أو اعتماد الميزانية.
+            </div>
+          )}
         </div>
 
         {/* S08. شاشة مطابقة الميزانية للـ admin */}
