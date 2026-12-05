@@ -109,7 +109,7 @@ export const CapitalDonutChart: React.FC<CapitalDonutChartProps> = ({
           <strong className="donut-center-val">
             {activeSlice
               ? `${(activeSlice.pct * 100).toFixed(1)}%`
-              : `${(safeTotal / 1_000_000).toFixed(2)}M`}
+              : `${(safeTotal / 1_000_000).toFixed(2)} مليون`}
           </strong>
         </div>
       </div>

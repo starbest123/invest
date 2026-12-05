@@ -156,6 +156,7 @@ const AUDIT_FIELD_LABELS: Record<string, string> = {
   zakat_base: "وعاء الزكاة",
   advance_amount: "التسبيق",
   carry_forward: "المرحّل",
+  cash_treasury: "الخزينة النقدية",
   reference: "المرجع",
   note: "ملاحظة",
   label: "التسمية",

@@ -213,8 +213,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   formula:
                     "مجموع حركات الإيداع المعتمدة مطروحاً منه السحوبات المعتمدة في صندوق الشركة الأم.",
                   tables: [
-                    "capital_capital_movement (amount, effective_on)",
-                    "capital_allocation_movement (amount, subsidiary_id)",
+                    "سجل حركات رأس المال المعتمدة",
+                    "سجل التخصيصات للفرعيات",
                   ],
                   note: "المخصّص للفرعيات + غير المخصّص في الأم يساوي دائماً رأس المال المجمّع بنسبة 100%.",
                 })
@@ -251,8 +251,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   formula:
                     "مجموع صافي النتائج المعتمدة للشركات الفرعية بعد خصم المنح المقررة.",
                   tables: [
-                    "budgets_budget (status, fiscal_year_id)",
-                    "budgets_grant_share (amount)",
+                    "سجل الميزانيات المعتمدة للسنة",
+                    "سجل المنح المقتطعة من الأرباح",
                   ],
                 })
               }
@@ -282,8 +282,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   formula:
                     `إجمالي المستحق (${formatDzd(totalEntNum)}) مطروحاً منه المدفوع والمعاد ضخه (${formatDzd(totalPaidNum)}).`,
                   tables: [
-                    "distributions_entitlement (amount, status)",
-                    "distributions_payment (amount, paid_on)",
+                    "سجل الاستحقاقات السنوية المعتمدة",
+                    "سجل المدفوعات وإعادة الضخ",
                   ],
                 })
               }
@@ -317,8 +317,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   formula:
                     "تجميع المعاملات بانتظار الاعتماد ومتطلبات تهيئة السنة التجارية والميزانيات.",
                   tables: [
-                    "companies_company (type, is_active)",
-                    "companies_participation (kind, ended_on)",
+                    "سجل الشركات التابعة النشطة",
+                    "سجل المشاركات الفعّالة",
                   ],
                 })
               }

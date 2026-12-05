@@ -22,6 +22,9 @@ const STATUS_LABELS: Record<string, { label: string; css: string }> = {
   active: { label: "قائمة", css: "badge-active" },
   settled: { label: "مسددة", css: "badge-approved" },
   completed: { label: "مكتملة", css: "badge-completed" },
+  profit: { label: "ربح", css: "badge-approved" },
+  loss: { label: "خسارة", css: "badge-incomplete" },
+  zero: { label: "متعادل", css: "badge-draft" },
 };
 
 export const StatusBadge: React.FC<{ status: string }> = ({ status }) => {

@@ -73,7 +73,7 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
                       dir="ltr"
                       value={newUserUsername}
                       onChange={(e) => setNewUserUsername(e.target.value)}
-                      placeholder="مثال: partner_ali"
+                      placeholder="مثال: علي_أحمد"
                     />
                   </div>
                   <div className="form-field">
@@ -134,7 +134,7 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
                         <td dir="ltr" style={{ textAlign: "right" }}>
                           <strong>{au.username}</strong>
                         </td>
-                        <td>{au.role === "admin" ? "مدير النظام (admin)" : "شريك جهد"}</td>
+                        <td>{au.role === "admin" ? "مدير النظام" : "شريك جهد"}</td>
                         <td>{au.person_name || "—"}</td>
                         <td>
                           <StatusBadge status={au.is_active ? "active" : "superseded"} />
