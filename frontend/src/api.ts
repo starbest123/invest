@@ -123,11 +123,22 @@ export async function apiFetch<T = unknown>(
     });
 
   const isAuthEndpoint = path === LOGIN_PATH || path === REFRESH_PATH;
-  let response = await send(token ?? accessToken);
+  const networkErrorMsg =
+    "تعذر الاتصال بالخادم — بياناتك ما زالت محفوظة في الشاشة، أعد المحاولة بعد التحقق من الاتصال.";
+  let response: Response;
+  try {
+    response = await send(token ?? accessToken);
+  } catch {
+    throw new Error(networkErrorMsg);
+  }
 
   if (response.status === 401 && !isAuthEndpoint) {
     if (await refreshAccessToken()) {
-      response = await send(accessToken);
+      try {
+        response = await send(accessToken);
+      } catch {
+        throw new Error(networkErrorMsg);
+      }
     }
     if (response.status === 401) {
       window.dispatchEvent(new Event("kds-auth-expired"));
@@ -136,16 +147,19 @@ export async function apiFetch<T = unknown>(
   }
 
   if (!response.ok) {
-    let errorDetail = "حدث خطأ أثناء تنفيذ العملية.";
+    let errorDetail =
+      response.status >= 500 ? networkErrorMsg : "حدث خطأ أثناء تنفيذ العملية.";
     let errorData: any = null;
     try {
       const data = await response.json();
       errorData = data;
       if (data && typeof data.detail === "string") {
         errorDetail = data.detail;
+      } else if (response.status >= 500) {
+        errorDetail = "حدث خطأ أثناء تنفيذ العملية.";
       }
     } catch {
-      // keep default Arabic error message
+      // keep networkErrorMsg for unreachable proxy (500/502/503/504 without JSON)
     }
     const err: any = new Error(errorDetail);
     err.data = errorData;
