@@ -8,6 +8,7 @@ import {
   StatusBadge,
 } from "../../components/SharedComponents";
 import { DataTable } from "../../components/DataTable";
+import { BudgetAmountInput } from "../../components/BudgetAmountInput";
 
 export interface BudgetDetailScreenProps {
   guard: SubmitGuard;
@@ -169,6 +170,51 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
   const liabilityGroups = groupBudgetLines(
     (selectedBudget.lines || []).filter((l: any) => l.section === "liability")
   );
+
+  const renderLineRows = (
+    groups: Array<{ groupCode: string; label: string; items: any[] }>,
+    prefix: string
+  ) =>
+    groups.map((grp) => (
+      <React.Fragment key={`${prefix}-grp-${grp.groupCode}`}>
+        <tr style={{ background: "#f7fafc" }}>
+          <td colSpan={3}>
+            <strong>{grp.label}</strong>
+          </td>
+        </tr>
+        {grp.items.map((line: any) => {
+          const isLocked = line.is_derived || selectedBudget.status !== "draft";
+          const currentVal = isLocked
+            ? getDisplayedAmount(line)
+            : (budgetDraftLines[line.code] ?? line.amount);
+          return (
+            <tr
+              key={line.code}
+              style={line.is_derived ? { background: "#edf2f7" } : undefined}
+            >
+              <td>
+                {line.is_derived ? "🔒 " : ""}
+                {line.name_ar}
+              </td>
+              <td>{line.is_derived ? "بند مشتق تلقائياً 🔒" : "يدوي"}</td>
+              <td>
+                <BudgetAmountInput
+                  ariaLabel={line.name_ar}
+                  disabled={isLocked || isBusyBudget}
+                  value={currentVal}
+                  onChangeCanonical={(canonical) => {
+                    setBudgetDraftLines((prev) => ({
+                      ...prev,
+                      [line.code]: canonical,
+                    }));
+                  }}
+                />
+              </td>
+            </tr>
+          );
+        })}
+      </React.Fragment>
+    ));
 
   return (
     <div>
@@ -534,55 +580,7 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
                     <th>المبلغ (د.ج)</th>
 
                 </>} colSpan={3}>
-                  {assetGroups.map((grp) => (
-                    <React.Fragment key={`asset-grp-${grp.groupCode}`}>
-                      <tr style={{ background: "#f7fafc" }}>
-                        <td colSpan={3}>
-                          <strong>{grp.label}</strong>
-                        </td>
-                      </tr>
-                      {grp.items.map((line: any) => {
-                        const isLocked =
-                          line.is_derived || selectedBudget.status !== "draft";
-                        return (
-                          <tr
-                            key={line.code}
-                            style={
-                              line.is_derived ? { background: "#edf2f7" } : undefined
-                            }
-                          >
-                            <td>
-                              {line.is_derived ? "🔒 " : ""}
-                              {line.name_ar}
-                            </td>
-                            <td>
-                              {line.is_derived ? "بند مشتق تلقائياً 🔒" : "يدوي"}
-                            </td>
-                            <td>
-                              <input
-                                aria-label={line.name_ar}
-                                type="number"
-                                step="0.01"
-                                disabled={isLocked || isBusyBudget}
-                                value={
-                                  isLocked
-                                    ? getDisplayedAmount(line)
-                                    : (budgetDraftLines[line.code] ?? line.amount)
-                                }
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setBudgetDraftLines((prev) => ({
-                                    ...prev,
-                                    [line.code]: val,
-                                  }));
-                                }}
-                              />
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </React.Fragment>
-                  ))}
+                  {renderLineRows(assetGroups, "asset")}
 
               </DataTable>
             </div>
@@ -609,55 +607,7 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
                     <th>المبلغ (د.ج)</th>
 
                 </>} colSpan={3}>
-                  {liabilityGroups.map((grp) => (
-                    <React.Fragment key={`liab-grp-${grp.groupCode}`}>
-                      <tr style={{ background: "#f7fafc" }}>
-                        <td colSpan={3}>
-                          <strong>{grp.label}</strong>
-                        </td>
-                      </tr>
-                      {grp.items.map((line: any) => {
-                        const isLocked =
-                          line.is_derived || selectedBudget.status !== "draft";
-                        return (
-                          <tr
-                            key={line.code}
-                            style={
-                              line.is_derived ? { background: "#edf2f7" } : undefined
-                            }
-                          >
-                            <td>
-                              {line.is_derived ? "🔒 " : ""}
-                              {line.name_ar}
-                            </td>
-                            <td>
-                              {line.is_derived ? "بند مشتق تلقائياً 🔒" : "يدوي"}
-                            </td>
-                            <td>
-                              <input
-                                aria-label={line.name_ar}
-                                type="number"
-                                step="0.01"
-                                disabled={isLocked || isBusyBudget}
-                                value={
-                                  isLocked
-                                    ? getDisplayedAmount(line)
-                                    : (budgetDraftLines[line.code] ?? line.amount)
-                                }
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setBudgetDraftLines((prev) => ({
-                                    ...prev,
-                                    [line.code]: val,
-                                  }));
-                                }}
-                              />
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </React.Fragment>
-                  ))}
+                  {renderLineRows(liabilityGroups, "liab")}
 
               </DataTable>
             </div>

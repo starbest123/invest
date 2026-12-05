@@ -102,7 +102,7 @@ describe("BudgetDetailScreen — grouped editor, live preview, unsaved guard, di
     expect(screen.getByText(/تغييرات غير محفوظة/)).toBeInTheDocument();
 
     const cashInput = screen.getByLabelText("الخزينة") as HTMLInputElement;
-    expect(cashInput.value).toBe("150000.00");
+    expect(cashInput.value).toBe("150,000.00");
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
