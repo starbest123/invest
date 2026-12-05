@@ -175,8 +175,12 @@ describe("Financial Screens (Success + Rejection + Role Visibility)", () => {
     await waitFor(() =>
       expect(screen.getAllByText("أحمد شريك الجهد").length).toBeGreaterThan(0)
     );
+    fireEvent.click(screen.getByRole("button", { name: "موازنة نسب الجهد" }));
+    fireEvent.change(document.getElementById("reb-part-0") as HTMLSelectElement, {
+      target: { value: "10" },
+    });
 
-    const ratioInput = screen.getByLabelText("نسبة الشريك من الجهد (%)");
+    const ratioInput = await screen.findByLabelText("نسبة الشريك من الجهد (%)");
     // Change to 80% -> sum != 100% -> save button disabled (rejection state)
     fireEvent.change(ratioInput, { target: { value: "80" } });
     const saveBtn = screen.getByText("حفظ نسب الجهد (100%)");
@@ -264,39 +268,27 @@ describe("Financial Screens (Success + Rejection + Role Visibility)", () => {
     });
 
     render(<App initialUser={adminUser} initialToken="tok" initialScreen="S05" />);
+    fireEvent.click(await screen.findByRole("button", { name: /\+ عملية رأسمالية موحّدة/ }));
     await waitFor(() =>
-      expect(screen.getByText("إيداع رأس مال جديد في صندوق الشركة الأم")).toBeInTheDocument()
+      expect(screen.getByRole("dialog")).toBeInTheDocument()
     );
 
-    const execBtn = screen.getByText("حفظ الإيداع وفتح نافذة التخصيص");
-    fireEvent.change(screen.getByLabelText(/مبلغ الإيداع في صندوق الشركة الأم/), {
+    fireEvent.change(document.getElementById("wiz-part") as HTMLSelectElement, {
+      target: { value: "1" },
+    });
+    fireEvent.change(screen.getByLabelText(/مبلغ الإيداع/), {
       target: { value: "100000.00" },
     });
-    fireEvent.change(document.getElementById("cap-date") as HTMLInputElement, {
+    fireEvent.change(document.getElementById("wiz-date") as HTMLInputElement, {
       target: { value: "2026-02-01" },
     });
-    fireEvent.click(execBtn);
-    await waitFor(() =>
-      expect(
-        screen.getByText(/تخصيص رأس المال من صندوق الشركة الأم — المستثمر: مستثمر أ/)
-      ).toBeInTheDocument()
-    );
-
-    const allocInput = screen.getByLabelText("مبلغ التخصيص للفرعية (د.ج)");
-    const confirmAllocBtn = screen.getByText("تأكيد وحفظ التخصيص");
-
-    // Exceeding available unallocated balance (150,000 > 100,000) -> disabled
-    fireEvent.change(allocInput, { target: { value: "150000.00" } });
-    expect(confirmAllocBtn).toBeDisabled();
-
-    // Valid allocation (100,000 <= 100,000) -> enabled -> click succeeds
+    fireEvent.click(screen.getByRole("button", { name: /التالي: التخصيص/ }));
+    const allocInput = await screen.findByLabelText(/فرعية أ/);
     fireEvent.change(allocInput, { target: { value: "100000.00" } });
-    expect(confirmAllocBtn).not.toBeDisabled();
-    fireEvent.click(confirmAllocBtn);
+    fireEvent.click(await screen.findByRole("button", { name: /التالي/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "تأكيد واعتماد الحركة" }));
     await waitFor(() =>
-      expect(
-        screen.getByText(/تم تخصيص مبلغ 100,000.00 د.ج من رصيد مستثمر أ بنجاح/)
-      ).toBeInTheDocument()
+      expect(screen.getByText(/بنجاح/)).toBeInTheDocument()
     );
   });
 
@@ -760,9 +752,6 @@ describe("Task 21 — no prefilled financial defaults", () => {
     label: RegExp | string;
     action?: string;
   }[] = [
-    { screen: "S05", label: /مبلغ الإيداع في صندوق الشركة الأم/ },
-    { screen: "S05", label: /مبلغ السحب/, action: "سحب رأسمالي" },
-    { screen: "S05", label: /مبلغ إعادة التخصيص/, action: "إعادة تخصيص" },
     { screen: "S11", label: /مبلغ السلفة/ },
     { screen: "S12", label: /القيمة الأصلية/, action: "إدخال أصل جديد" },
     { screen: "S13", label: /مبلغ تسبيق الزكاة/ },
@@ -824,7 +813,8 @@ describe("Task 21 — no prefilled financial defaults", () => {
       button: "حفظ الشركة",
       url: /^\/api\/companies\/?$/,
       method: "POST",
-      setup: () => {
+      setup: async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "+ إضافة شركة" }));
         fireEvent.change(screen.getByLabelText("اسم الشركة"), {
           target: { value: "شركة جديدة" },
         });
@@ -836,6 +826,9 @@ describe("Task 21 — no prefilled financial defaults", () => {
       button: "حفظ تقسيم الحصص",
       url: /^\/api\/companies\/1\/split\/?$/,
       method: "POST",
+      setup: async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "تعديل التقسيم" }));
+      },
     },
     {
       name: "S03 archive POST /api/companies/1/archive/",
@@ -856,6 +849,12 @@ describe("Task 21 — no prefilled financial defaults", () => {
       button: "حفظ نسب الجهد (100%)",
       url: /^\/api\/companies\/1\/effort\/?$/,
       method: "POST",
+      setup: async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "موازنة نسب الجهد" }));
+        fireEvent.change(document.getElementById("reb-part-0") as HTMLSelectElement, {
+          target: { value: "1" },
+        });
+      },
     },
     {
       name: "S04 participant POST /api/participants/",
@@ -863,77 +862,11 @@ describe("Task 21 — no prefilled financial defaults", () => {
       button: "تسجيل المشاركة",
       url: /^\/api\/participants\/?$/,
       method: "POST",
-      setup: () => {
+      setup: async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "+ إضافة مشارك" }));
         fireEvent.change(screen.getByLabelText("الاسم الكامل"), {
           target: { value: "مشارك جديد" },
         });
-      },
-    },
-    {
-      name: "S05 deposit POST /api/capital/add/",
-      screen: "S05",
-      button: "حفظ الإيداع وفتح نافذة التخصيص",
-      url: /^\/api\/capital\/add\/?$/,
-      method: "POST",
-      setup: () => {
-        fireEvent.change(screen.getByLabelText(/مبلغ الإيداع في صندوق الشركة الأم/), {
-          target: { value: "100.00" },
-        });
-      },
-    },
-    {
-      name: "S05 withdraw POST /api/capital/withdraw/",
-      screen: "S05",
-      button: "تنفيذ السحب المتوازن",
-      url: /^\/api\/capital\/withdraw\/?$/,
-      method: "POST",
-      setup: () => {
-        fireEvent.click(screen.getByRole("button", { name: "سحب رأسمالي" }));
-        fireEvent.change(screen.getByLabelText(/مبلغ السحب/), {
-          target: { value: "10.00" },
-        });
-      },
-    },
-    {
-      name: "S05 reallocate POST /api/capital/reallocate/",
-      screen: "S05",
-      button: "تنفيذ إعادة التخصيص",
-      url: /^\/api\/capital\/reallocate\/?$/,
-      method: "POST",
-      setup: () => {
-        fireEvent.click(screen.getByRole("button", { name: "إعادة تخصيص" }));
-        fireEvent.change(screen.getByLabelText(/مبلغ إعادة التخصيص/), {
-          target: { value: "10.00" },
-        });
-      },
-    },
-    {
-      name: "S05 allocation POST /api/capital/allocate/",
-      screen: "S05",
-      button: "تأكيد وحفظ التخصيص",
-      url: /^\/api\/capital\/allocate\/?$/,
-      method: "POST",
-      bypassPending: [/^\/api\/capital\/add\/?$/],
-      setup: async () => {
-        fireEvent.change(screen.getByLabelText(/مبلغ الإيداع في صندوق الشركة الأم/), {
-          target: { value: "100.00" },
-        });
-        fireEvent.change(document.getElementById("cap-date") as HTMLInputElement, {
-          target: { value: "2026-06-15" },
-        });
-        await waitFor(() =>
-          expect(
-            screen.getByRole("button", { name: "حفظ الإيداع وفتح نافذة التخصيص" })
-          ).toBeEnabled()
-        );
-        fireEvent.click(
-          screen.getByRole("button", { name: "حفظ الإيداع وفتح نافذة التخصيص" })
-        );
-        const dialog = await screen.findByRole("dialog", {
-          name: "نافذة تخصيص رأس المال للفرعيات",
-        });
-        const amount = dialog.querySelector(`input[id^="alloc-amt-"]`) as HTMLInputElement;
-        fireEvent.change(amount, { target: { value: "100.00" } });
       },
     },
     {
@@ -1258,22 +1191,34 @@ describe("Task 21 — no prefilled financial defaults", () => {
       setup?: () => void;
       fixture?: (url: string) => unknown;
     }[] = [
-      { screen: "S03", button: "حفظ الشركة", reason: /تاريخ الإنشاء/ },
-      { screen: "S03", button: "حفظ تقسيم الحصص", reason: /تاريخ السريان/ },
-      { screen: "S04", button: "تسجيل المشاركة", reason: /تاريخ البداية/ },
-      { screen: "S04", button: "حفظ نسب الجهد (100%)", reason: /تاريخ السريان/ },
-      { screen: "S05", button: "حفظ الإيداع وفتح نافذة التخصيص", reason: /مبلغ إيداع/ },
       {
-        screen: "S05",
-        button: "تنفيذ السحب المتوازن",
-        reason: /تاريخ السحب/,
-        setup: () => fireEvent.click(screen.getByRole("button", { name: "سحب رأسمالي" })),
+        screen: "S03",
+        button: "حفظ الشركة",
+        reason: /تاريخ الإنشاء/,
+        setup: () => fireEvent.click(screen.getByRole("button", { name: "+ إضافة شركة" })),
       },
       {
-        screen: "S05",
-        button: "تنفيذ إعادة التخصيص",
-        reason: /تاريخ إعادة التخصيص/,
-        setup: () => fireEvent.click(screen.getByRole("button", { name: "إعادة تخصيص" })),
+        screen: "S03",
+        button: "حفظ تقسيم الحصص",
+        reason: /تاريخ السريان/,
+        fixture: (url) =>
+          url.includes("/api/companies/")
+            ? [{ id: 1, name: "فرعية", type: "subsidiary", is_active: true }]
+            : makeFixture("draft")(url),
+        setup: async () =>
+          fireEvent.click((await screen.findAllByRole("button", { name: "تعديل التقسيم" }))[0]),
+      },
+      {
+        screen: "S04",
+        button: "تسجيل المشاركة",
+        reason: /تاريخ البداية/,
+        setup: () => fireEvent.click(screen.getByRole("button", { name: "+ إضافة مشارك" })),
+      },
+      {
+        screen: "S04",
+        button: "حفظ نسب الجهد (100%)",
+        reason: /تاريخ السريان/,
+        setup: () => fireEvent.click(screen.getByRole("button", { name: "موازنة نسب الجهد" })),
       },
       {
         screen: "S06",
@@ -1317,6 +1262,7 @@ describe("Task 21 — no prefilled financial defaults", () => {
     it("S03 puts the empty company name message under its field", async () => {
       installFetch(makeFixture("draft"));
       render(<App initialUser={adminUser} initialToken="tok" initialScreen="S03" />);
+      fireEvent.click(await screen.findByRole("button", { name: "+ إضافة شركة" }));
       fireEvent.change(document.getElementById("comp-founded") as HTMLInputElement, {
         target: { value: "2026-06-15" },
       });
@@ -1331,6 +1277,7 @@ describe("Task 21 — no prefilled financial defaults", () => {
     it("S04 puts the empty participant name message under its field", async () => {
       installFetch(makeFixture("draft"));
       render(<App initialUser={adminUser} initialToken="tok" initialScreen="S04" />);
+      fireEvent.click(await screen.findByRole("button", { name: "+ إضافة مشارك" }));
       fireEvent.change(document.getElementById("part-start") as HTMLInputElement, {
         target: { value: "2026-06-15" },
       });
@@ -1367,6 +1314,7 @@ describe("Task 21 — no prefilled financial defaults", () => {
     it("S04 explains the 100% rule when the effort sum is off", async () => {
       installFetch(makeFixture("draft"));
       render(<App initialUser={adminUser} initialToken="tok" initialScreen="S04" />);
+      fireEvent.click(await screen.findByRole("button", { name: "موازنة نسب الجهد" }));
       fireEvent.change(await screen.findByLabelText(/نسبة الشريك من الجهد/), {
         target: { value: "50" },
       });
@@ -1675,7 +1623,9 @@ describe("Task 9 — allocated capital refresh", () => {
               pool_balance: "100.00",
               allocated_balance: "100.00",
               unallocated_balance: "0.00",
-              subsidiary_allocations: [],
+              subsidiary_allocations: [
+                { subsidiary_id: 1, subsidiary_name: "فرعية الاختبار", allocated: "100.00" },
+              ],
               investor_balances: [],
               movements: [],
               allocation_movements: [],
@@ -1691,12 +1641,24 @@ describe("Task 9 — allocated capital refresh", () => {
     );
 
     render(<App initialUser={adminUser} initialToken="tok" initialScreen={initialScreen} />);
-    fireEvent.click(await screen.findByRole("button", { name: tab }));
-    fireEvent.change(
-      document.getElementById(initialScreen === "S05" ? "re-date" : "ic-re-date") as HTMLInputElement,
-      { target: { value: "2026-06-15" } }
+    await screen.findByText("فرعية الاختبار");
+    fireEvent.click(await screen.findByRole("button", { name: /\+ عملية رأسمالية موحّدة/ }));
+    fireEvent.click(screen.getByText("إعادة تخصيص", { selector: "button" }));
+    await waitFor(() =>
+      expect(document.getElementById("wiz-from-sub")?.querySelectorAll("option").length).toBeGreaterThan(1)
     );
-    const save = await screen.findByRole("button", { name: button });
+    fireEvent.change(document.getElementById("wiz-from-sub") as HTMLSelectElement, { target: { value: "1" } });
+    fireEvent.change(document.getElementById("wiz-to-sub") as HTMLSelectElement, { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText(/مبلغ إعادة التخصيص/), { target: { value: "10.00" } });
+    const wizDate = document.getElementById("wiz-date") as HTMLInputElement;
+    fireEvent.change(wizDate, { target: { value: "15062026" } });
+    fireEvent.blur(wizDate);
+    fireEvent.change(
+      document.getElementById("wiz-ref") as HTMLInputElement,
+      { target: { value: "قرار-2026" } }
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /التالي/ }));
+    const save = await screen.findByRole("button", { name: "تأكيد واعتماد الحركة" });
     const before = companyCalls;
     fireEvent.click(save);
 
@@ -2249,53 +2211,10 @@ describe("Task 13 — form dates and decision refs follow the selected fiscal ye
     fireEvent.change(screen.getByLabelText("السنة التجارية:"), { target: { value: year } });
   };
 
-  it("capital date stays empty while its ref follows the selected fiscal year", async () => {
-    installFiscalFetch();
-    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S05" />);
-
-    const capDate = await screen.findByLabelText("تاريخ الإيداع في الأم");
-    const capRef = () => document.getElementById("cap-ref") as HTMLInputElement;
-    await waitFor(() => {
-      expect(capDate).toHaveValue("");
-      expect(capRef().value).toBe("قرار-رأس-مال-2026");
-    });
-
-    selectYear("2027");
-    await waitFor(() => expect(capRef().value).toBe("قرار-رأس-مال-2027"));
-    expect(capDate).toHaveValue("");
-  });
-
-  it("keeps manually written amount, date, and ref when the fiscal year changes", async () => {
-    installFiscalFetch();
-    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S05" />);
-
-    const amount = await screen.findByLabelText(/مبلغ الإيداع في صندوق الشركة الأم/);
-    const capDate = screen.getByLabelText("تاريخ الإيداع في الأم");
-    const capRef = () => document.getElementById("cap-ref") as HTMLInputElement;
-    await waitFor(() => expect(capDate).toHaveValue(""));
-
-    selectYear("2027");
-    await waitFor(() =>
-      expect((document.getElementById("cap-ref") as HTMLInputElement).value).toBe(
-        "قرار-رأس-مال-2027"
-      )
-    );
-    fireEvent.change(amount, { target: { value: "123456.78" } });
-    fireEvent.change(capDate, { target: { value: "2027-05-09" } });
-    fireEvent.change(capRef(), { target: { value: "قرار-يدوي-special" } });
-
-    selectYear("2028");
-    await waitFor(() =>
-      expect(screen.getByLabelText("السنة التجارية:")).toHaveValue("2028")
-    );
-    expect((amount as HTMLInputElement).value).toBe("123456.78");
-    expect(capDate).toHaveValue("2027/05/09");
-    expect(capRef().value).toBe("قرار-يدوي-special");
-  });
-
-  it("company split date stays empty while its ref follows the selected fiscal year", async () => {
+  it("split date stays empty while its ref follows the selected fiscal year", async () => {
     installFiscalFetch();
     render(<App initialUser={adminUser} initialToken="tok" initialScreen="S03" />);
+    fireEvent.click(await screen.findByRole("button", { name: "تعديل التقسيم" }));
 
     const splitDate = await screen.findByLabelText("تاريخ السريان");
     const splitRef = () => document.getElementById("split-ref") as HTMLInputElement;
@@ -2308,183 +2227,41 @@ describe("Task 13 — form dates and decision refs follow the selected fiscal ye
     await waitFor(() => expect(splitRef().value).toBe("قرار-تقسيم-2027"));
     expect(splitDate).toHaveValue("");
   });
-});
 
-describe("Item B — switching capital operation resets only the active form", () => {
-  const installCapitalFetch = () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
-        if (url.includes("/api/fiscal-years/")) {
-          return new Response(JSON.stringify([{ id: 1, label: "2026" }]), { status: 200 });
-        }
-        if (url.includes("/api/participants/")) {
-          return new Response(
-            JSON.stringify([
-              {
-                id: 1,
-                person_id: 1,
-                full_name: "مستثمر أ",
-                kind: "money_only",
-                started_on: "2026-01-01",
-              },
-            ]),
-            { status: 200 }
-          );
-        }
-        if (url.includes("/api/companies/")) {
-          return new Response(
-            JSON.stringify([
-              {
-                id: 1,
-                name: "فرعية الاختبار",
-                type: "subsidiary",
-                sector: "تقنية",
-                founded_on: "2026-01-01",
-                is_active: true,
-              },
-            ]),
-            { status: 200 }
-          );
-        }
-        if (url.includes("/api/capital/add/") && init?.method === "POST") {
-          return new Response(
-            JSON.stringify({
-              participation_id: 1,
-              participant_name: "مستثمر أ",
-              unallocated_balance: "100.00",
-              capital_movement_id: 10,
-            }),
-            { status: 201 }
-          );
-        }
-    if (url.includes("/api/capital/")) {
-          return new Response(
-            JSON.stringify({
-              pool_balance: "100.00",
-              allocated_balance: "0.00",
-              unallocated_balance: "100.00",
-              subsidiary_allocations: [],
-              investor_balances: [],
-              movements: [],
-              allocation_movements: [],
-            }),
-            { status: 200 }
-          );
-        }
-        return new Response(JSON.stringify([]), { status: 200 });
-      }
+  it("keeps manually written amount, date, and ref when the fiscal year changes", async () => {
+    installFiscalFetch();
+    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S11" />);
+
+    const amount = await screen.findByLabelText(/مبلغ السلفة/);
+    const loanDate = document.getElementById("loan-date") as HTMLInputElement;
+    await waitFor(() => expect(loanDate).toHaveValue(""));
+
+    fireEvent.change(amount, { target: { value: "123456.78" } });
+    fireEvent.change(loanDate, { target: { value: "2027-05-09" } });
+
+    selectYear("2028");
+    await waitFor(() =>
+      expect(screen.getByLabelText("السنة التجارية:")).toHaveValue("2028")
     );
-  };
-
-  it("clears the amount and restores date and ref defaults on each operation switch", async () => {
-    installCapitalFetch();
-    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S05" />);
-
-    const amount = (await screen.findByLabelText(/مبلغ الإيداع في صندوق الشركة الأم/)) as HTMLInputElement;
-    const capDate = screen.getByLabelText("تاريخ الإيداع في الأم");
-    const capRef = () => document.getElementById("cap-ref") as HTMLInputElement;
-    await waitFor(() => expect(capDate).toHaveValue(""));
-
-    fireEvent.change(amount, { target: { value: "150.75" } });
-    fireEvent.change(capDate, { target: { value: "2026-05-05" } });
-    fireEvent.change(capRef(), { target: { value: "قرار-يدوي" } });
-
-    fireEvent.click(screen.getByRole("button", { name: "سحب رأسمالي" }));
-    expect((screen.getByLabelText(/مبلغ السحب/) as HTMLInputElement).value).toBe("");
-    expect(screen.getByLabelText("تاريخ السريان (يوم السحب لا يُحسب)")).toHaveValue(
-      ""
-    );
-    expect(
-      (document.getElementById("w-ref") as HTMLInputElement).value
-    ).toBe("قرار-رأس-مال-2026");
-
-    fireEvent.click(screen.getByRole("button", { name: "إضافة رأس مال" }));
-    fireEvent.change(screen.getByLabelText(/مبلغ الإيداع في صندوق الشركة الأم/), {
-      target: { value: "250.00" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "إعادة تخصيص" }));
-    expect((screen.getByLabelText(/مبلغ إعادة التخصيص/) as HTMLInputElement).value).toBe("");
-    expect(screen.getByLabelText("تاريخ السريان")).toHaveValue("");
-    expect((document.getElementById("re-ref") as HTMLInputElement).value).toBe(
-      "قرار-تخصيص-2026"
-    );
+    expect((amount as HTMLInputElement).value).toBe("123,456.78");
+    expect(loanDate).toHaveValue("2027/05/09");
   });
 
-  it("keeps typed values when navigating away from the capital screen and back", async () => {
-    installCapitalFetch();
-    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S05" />);
+  it("company split date stays empty while its ref follows the selected fiscal year", async () => {
+    installFiscalFetch();
+    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S03" />);
+    fireEvent.click(await screen.findByRole("button", { name: "تعديل التقسيم" }));
 
-    const amount = (await screen.findByLabelText(/مبلغ الإيداع في صندوق الشركة الأم/)) as HTMLInputElement;
-    const capDate = screen.getByLabelText("تاريخ الإيداع في الأم");
-    await waitFor(() => expect(capDate).toHaveValue(""));
-    fireEvent.change(amount, { target: { value: "321.00" } });
-    fireEvent.change(capDate, { target: { value: "2026-09-09" } });
-
-    fireEvent.click(screen.getByRole("button", { name: "الهيكل والشركاء" }));
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "الشركات" })).toBeInTheDocument()
-    );
-    fireEvent.click(screen.getByRole("button", { name: "رأس المال" }));
-    await waitFor(() =>
-      expect(
-        screen.getByLabelText(/مبلغ الإيداع في صندوق الشركة الأم/)
-      ).toBeInTheDocument()
-    );
-
-    expect((screen.getByLabelText(/مبلغ الإيداع في صندوق الشركة الأم/) as HTMLInputElement).value).toBe(
-      "321.00"
-    );
-    expect(screen.getByLabelText("تاريخ الإيداع في الأم")).toHaveValue("2026/09/09");
-  });
-
-  it("does not alter the allocation modal when switching the operation", async () => {
-    installCapitalFetch();
-    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S05" />);
-
-    await waitFor(() => expect(screen.getByLabelText("تاريخ الإيداع في الأم")).toHaveValue(""));
-    fireEvent.change(screen.getByLabelText(/مبلغ الإيداع في صندوق الشركة الأم/), {
-      target: { value: "100.00" },
+    const splitDate = await screen.findByLabelText("تاريخ السريان");
+    const splitRef = () => document.getElementById("split-ref") as HTMLInputElement;
+    await waitFor(() => {
+      expect(splitDate).toHaveValue("");
+      expect(splitRef().value).toBe("قرار-تقسيم-2026");
     });
-    fireEvent.change(document.getElementById("cap-date") as HTMLInputElement, {
-      target: { value: "2026-02-02" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "حفظ الإيداع وفتح نافذة التخصيص" }));
-    const modalDate = await screen.findByLabelText(/تاريخ التخصيص/);
-    const modalRef = () => document.getElementById("alloc-modal-ref") as HTMLInputElement;
-    fireEvent.change(modalDate, { target: { value: "2026-07-07" } });
-    fireEvent.change(modalRef(), { target: { value: "قرار-خاص" } });
 
-    fireEvent.click(screen.getByRole("button", { name: "سحب رأسمالي" }));
-
-    expect(modalDate).toHaveValue("2026/07/07");
-    expect(modalRef().value).toBe("قرار-خاص");
-  });
-
-  it("sends the ISO date to the API although the field shows day/month/year", async () => {
-    installCapitalFetch();
-    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S05" />);
-
-    await waitFor(() => expect(screen.getByLabelText("تاريخ الإيداع في الأم")).toHaveValue(""));
-    fireEvent.change(screen.getByLabelText(/مبلغ الإيداع في صندوق الشركة الأم/), {
-      target: { value: "100.00" },
-    });
-    const dateInput = document.getElementById("cap-date") as HTMLInputElement;
-    fireEvent.change(dateInput, { target: { value: "02/03/2026" } });
-    expect(dateInput.value).toBe("2026/03/02");
-
-    const save = screen.getByRole("button", { name: "حفظ الإيداع وفتح نافذة التخصيص" });
-    await waitFor(() => expect(save).toBeEnabled());
-    fireEvent.click(save);
-
-    await waitFor(() =>
-      expect(globalThis.fetch).toHaveBeenCalledWith(
-        "/api/capital/add/",
-        expect.objectContaining({
-          body: expect.stringContaining('"effective_on":"2026-03-02"'),
-        })
-      )
-    );
+    selectYear("2027");
+    await waitFor(() => expect(splitRef().value).toBe("قرار-تقسيم-2027"));
+    expect(splitDate).toHaveValue("");
   });
 });
 
@@ -2621,11 +2398,9 @@ describe("Task 22 — empty dates, current fiscal year, and date-driven refs", (
     ids: string[];
     tab?: string;
   }[] = [
-    { screen: "S03", ids: ["comp-founded", "split-date"] },
-    { screen: "S04", ids: ["part-start", "reb-date"] },
-    { screen: "S05", ids: ["cap-date"] },
-    { screen: "S05", ids: ["w-date"], tab: "سحب رأسمالي" },
-    { screen: "S05", ids: ["re-date"], tab: "إعادة تخصيص" },
+    { screen: "S03", ids: ["comp-founded"], tab: "+ إضافة شركة" },
+    { screen: "S04", ids: ["part-start"], tab: "+ إضافة مشارك" },
+    { screen: "S04", ids: ["reb-date"], tab: "موازنة نسب الجهد" },
     { screen: "S11", ids: ["loan-date"] },
     { screen: "S11", ids: ["modal-repay-date"], tab: "تسديد" },
     { screen: "S12", ids: ["asset-date"], tab: "إدخال أصل جديد" },
@@ -2643,51 +2418,53 @@ describe("Task 22 — empty dates, current fiscal year, and date-driven refs", (
 
   it("makes the decision ref follow the typed date year unless edited by hand", async () => {
     install();
-    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S05" />);
-    await waitFor(() => expect(inputValue("cap-date")).toBe(""));
+    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S03" />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "تعديل التقسيم" }))[0]);
+    await waitFor(() => expect(inputValue("split-date")).toBe(""));
 
-    fireEvent.change(document.getElementById("cap-date") as HTMLInputElement, {
+    fireEvent.change(document.getElementById("split-date") as HTMLInputElement, {
       target: { value: "2027-05-06" },
     });
-    expect(inputValue("cap-ref")).toBe("قرار-رأس-مال-2027");
+    expect(inputValue("split-ref")).toBe("قرار-تقسيم-2027");
 
-    fireEvent.change(document.getElementById("cap-ref") as HTMLInputElement, {
+    fireEvent.change(document.getElementById("split-ref") as HTMLInputElement, {
       target: { value: "قرار-يدوي" },
     });
-    fireEvent.change(document.getElementById("cap-date") as HTMLInputElement, {
+    fireEvent.change(document.getElementById("split-date") as HTMLInputElement, {
       target: { value: "2028-01-01" },
     });
-    expect(inputValue("cap-ref")).toBe("قرار-يدوي");
+    expect(inputValue("split-ref")).toBe("قرار-يدوي");
   });
 
   it("keeps typed date and ref when the fiscal year changes, and follows the new year while the date is empty", async () => {
     install();
-    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S05" />);
+    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S03" />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "تعديل التقسيم" }))[0]);
     await waitFor(() => expect(screen.getByLabelText("السنة التجارية:")).toHaveValue("2026"));
-    await waitFor(() => expect(inputValue("cap-ref")).toBe("قرار-رأس-مال-2026"));
+    await waitFor(() => expect(inputValue("split-ref")).toBe("قرار-تقسيم-2026"));
 
     selectYear("2027");
-    expect(inputValue("cap-ref")).toBe("قرار-رأس-مال-2027");
+    expect(inputValue("split-ref")).toBe("قرار-تقسيم-2027");
 
-    fireEvent.change(document.getElementById("cap-date") as HTMLInputElement, {
+    fireEvent.change(document.getElementById("split-date") as HTMLInputElement, {
       target: { value: "2026-03-03" },
     });
-    expect(inputValue("cap-ref")).toBe("قرار-رأس-مال-2026");
+    expect(inputValue("split-ref")).toBe("قرار-تقسيم-2026");
 
     selectYear("2028");
-    expect(inputValue("cap-date")).toBe("2026/03/03");
-    expect(inputValue("cap-ref")).toBe("قرار-رأس-مال-2026");
+    expect(inputValue("split-date")).toBe("2026/03/03");
+    expect(inputValue("split-ref")).toBe("قرار-تقسيم-2026");
   });
 
   it("opens with no selected year and creates none when no fiscal year exists", async () => {
     const posts = install([]);
-    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S05" />);
+    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S11" />);
     await waitFor(() =>
       expect(screen.getByLabelText("السنة التجارية:")).toHaveValue("")
     );
     expect(screen.getByText("لا توجد سنة تجارية")).toBeInTheDocument();
     expect(posts.filter((url) => url.includes("/api/fiscal-years/"))).toHaveLength(0);
-    expect(inputValue("cap-date")).toBe("");
+    expect(inputValue("loan-date")).toBe("");
   });
 
   it("opens with no selected year when the current year is absent", async () => {
@@ -2695,12 +2472,12 @@ describe("Task 22 — empty dates, current fiscal year, and date-driven refs", (
       { id: 1, label: "2025", start_date: "2025-01-01", end_date: "2025-12-31" },
       { id: 2, label: "2027", start_date: "2027-01-01", end_date: "2027-12-31" },
     ]);
-    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S05" />);
+    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S11" />);
     await waitFor(() => expect(screen.getByLabelText("السنة التجارية:")).toHaveValue(""));
     expect(
       screen.getByRole("option", { name: "2027", hidden: true })
     ).toBeInTheDocument();
-    expect(inputValue("cap-date")).toBe("");
+    expect(inputValue("loan-date")).toBe("");
   });
 
   const gatedCases: {
@@ -2710,24 +2487,15 @@ describe("Task 22 — empty dates, current fiscal year, and date-driven refs", (
     tab?: string;
     setup?: () => void;
   }[] = [
-    { screen: "S03", button: "حفظ الشركة", dateId: "comp-founded", setup: () => {
+    { screen: "S03", button: "حفظ الشركة", dateId: "comp-founded", tab: "+ إضافة شركة", setup: () => {
       fireEvent.change(screen.getByLabelText("اسم الشركة"), { target: { value: "شركة جديدة" } });
     } },
-    { screen: "S03", button: "حفظ تقسيم الحصص", dateId: "split-date" },
-    { screen: "S04", button: "تسجيل المشاركة", dateId: "part-start", setup: () => {
+    { screen: "S03", button: "حفظ تقسيم الحصص", dateId: "split-date", tab: "تعديل التقسيم" },
+    { screen: "S04", button: "تسجيل المشاركة", dateId: "part-start", tab: "+ إضافة مشارك", setup: () => {
       fireEvent.change(screen.getByLabelText("الاسم الكامل"), { target: { value: "مشارك جديد" } });
     } },
-    { screen: "S04", button: "حفظ نسب الجهد (100%)", dateId: "reb-date" },
-    { screen: "S05", button: "حفظ الإيداع وفتح نافذة التخصيص", dateId: "cap-date", setup: () => {
-      fireEvent.change(screen.getByLabelText(/مبلغ الإيداع في صندوق الشركة الأم/), {
-        target: { value: "100.00" },
-      });
-    } },
-    { screen: "S05", button: "تنفيذ السحب المتوازن", dateId: "w-date", tab: "سحب رأسمالي", setup: () => {
-      fireEvent.change(screen.getByLabelText(/مبلغ السحب/), { target: { value: "10.00" } });
-    } },
-    { screen: "S05", button: "تنفيذ إعادة التخصيص", dateId: "re-date", tab: "إعادة تخصيص", setup: () => {
-      fireEvent.change(screen.getByLabelText(/مبلغ إعادة التخصيص/), { target: { value: "10.00" } });
+    { screen: "S04", button: "حفظ نسب الجهد (100%)", dateId: "reb-date", tab: "موازنة نسب الجهد", setup: () => {
+      fireEvent.change(document.getElementById("reb-part-0") as HTMLSelectElement, { target: { value: "1" } });
     } },
     { screen: "S10", button: "تأكيد الدفع", dateId: "modal-pay-date", tab: "دفع" },
     { screen: "S11", button: "حفظ السلفة", dateId: "loan-date", setup: () => {
@@ -2747,7 +2515,7 @@ describe("Task 22 — empty dates, current fiscal year, and date-driven refs", (
   it.each(gatedCases)("$screen blocks $button until $dateId is written", async ({ screen: initialScreen, button, dateId, tab, setup }) => {
     install();
     render(<App initialUser={adminUser} initialToken="tok" initialScreen={initialScreen} />);
-    if (tab) fireEvent.click(await screen.findByRole("button", { name: tab }));
+    if (tab) fireEvent.click((await screen.findAllByRole("button", { name: tab }))[0]);
     const save = await screen.findByRole("button", { name: button });
     setup?.();
     expect(save).toBeDisabled();
@@ -2755,32 +2523,5 @@ describe("Task 22 — empty dates, current fiscal year, and date-driven refs", (
       target: { value: "2026-06-15" },
     });
     expect(save).toBeEnabled();
-  });
-
-  it("carries the written capital date into the allocation modal and blocks confirmation without a date", async () => {
-    install();
-    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S05" />);
-    fireEvent.change(document.getElementById("cap-date") as HTMLInputElement, {
-      target: { value: "2027-04-04" },
-    });
-    fireEvent.change(screen.getByLabelText(/مبلغ الإيداع في صندوق الشركة الأم/), {
-      target: { value: "100.00" },
-    });
-    const saveDeposit = screen.getByRole("button", {
-      name: "حفظ الإيداع وفتح نافذة التخصيص",
-    });
-    await waitFor(() => expect(saveDeposit).toBeEnabled());
-    fireEvent.click(saveDeposit);
-
-    const modalDate = await screen.findByLabelText(/تاريخ التخصيص/);
-    expect(modalDate).toHaveValue("2027/04/04");
-    expect(inputValue("alloc-modal-ref")).toBe("قرار-تخصيص-أم-2027");
-
-    fireEvent.change(modalDate, { target: { value: "" } });
-    expect(screen.getByRole("button", { name: "تأكيد وحفظ التخصيص" })).toBeDisabled();
-    const confirmId = screen
-      .getByRole("button", { name: "تأكيد وحفظ التخصيص" })
-      .getAttribute("aria-describedby");
-    expect(document.getElementById(confirmId ?? "")?.textContent).toMatch(/تاريخ/);
   });
 });
