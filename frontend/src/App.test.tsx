@@ -292,6 +292,57 @@ describe("Financial Screens (Success + Rejection + Role Visibility)", () => {
     );
   });
 
+  it("S05 Capital screen 'تخصيص الآن' opens wizard on allocate for that investor", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/capital/allocate/") && init?.method === "POST") {
+        return new Response(JSON.stringify({ operation_id: 2, unallocated_balance: "0.00" }), { status: 201 });
+      }
+      if (url.includes("/api/capital/")) {
+        return new Response(
+          JSON.stringify({
+            pool_balance: "500000.00",
+            allocated_balance: "400000.00",
+            unallocated_balance: "100000.00",
+            subsidiary_allocations: [{ subsidiary_id: 1, subsidiary_name: "فرعية أ", allocated: "400000.00" }],
+            investor_balances: [
+              {
+                participation_id: 1,
+                participant_name: "مستثمر أ",
+                total_capital: "500000.00",
+                allocated_capital: "400000.00",
+                unallocated_capital: "100000.00",
+                subsidiary_balances: [],
+              },
+            ],
+            movements: [],
+            allocation_movements: [],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/api/companies/")) {
+        return new Response(
+          JSON.stringify([{ id: 1, name: "فرعية أ", type: "subsidiary", founded_on: "2026-01-01", is_active: true }]),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/api/participants/")) {
+        return new Response(
+          JSON.stringify([{ id: 1, person_id: 1, full_name: "مستثمر أ", kind: "money_only", started_on: "2026-01-01" }]),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S05" />);
+    fireEvent.click(await screen.findByRole("button", { name: "تخصيص الآن" }));
+    expect(screen.getByRole("dialog", { name: /تخصيص من صندوق الأم/ })).toBeInTheDocument();
+    expect((document.getElementById("wiz-part") as HTMLSelectElement).value).toBe("1");
+  });
+
   it("Hides sensitive admin buttons and navigation items from non-admin effort_partner", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
       return new Response(JSON.stringify([]), { status: 200 });
@@ -2399,6 +2450,7 @@ describe("Task 22 — empty dates, current fiscal year, and date-driven refs", (
     tab?: string;
   }[] = [
     { screen: "S03", ids: ["comp-founded"], tab: "+ إضافة شركة" },
+    { screen: "S03", ids: ["split-date"], tab: "تعديل التقسيم" },
     { screen: "S04", ids: ["part-start"], tab: "+ إضافة مشارك" },
     { screen: "S04", ids: ["reb-date"], tab: "موازنة نسب الجهد" },
     { screen: "S11", ids: ["loan-date"] },

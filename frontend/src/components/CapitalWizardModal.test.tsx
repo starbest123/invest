@@ -141,4 +141,117 @@ describe("CapitalWizardModal — atomic deposit & double-click guard", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
     expect(fetchMock.mock.calls[2][0]).toContain("/api/capital/reallocate/");
   });
+
+  it("starts with empty amount & date, blocks progression until valid, and guards double-clicks + recovers on failure for allocate, withdraw, and reallocate", async () => {
+    const baseProps = {
+      open: true,
+      onClose: vi.fn(),
+      participants: [{ id: 1, full_name: "مصباح كمال", kind: "effort_and_money" }],
+      subsidiaries: [
+        { id: 2, name: "KDS", allocated_capital: "1000000.00" },
+        { id: 3, name: "5G", allocated_capital: "1000000.00" },
+      ],
+      capitalOverview: {
+        pool_balance: "2300000.00",
+        allocated_balance: "2000000.00",
+        unallocated_balance: "300000.00",
+        investor_balances: [
+          { participation_id: 1, participant_name: "مصباح كمال", total_capital: "1300000.00", unallocated_balance: "300000.00" },
+        ],
+      },
+      globalFyLabel: "2026",
+      token: "tok",
+      onCompleted: vi.fn().mockResolvedValue(undefined),
+    };
+
+    // 1) add: empty amount & date -> disabled with reason
+    const { unmount: u1 } = render(<CapitalWizardModal {...baseProps} initialKind="add" />);
+    expect((screen.getByLabelText("مبلغ الإيداع (د.ج)") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("تاريخ السريان") as HTMLInputElement).value).toBe("");
+    expect(screen.getByRole("button", { name: "التالي: التخصيص ←" })).toBeDisabled();
+    u1();
+
+    // 2) allocate: empty date -> disabled; double-click + failure recovery -> succeeds on retry
+    let rejectOnce = true;
+    let resolvePending!: (v: any) => void;
+    const allocFetch = vi.fn().mockImplementation(() => {
+      if (rejectOnce) {
+        rejectOnce = false;
+        return Promise.resolve({
+          ok: false,
+          status: 400,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({ detail: "خطأ مؤقت" }),
+        });
+      }
+      return new Promise((res) => {
+        resolvePending = res;
+      });
+    });
+    vi.stubGlobal("fetch", allocFetch);
+
+    const { unmount: u2 } = render(<CapitalWizardModal {...baseProps} initialKind="allocate" />);
+    const dAlloc = screen.getByLabelText("تاريخ السريان") as HTMLInputElement;
+    expect(dAlloc.value).toBe("");
+    expect(screen.getByRole("button", { name: "التالي: التخصيص ←" })).toBeDisabled();
+    fireEvent.change(dAlloc, { target: { value: "02042026" } });
+    fireEvent.blur(dAlloc);
+    fireEvent.click(screen.getByRole("button", { name: "التالي: التخصيص ←" }));
+    fireEvent.change(screen.getByLabelText("تخصيص KDS"), { target: { value: "100000" } });
+    fireEvent.click(screen.getByRole("button", { name: "التالي: المراجعة والتأكيد ←" }));
+    const confirmAlloc = screen.getByRole("button", { name: "تأكيد واعتماد الحركة" });
+    fireEvent.click(confirmAlloc);
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("خطأ مؤقت"));
+    expect(confirmAlloc).toBeEnabled();
+    fireEvent.click(confirmAlloc);
+    fireEvent.click(confirmAlloc);
+    expect(allocFetch).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(allocFetch.mock.calls[1][1].body).effective_on).toBe("2026-04-02");
+    resolvePending({ ok: true, status: 201, headers: new Headers({ "content-type": "application/json" }), json: async () => ({}) });
+    await waitFor(() => expect(baseProps.onCompleted).toHaveBeenCalledTimes(1));
+    u2();
+
+    // 3) withdraw: empty amount & date -> disabled; double-click guard
+    let resolveWithdraw!: (v: any) => void;
+    const withdrawFetch = vi.fn().mockImplementation(() => new Promise((r) => { resolveWithdraw = r; }));
+    vi.stubGlobal("fetch", withdrawFetch);
+    const { unmount: u3 } = render(<CapitalWizardModal {...baseProps} initialKind="withdraw" />);
+    expect((screen.getByLabelText("مبلغ السحب (د.ج)") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("تاريخ السريان") as HTMLInputElement).value).toBe("");
+    expect(screen.getByRole("button", { name: "التالي: المراجعة والتأكيد ←" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("مبلغ السحب (د.ج)"), { target: { value: "50000" } });
+    const dW = screen.getByLabelText("تاريخ السريان");
+    fireEvent.change(dW, { target: { value: "03042026" } });
+    fireEvent.blur(dW);
+    fireEvent.click(screen.getByRole("button", { name: "التالي: المراجعة والتأكيد ←" }));
+    const confirmW = screen.getByRole("button", { name: "تأكيد واعتماد الحركة" });
+    fireEvent.click(confirmW);
+    fireEvent.click(confirmW);
+    expect(withdrawFetch).toHaveBeenCalledTimes(1);
+    expect(confirmW).toBeDisabled();
+    resolveWithdraw({ ok: true, status: 201, headers: new Headers({ "content-type": "application/json" }), json: async () => ({}) });
+    await waitFor(() => expect(baseProps.onCompleted).toHaveBeenCalledTimes(2));
+    u3();
+
+    // 4) reallocate: empty amount & date -> disabled; double-click guard
+    let resolveRealloc!: (v: any) => void;
+    const reallocFetch = vi.fn().mockImplementation(() => new Promise((r) => { resolveRealloc = r; }));
+    vi.stubGlobal("fetch", reallocFetch);
+    render(<CapitalWizardModal {...baseProps} initialKind="reallocate" />);
+    expect((screen.getByLabelText("مبلغ إعادة التخصيص (د.ج)") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("تاريخ السريان") as HTMLInputElement).value).toBe("");
+    expect(screen.getByRole("button", { name: "التالي: المراجعة والتأكيد ←" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("مبلغ إعادة التخصيص (د.ج)"), { target: { value: "50000" } });
+    const dR = screen.getByLabelText("تاريخ السريان");
+    fireEvent.change(dR, { target: { value: "04042026" } });
+    fireEvent.blur(dR);
+    fireEvent.click(screen.getByRole("button", { name: "التالي: المراجعة والتأكيد ←" }));
+    const confirmR = screen.getByRole("button", { name: "تأكيد واعتماد الحركة" });
+    fireEvent.click(confirmR);
+    fireEvent.click(confirmR);
+    expect(reallocFetch).toHaveBeenCalledTimes(1);
+    expect(confirmR).toBeDisabled();
+    resolveRealloc({ ok: true, status: 201, headers: new Headers({ "content-type": "application/json" }), json: async () => ({}) });
+    await waitFor(() => expect(baseProps.onCompleted).toHaveBeenCalledTimes(3));
+  });
 });
