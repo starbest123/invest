@@ -132,6 +132,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     title: string;
     subtitle: string;
     targetScreen: ScreenKey;
+    onAction?: () => void;
   }[] = [];
 
   if (!globalFyLabel) {
@@ -147,13 +148,34 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
   for (let i = 0; i < pendingApprovals.length; i++) {
     const item = pendingApprovals[i];
+    const targetScreen = (item.screen as ScreenKey) || "S06";
+    const onAction =
+      item.kind === "budget"
+        ? () => {
+            const subName = String(item.title ?? "").split("—")[1]?.trim() ?? "";
+            const fyPart = String(item.subtitle ?? "").split("·")[1]?.trim() ?? "";
+            const matchedBudget = budgets
+              .filter(
+                (b) =>
+                  (!subName || b.subsidiary_name === subName) &&
+                  (!fyPart || b.fiscal_year === fyPart) &&
+                  b.status !== "superseded"
+              )
+              .sort((a, b) => Number(b.version ?? 0) - Number(a.version ?? 0))[0];
+            setScreen("S06");
+            if (matchedBudget && openBudgetDetail) {
+              void openBudgetDetail(matchedBudget.id);
+            }
+          }
+        : undefined;
     actionableTasks.push({
       id: `appr-${i}`,
       tag: "اعتماد",
       tagTone: "brass",
       title: item.title || "معاملة بانتظار الاعتماد",
       subtitle: item.subtitle || "مراجعة واعتماد المدير",
-      targetScreen: (item.screen as ScreenKey) || "S06",
+      targetScreen,
+      onAction,
     });
   }
 
@@ -165,6 +187,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       title: `إدخال واعتماد ميزانيات الفرعيات (${subsidiaries.length} شركات)`,
       subtitle: "لم تُعتمد نتائج ختامية للسنة المحددة بعد",
       targetScreen: "S06",
+      onAction: selectedSub ? () => openSubsidiaryBudget(String(selectedSub.id)) : undefined,
     });
   }
 
@@ -242,7 +265,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 key={task.id}
                 type="button"
                 className="urgent-task-chip"
-                onClick={() => setScreen(task.targetScreen)}
+                onClick={() => (task.onAction ? task.onAction() : setScreen(task.targetScreen))}
               >
                 <span className={`exec-pill is-${task.tagTone}`}>{task.tag}</span>
                 <span>{task.title}</span>
@@ -634,7 +657,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   <button
                     type="button"
                     className="exec-task-action"
-                    onClick={() => setScreen(task.targetScreen)}
+                    onClick={() => (task.onAction ? task.onAction() : setScreen(task.targetScreen))}
                   >
                     معالجة
                   </button>
