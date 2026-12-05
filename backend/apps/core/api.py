@@ -788,6 +788,7 @@ def assets_view(request: Request) -> Response:
                     "id": a.pk,
                     "subsidiary_id": a.subsidiary_id,
                     "subsidiary_name": a.subsidiary.name,
+                    "subsidiary_is_active": a.subsidiary.is_active,
                     "category": a.category,
                     "name": a.name,
                     "original_value": str(a.original_value),
@@ -839,8 +840,10 @@ def loans_view(request: Request) -> Response:
                     "id": loan.pk,
                     "lender_id": loan.lender_id,
                     "lender_name": loan.lender.name,
+                    "lender_is_active": loan.lender.is_active,
                     "borrower_id": loan.borrower_id,
                     "borrower_name": loan.borrower.name,
+                    "borrower_is_active": loan.borrower.is_active,
                     "loan_date": loan.loan_date.isoformat(),
                     "amount": str(loan.amount),
                     "remaining": str(get_loan_remaining_balance(loan)),
@@ -1048,11 +1051,21 @@ def zakat_view(request: Request) -> Response:
         )
 
     try:
+        from apps.zakat.services import get_archived_companies_in_fiscal_year
+
         fy = get_object_or_404(FiscalYear, pk=int(request.data["fiscal_year_id"]))
         calcs = compute_fiscal_year_zakat(fiscal_year=fy, actor=request.user)
-        return Response(
-            {"calculation_ids": [c.pk for c in calcs], "status": calcs[0].status if calcs else ""}
-        )
+        archived_names = get_archived_companies_in_fiscal_year(fiscal_year=fy)
+        payload: dict[str, Any] = {
+            "calculation_ids": [c.pk for c in calcs],
+            "status": calcs[0].status if calcs else "",
+        }
+        if archived_names:
+            payload["warning"] = (
+                f"تنبيه: أُرشفت خلال السنة التجارية {fy.label} الشركات التالية: "
+                f"{'، '.join(archived_names)}؛ استثمارات وتسبيقات إيجار ميزانياتها غير مجمّعة في الوعاء."
+            )
+        return Response(payload)
     except (CoreDomainError, KeyError, ValueError) as exc:
         return _domain_error_response(exc)
 
@@ -1676,7 +1689,11 @@ def entitlements_list_view(request: Request) -> Response:
     )
 
     ents = (
-        Entitlement.objects.select_related("participation__person", "fiscal_year")
+        Entitlement.objects.select_related(
+            "participation__person",
+            "fiscal_year",
+            "distribution_line__distribution__company_result__budget__subsidiary",
+        )
         .prefetch_related("payments")
         .order_by("-id")
     )
@@ -1689,6 +1706,21 @@ def entitlements_list_view(request: Request) -> Response:
                 "fiscal_year": e.fiscal_year.label,
                 "kind": e.kind,
                 "kind_display": e.get_kind_display(),
+                "subsidiary_id": (
+                    e.distribution_line.distribution.company_result.budget.subsidiary.pk
+                    if e.distribution_line_id is not None
+                    else None
+                ),
+                "subsidiary_name": (
+                    e.distribution_line.distribution.company_result.budget.subsidiary.name
+                    if e.distribution_line_id is not None
+                    else ""
+                ),
+                "subsidiary_is_active": (
+                    e.distribution_line.distribution.company_result.budget.subsidiary.is_active
+                    if e.distribution_line_id is not None
+                    else True
+                ),
                 "amount": str(e.amount),
                 "paid": str(get_entitlement_paid_total(e)),
                 "reinvested": str(get_entitlement_reinvested_total(e)),
@@ -1823,10 +1855,21 @@ def reports_view(request: Request, report_type: str) -> Response:
     return Response(data)
 
 
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def company_archive_check_view(request: Request, company_id: int) -> Response:
+    """Return archive readiness blockers and assets summary for a company (admin only)."""
+    from apps.companies.services import get_company_archive_readiness
+
+    sub = get_object_or_404(Company, pk=company_id)
+    return Response(get_company_archive_readiness(company=sub))
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsAdminRole])
 def company_archive_view(request: Request, company_id: int) -> Response:
     """Archive/deactivate a company instead of deleting it (admin only)."""
+    from apps.companies.exceptions import CompanyArchiveBlockedError
     from apps.companies.services import archive_company
 
     sub = get_object_or_404(Company, pk=company_id)
@@ -1834,7 +1877,36 @@ def company_archive_view(request: Request, company_id: int) -> Response:
         comp = archive_company(
             company=sub,
             actor=request.user,
-            reason=str(request.data.get("reason", "أرشفة شركة فرعية")),
+            reason=str(request.data.get("reason", "")),
+            decision_ref=str(request.data.get("decision_ref", "")),
+            acknowledge_assets=bool(request.data.get("acknowledge_assets", False)),
+        )
+        return Response({"id": comp.pk, "is_active": comp.is_active})
+    except CompanyArchiveBlockedError as exc:
+        return Response(
+            {
+                "detail": str(exc),
+                "blockers": exc.blockers,
+                "assets": exc.assets,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except (CoreDomainError, KeyError, ValueError) as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def company_unarchive_view(request: Request, company_id: int) -> Response:
+    """Restore an archived company to active status (admin only, mandatory reason)."""
+    from apps.companies.services import unarchive_company
+
+    sub = get_object_or_404(Company, pk=company_id)
+    try:
+        comp = unarchive_company(
+            company=sub,
+            actor=request.user,
+            reason=str(request.data.get("reason", "")),
             decision_ref=str(request.data.get("decision_ref", "")),
         )
         return Response({"id": comp.pk, "is_active": comp.is_active})

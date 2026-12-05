@@ -16,6 +16,7 @@ import {
 import { DateField } from "../../components/DateField";
 import { formatDate } from "../../utils/format";
 import { DataTable } from "../../components/DataTable";
+import { ScreenKey } from "../../types";
 
 export interface CompaniesScreenProps {
   guard: SubmitGuard;
@@ -47,6 +48,7 @@ export interface CompaniesScreenProps {
   splitRef: string;
   setSplitRef: React.Dispatch<React.SetStateAction<string>>;
   companies: any[];
+  setScreen?: React.Dispatch<React.SetStateAction<ScreenKey>>;
 }
 
 export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
@@ -79,10 +81,36 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
   splitRef,
   setSplitRef,
   companies,
+  setScreen,
 }) => {
   const [nameError, setNameError] = useState("");
   const [archiveTarget, setArchiveTarget] = useState<any | null>(null);
   const [archiveReason, setArchiveReason] = useState("");
+  const [archiveBlockers, setArchiveBlockers] = useState<any[]>([]);
+  const [archiveAssets, setArchiveAssets] = useState<any[]>([]);
+  const [ackAssets, setAckAssets] = useState(false);
+  const [unarchiveTarget, setUnarchiveTarget] = useState<any | null>(null);
+  const [unarchiveReason, setUnarchiveReason] = useState("");
+
+  const startArchiveFlow = (c: any) => {
+    clearMessages();
+    setUnarchiveTarget(null);
+    setArchiveTarget(c);
+    setArchiveReason("");
+    setArchiveBlockers([]);
+    setArchiveAssets([]);
+    setAckAssets(false);
+    void apiFetch<any>(`/api/companies/${c.id}/archive-check/`, {}, token)
+      .then((res) => {
+        if (res && !Array.isArray(res)) {
+          setArchiveBlockers(Array.isArray(res.blockers) ? res.blockers : []);
+          setArchiveAssets(Array.isArray(res.assets) ? res.assets : []);
+        }
+      })
+      .catch(() => {
+        // Fallback: server enforces all rules on POST /archive/
+      });
+  };
 
   const companyReasons = [
     ...(compName.trim() ? [] : ["أدخل اسم الشركة."]),
@@ -340,32 +368,132 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
           </span>
         </div>
         {isAdmin && archiveTarget && (
+          <div className="panel" style={{ borderColor: "var(--color-primary)", marginBottom: "1rem" }}>
+            {archiveBlockers.length > 0 && (
+              <div className="alert-error" role="alert" style={{ marginBottom: "0.75rem" }}>
+                <strong>لا يمكن أرشفة الشركة حالياً لوجود الموانع التالية:</strong>
+                <ul style={{ margin: "0.5rem 0 0", paddingInlineStart: "1.25rem" }}>
+                  {archiveBlockers.map((b: any, idx: number) => (
+                    <li key={idx} style={{ marginBottom: "0.35rem" }}>
+                      <span>{b.label}</span>
+                      {b.screen && setScreen && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-small"
+                          style={{ marginInlineStart: "0.5rem" }}
+                          onClick={() => {
+                            setArchiveTarget(null);
+                            setScreen(b.screen as ScreenKey);
+                          }}
+                        >
+                          معالجة ←
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {archiveAssets.length > 0 && (
+              <div className="alert-warning" style={{ marginBottom: "0.75rem" }}>
+                <strong>الأصول الثابتة المسجلة على {archiveTarget.name}:</strong>
+                <ul style={{ margin: "0.4rem 0", paddingInlineStart: "1.25rem" }}>
+                  {archiveAssets.map((a: any) => (
+                    <li key={a.id}>
+                      {a.name} ({a.category}) — صافي القيمة: <strong>{formatDzd(a.net_value)}</strong>
+                    </li>
+                  ))}
+                </ul>
+                <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.5rem", fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={ackAssets}
+                    onChange={(e) => setAckAssets(e.target.checked)}
+                  />
+                  <span>أقرّ بصفتي مدير النظام بمراجعة الأصول الثابتة المذكورة وقيمتها الصافية قبل الأرشفة</span>
+                </label>
+              </div>
+            )}
+
+            <ReasonDialog
+              title={`تأكيد أرشفة الشركة: ${archiveTarget.name}`}
+              reason={archiveReason}
+              onChangeReason={setArchiveReason}
+              isBusy={
+                guard.isBusy(`company-archive-${archiveTarget.id}`) ||
+                archiveBlockers.length > 0 ||
+                (archiveAssets.length > 0 && !ackAssets)
+              }
+              onCancel={() => {
+                setArchiveTarget(null);
+                setArchiveReason("");
+                setArchiveBlockers([]);
+                setArchiveAssets([]);
+                setAckAssets(false);
+              }}
+              onConfirm={() =>
+                guard.run(`company-archive-${archiveTarget.id}`, async () => {
+                  const reasonText = archiveReason.trim();
+                  if (!reasonText) return;
+                  clearMessages();
+                  try {
+                    await apiFetch(
+                      `/api/companies/${archiveTarget.id}/archive/`,
+                      {
+                        method: "POST",
+                        body: JSON.stringify({
+                          reason: reasonText,
+                          acknowledge_assets: ackAssets,
+                        }),
+                      },
+                      token
+                    );
+                    setSuccessMsg(`تمت أرشفة الشركة ${archiveTarget.name}.`);
+                    setArchiveTarget(null);
+                    setArchiveReason("");
+                    setArchiveBlockers([]);
+                    setArchiveAssets([]);
+                    setAckAssets(false);
+                    await loadCommonData(token);
+                  } catch (err: any) {
+                    if (err?.data?.blockers) setArchiveBlockers(err.data.blockers);
+                    if (err?.data?.assets) setArchiveAssets(err.data.assets);
+                    setErrorMsg(err.message);
+                  }
+                })
+              }
+            />
+          </div>
+        )}
+
+        {isAdmin && unarchiveTarget && (
           <ReasonDialog
-            title={`تأكيد أرشفة الشركة: ${archiveTarget.name}`}
-            reason={archiveReason}
-            onChangeReason={setArchiveReason}
-            isBusy={guard.isBusy(`company-archive-${archiveTarget.id}`)}
+            title={`تأكيد إلغاء أرشفة الشركة: ${unarchiveTarget.name}`}
+            reason={unarchiveReason}
+            onChangeReason={setUnarchiveReason}
+            isBusy={guard.isBusy(`company-unarchive-${unarchiveTarget.id}`)}
             onCancel={() => {
-              setArchiveTarget(null);
-              setArchiveReason("");
+              setUnarchiveTarget(null);
+              setUnarchiveReason("");
             }}
             onConfirm={() =>
-              guard.run(`company-archive-${archiveTarget.id}`, async () => {
-                const reasonText = archiveReason.trim();
+              guard.run(`company-unarchive-${unarchiveTarget.id}`, async () => {
+                const reasonText = unarchiveReason.trim();
                 if (!reasonText) return;
                 clearMessages();
                 try {
                   await apiFetch(
-                    `/api/companies/${archiveTarget.id}/archive/`,
+                    `/api/companies/${unarchiveTarget.id}/unarchive/`,
                     {
                       method: "POST",
                       body: JSON.stringify({ reason: reasonText }),
                     },
                     token
                   );
-                  setSuccessMsg(`تمت أرشفة الشركة ${archiveTarget.name}.`);
-                  setArchiveTarget(null);
-                  setArchiveReason("");
+                  setSuccessMsg(`تم إلغاء أرشفة الشركة ${unarchiveTarget.name} وإعادتها للعمل.`);
+                  setUnarchiveTarget(null);
+                  setUnarchiveReason("");
                   await loadCommonData(token);
                 } catch (err: any) {
                   setErrorMsg(err.message);
@@ -422,13 +550,25 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
                         className="btn btn-secondary"
                         style={{ padding: "0.25rem 0.6rem", fontSize: "0.78rem" }}
                         disabled={guard.isBusy(`company-archive-${c.id}`)}
-                        onClick={() => {
-                          clearMessages();
-                          setArchiveTarget(c);
-                          setArchiveReason("");
-                        }}
+                        onClick={() => startArchiveFlow(c)}
                       >
                         أرشفة
+                      </button>
+                    )}
+                    {!c.is_active && c.type === "subsidiary" && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ padding: "0.25rem 0.6rem", fontSize: "0.78rem" }}
+                        disabled={guard.isBusy(`company-unarchive-${c.id}`)}
+                        onClick={() => {
+                          clearMessages();
+                          setArchiveTarget(null);
+                          setUnarchiveTarget(c);
+                          setUnarchiveReason("");
+                        }}
+                      >
+                        إلغاء الأرشفة
                       </button>
                     )}
                   </td>

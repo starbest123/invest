@@ -378,6 +378,8 @@ def create_budget(
         raise BudgetValidationError(
             "الميزانيات تخص الشركات الفرعية فقط؛ الشركة الأم ليس لها ميزانية."
         )
+    if not subsidiary.is_active:
+        raise BudgetValidationError(f"الشركة '{subsidiary.name}' مؤرشفة ولا يمكن إنشاء ميزانية جديدة لها.")
 
     if kind == Budget.Kind.ORIGINAL:
         if (

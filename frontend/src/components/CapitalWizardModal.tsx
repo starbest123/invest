@@ -11,6 +11,7 @@ export interface CapitalWizardModalProps {
   onClose: () => void;
   participants: any[];
   subsidiaries: any[];
+  activeSubsidiaries?: any[];
   capitalOverview: any | null;
   globalFyLabel: string;
   token: string | null;
@@ -24,6 +25,7 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
   onClose,
   participants,
   subsidiaries,
+  activeSubsidiaries,
   capitalOverview,
   globalFyLabel,
   token,
@@ -34,6 +36,11 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
   const moneyParticipants = React.useMemo(
     () => participants.filter((p) => p.kind !== "effort_only"),
     [participants],
+  );
+
+  const targetSubsidiaries = React.useMemo(
+    () => activeSubsidiaries ?? subsidiaries.filter((s) => s.is_active !== false),
+    [activeSubsidiaries, subsidiaries],
   );
 
   const [kind, setKind] = React.useState<CapitalWizardKind>(initialKind);
@@ -71,7 +78,7 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
       (initialKind === "allocate"
         ? String(
             (capitalOverview?.investor_balances ?? []).find(
-              (ib: any) => Number(ib.unallocated_balance ?? 0) > 0,
+              (ib: any) => Number(ib.unallocated_capital ?? ib.unallocated_balance ?? 0) > 0,
             )?.participation_id ??
               moneyParticipants[0]?.id ??
               "",
@@ -82,14 +89,18 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
     setEffDate("");
     setDecRef(defaultRefForKind(initialKind));
     setWithdrawSrc("unallocated");
-    setFromSubId(String(subsidiaries[0]?.id ?? ""));
-    setToSubId(String(subsidiaries[1]?.id ?? subsidiaries[0]?.id ?? ""));
+    const defaultFromId = String(subsidiaries[0]?.id ?? "");
+    const defaultToSub =
+      targetSubsidiaries.find((s) => String(s.id) !== defaultFromId) ??
+      targetSubsidiaries[0];
+    setFromSubId(defaultFromId);
+    setToSubId(String(defaultToSub?.id ?? ""));
     const initMap: Record<string, string> = {};
-    for (const s of subsidiaries) initMap[String(s.id)] = "0";
+    for (const s of targetSubsidiaries) initMap[String(s.id)] = "0";
     setAllocMap(initMap);
     setBusy(false);
     setErr("");
-  }, [open, initialKind, initialParticipationId, moneyParticipants, subsidiaries, capitalOverview, defaultRefForKind]);
+  }, [open, initialKind, initialParticipationId, moneyParticipants, subsidiaries, targetSubsidiaries, capitalOverview, defaultRefForKind]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -108,7 +119,7 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
       String(ib.participation_id) === String(partId) ||
       ib.participant_name === selectedPart?.full_name,
   );
-  const invUnalloc = Number(invBal?.unallocated_balance ?? 0);
+  const invUnalloc = Number(invBal?.unallocated_capital ?? invBal?.unallocated_balance ?? 0);
   const amtNum = Number(amount || 0);
 
   const step1Valid =
@@ -135,7 +146,7 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
             : "";
 
   const allocBudget = kind === "allocate" ? invUnalloc : amtNum;
-  const allocSum = subsidiaries.reduce(
+  const allocSum = targetSubsidiaries.reduce(
     (sum, s) => sum + Math.max(0, Number(allocMap[String(s.id)] || 0)),
     0,
   );
@@ -152,12 +163,12 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
         : "";
 
   const distributeEqually = () => {
-    if (subsidiaries.length === 0 || allocBudget <= 0) return;
-    const base = Math.floor((allocBudget / subsidiaries.length) * 100) / 100;
+    if (targetSubsidiaries.length === 0 || allocBudget <= 0) return;
+    const base = Math.floor((allocBudget / targetSubsidiaries.length) * 100) / 100;
     const next: Record<string, string> = {};
     let running = 0;
-    subsidiaries.forEach((s, idx) => {
-      if (idx === subsidiaries.length - 1) {
+    targetSubsidiaries.forEach((s, idx) => {
+      if (idx === targetSubsidiaries.length - 1) {
         next[String(s.id)] = (allocBudget - running).toFixed(2);
       } else {
         next[String(s.id)] = base.toFixed(2);
@@ -169,7 +180,7 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
 
   const clearAllocations = () => {
     const next: Record<string, string> = {};
-    for (const s of subsidiaries) next[String(s.id)] = "0";
+    for (const s of targetSubsidiaries) next[String(s.id)] = "0";
     setAllocMap(next);
   };
 
@@ -210,7 +221,7 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
     setBusy(true);
     setErr("");
     try {
-      const allocRows = subsidiaries
+      const allocRows = targetSubsidiaries
         .map((s) => ({
           subsidiary_id: Number(s.id),
           amount: Number(allocMap[String(s.id)] || 0),
@@ -390,7 +401,7 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
                   >
                     {subsidiaries.map((s) => (
                       <option key={s.id} value={String(s.id)}>
-                        {s.name} (المتاح: {formatDzd(s.allocated_capital ?? 0)})
+                        {s.name}{s.is_active === false ? " (مؤرشفة)" : ""} (المتاح: {formatDzd(s.allocated_capital ?? 0)})
                       </option>
                     ))}
                   </select>
@@ -402,7 +413,7 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
                     value={toSubId}
                     onChange={(e) => setToSubId(e.target.value)}
                   >
-                    {subsidiaries.map((s) => (
+                    {targetSubsidiaries.map((s) => (
                       <option key={s.id} value={String(s.id)}>
                         {s.name}
                       </option>
@@ -462,7 +473,7 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
                     <option value="unallocated">صندوق الأم (غير المخصّص)</option>
                     {subsidiaries.map((s) => (
                       <option key={s.id} value={String(s.id)}>
-                        فرعية: {s.name}
+                        فرعية: {s.name}{s.is_active === false ? " (مؤرشفة)" : ""}
                       </option>
                     ))}
                   </select>
@@ -510,7 +521,7 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
             </div>
 
             <div className="wizard-alloc-grid">
-              {subsidiaries.map((sub) => (
+              {targetSubsidiaries.map((sub) => (
                 <div key={sub.id} className="wizard-alloc-row">
                   <strong>{sub.name}</strong>
                   <input
@@ -577,7 +588,7 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
                 </strong>
               </div>
               {needsStep2 &&
-                subsidiaries
+                targetSubsidiaries
                   .filter((s) => Number(allocMap[String(s.id)] || 0) > 0)
                   .map((s) => {
                     const subOld = Number(

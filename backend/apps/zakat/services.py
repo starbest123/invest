@@ -219,6 +219,20 @@ def _gather_group_zakat_inputs(
     )
 
 
+def get_archived_companies_in_fiscal_year(*, fiscal_year: FiscalYear) -> list[str]:
+    """Return names of subsidiary companies archived during `fiscal_year`."""
+    return list(
+        Company.objects.filter(
+            type=Company.CompanyType.SUBSIDIARY,
+            is_active=False,
+            archived_at__date__gte=fiscal_year.start_date,
+            archived_at__date__lte=fiscal_year.end_date,
+        )
+        .order_by("id")
+        .values_list("name", flat=True)
+    )
+
+
 @transaction.atomic
 def compute_fiscal_year_zakat(
     *,
