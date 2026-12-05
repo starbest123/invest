@@ -2419,7 +2419,7 @@ describe("Item B — switching capital operation resets only the active form", (
     fireEvent.change(amount, { target: { value: "321.00" } });
     fireEvent.change(capDate, { target: { value: "2026-09-09" } });
 
-    fireEvent.click(screen.getByRole("button", { name: "الشركات" }));
+    fireEvent.click(screen.getByRole("button", { name: "الهيكل والشركاء" }));
     await waitFor(() =>
       expect(screen.getByRole("heading", { name: "الشركات" })).toBeInTheDocument()
     );

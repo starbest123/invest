@@ -968,6 +968,71 @@ export const App: React.FC<{
             </div>
           )}
 
+          {(() => {
+            const hubGroups: { keys: ScreenKey[]; tabs: { key: ScreenKey; label: string }[] }[] = [
+              {
+                keys: ["S06", "S09", "S10"],
+                tabs: [
+                  { key: "S06", label: "1. الميزانيات" },
+                  { key: "S09", label: "2. التوزيعات" },
+                  { key: "S10", label: "3. الاستحقاقات والمدفوعات" },
+                ],
+              },
+              {
+                keys: ["S12", "S11"],
+                tabs: [
+                  { key: "S12", label: "الأصول والاهتلاك" },
+                  { key: "S11", label: "السلف بين الشركات" },
+                ],
+              },
+              {
+                keys: ["S03", "S04"],
+                tabs: [
+                  { key: "S03", label: "الشركات وحصص الجهد/المال" },
+                  { key: "S04", label: "الشركاء ونسب الجهد" },
+                ],
+              },
+              {
+                keys: ["S14", "S15"],
+                tabs: [
+                  { key: "S14", label: "التقارير وكشف الشريك" },
+                  { key: "S15", label: "سجل التدقيق" },
+                ],
+              },
+              ...(isAdmin
+                ? [
+                    {
+                      keys: ["S16", "S17"] as ScreenKey[],
+                      tabs: [
+                        { key: "S16" as ScreenKey, label: "الإعدادات والقواعد" },
+                        { key: "S17" as ScreenKey, label: "السنوات والاستيراد والحسابات" },
+                      ],
+                    },
+                  ]
+                : []),
+            ];
+            const activeHub = hubGroups.find((g) => g.keys.includes(screen));
+            if (!activeHub) return null;
+            return (
+              <div className="hub-tabs-bar" role="navigation" aria-label="تبويبات القسم">
+                {activeHub.tabs.map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    className={`btn ${screen === tab.key ? "" : "btn-secondary"}`}
+                    onClick={() => {
+                      clearMessages();
+                      setSelectedBudget(null);
+                      setScreen(tab.key);
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
+
           <ErrorBoundary>
           <React.Suspense
             fallback={
