@@ -281,6 +281,30 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                     </select>
                   </div>
                 </div>
+                {(repFilterCompany ||
+                  repFilterParticipant ||
+                  repFilterFy ||
+                  repFilterMonth ||
+                  repFilterKind ||
+                  repFilterStatus) && (
+                  <div style={{ marginTop: "0.65rem", display: "flex", justifyContent: "flex-end" }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ padding: "0.25rem 0.7rem", fontSize: "0.8rem" }}
+                      onClick={() => {
+                        setRepFilterCompany("");
+                        setRepFilterParticipant("");
+                        setRepFilterFy("");
+                        setRepFilterMonth("");
+                        setRepFilterKind("");
+                        setRepFilterStatus("");
+                      }}
+                    >
+                      إعادة ضبط الفلاتر
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* 13 Reports Interactive Cards Catalog */}
@@ -338,8 +362,12 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                     }}
                   >
                     <h3 style={{ margin: 0 }}>معاينة فورية: {reportData.title}</h3>
-                    <span className="badge badge-approved">قراءة فقط من السجلات الأصلية</span>
+                    <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+                      <span className="badge badge-draft">{(reportData.rows ?? []).length} صف</span>
+                      <span className="badge badge-approved">قراءة فقط من السجلات الأصلية</span>
+                    </div>
                   </div>
+                  <div className="mobile-cards-panel">
                   <DataTable
                     caption={reportData.title || "معاينة التقرير"}
                     colSpan={(reportData.columns ?? []).length || 1}
@@ -355,11 +383,12 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                     {(reportData.rows ?? []).map((row: any, rIdx: number) => (
                       <tr key={rIdx}>
                         {(reportData.columns ?? []).map((col: any) => (
-                          <td key={col.key}>{row[col.key]}</td>
+                          <td key={col.key} data-label={col.label}>{row[col.key]}</td>
                         ))}
                       </tr>
                     ))}
                   </DataTable>
+                  </div>
                 </div>
               )}
             </div>

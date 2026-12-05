@@ -370,6 +370,7 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
         </div>
 
         {stakeholderTab === "capital" ? (
+          <div className="mobile-cards-panel">
           <DataTable
             caption="المشاركون بالمال"
             colSpan={5}
@@ -387,10 +388,10 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
           >
               {participants.map((p) => (
                 <tr key={p.id}>
-                  <td>
+                  <td data-label="الاسم الكامل">
                     <strong>{p.full_name}</strong>
                   </td>
-                  <td>
+                  <td data-label="نوع المشاركة">
                     <span className="badge badge-draft">
                       {p.kind === "money_only"
                         ? "مستثمر (مال فقط)"
@@ -399,13 +400,15 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
                         : "شريك جهد ومال"}
                     </span>
                   </td>
-                  <td>{formatDzd(p.current_capital ?? "0.00")}</td>
-                  <td>{p.pool_percent ? `${p.pool_percent}%` : "0.00%"}</td>
-                  <td>{formatDate(p.started_on)}</td>
+                  <td data-label="رأس المال الحالي">{formatDzd(p.current_capital ?? "0.00")}</td>
+                  <td data-label="نسبة المجمّع">{p.pool_percent ? `${p.pool_percent}%` : "0.00%"}</td>
+                  <td data-label="تاريخ البداية">{formatDate(p.started_on)}</td>
                 </tr>
               ))}
           </DataTable>
+          </div>
         ) : (
+          <div className="mobile-cards-panel">
           <DataTable
             caption="شركاء الجهد"
             colSpan={4}
@@ -424,13 +427,13 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
                 .filter((p) => p.kind !== "money_only")
                 .map((p) => (
                   <tr key={p.id}>
-                    <td>
+                    <td data-label="شريك الجهد">
                       <strong>{p.full_name}</strong>
                     </td>
-                    <td>
+                    <td data-label="نوع المشاركة">
                       {p.kind === "effort_only" ? "شريك جهد فقط" : "شريك جهد ومال"}
                     </td>
-                    <td>
+                    <td data-label="الفرعيات ونسب الجهد الحالية">
                       {(p.effort_assignments ?? []).length === 0
                         ? "لا توجد تعيينات نشطة"
                         : (p.effort_assignments ?? [])
@@ -442,10 +445,11 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
                             )
                             .join(" | ")}
                     </td>
-                    <td>{formatDate(p.started_on)}</td>
+                    <td data-label="تاريخ البداية">{formatDate(p.started_on)}</td>
                   </tr>
                 ))}
           </DataTable>
+          </div>
         )}
       </div>
     </div>

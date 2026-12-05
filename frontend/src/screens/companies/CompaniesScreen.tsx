@@ -507,6 +507,7 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
             }
           />
         )}
+        <div className="mobile-cards-panel">
         <DataTable caption="الشركات" head={<>
               <th>المعرف</th>
               <th>الاسم</th>
@@ -522,33 +523,33 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
           </>} colSpan={10}>
             {companies.map((c) => (
               <tr key={c.id}>
-                <td>
+                <td data-label="المعرف">
                   <span className="code-chip">
                     {c.type === "parent" ? "الأم" : `فرعية-${c.id}`}
                   </span>
                 </td>
-                <td>
+                <td data-label="الاسم">
                   <strong>{c.name}</strong>
                 </td>
-                <td>{c.type === "parent" ? "شركة أم" : "شركة فرعية"}</td>
-                <td>{c.sector || "—"}</td>
-                <td>{formatDate(c.founded_on)}</td>
-                <td>
+                <td data-label="النوع">{c.type === "parent" ? "شركة أم" : "شركة فرعية"}</td>
+                <td data-label="المجال">{c.sector || "—"}</td>
+                <td data-label="تاريخ الإنشاء">{formatDate(c.founded_on)}</td>
+                <td data-label="حصة الجهد">
                   {c.type === "subsidiary"
                     ? formatRatioPercent(c.effort_share ?? 0)
                     : "—"}
                 </td>
-                <td>
+                <td data-label="حصة المال">
                   {c.type === "subsidiary"
                     ? formatRatioPercent(c.money_share ?? 0)
                     : "—"}
                 </td>
-                <td>{formatDzd(c.allocated_capital ?? "0.00")}</td>
-                <td>
+                <td data-label="رأس المال المخصّص">{formatDzd(c.allocated_capital ?? "0.00")}</td>
+                <td data-label="الحالة">
                   <StatusBadge status={c.is_active ? "active" : "superseded"} />
                 </td>
                 {isAdmin && (
-                  <td>
+                  <td data-label="الإجراء">
                     {c.is_active && c.type === "subsidiary" && (
                       <button
                         type="button"
@@ -582,6 +583,7 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
             ))}
 
         </DataTable>
+        </div>
       </div>
     </div>
   );
