@@ -343,8 +343,8 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
           <ReasonDialog
             title={`تأكيد أرشفة الشركة: ${archiveTarget.name}`}
             reason={archiveReason}
-            setReason={setArchiveReason}
-            busy={guard.isBusy(`company-archive-${archiveTarget.id}`)}
+            onChangeReason={setArchiveReason}
+            isBusy={guard.isBusy(`company-archive-${archiveTarget.id}`)}
             onCancel={() => {
               setArchiveTarget(null);
               setArchiveReason("");

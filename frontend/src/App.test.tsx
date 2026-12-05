@@ -217,7 +217,7 @@ describe("Financial Screens (Success + Rejection + Role Visibility)", () => {
           { status: 201 }
         );
       }
-      if (url.includes("/api/capital/")) {
+    if (url.includes("/api/capital/")) {
         return new Response(
           JSON.stringify({
             pool_balance: "500000.00",
@@ -323,13 +323,22 @@ describe("Financial Screens (Success + Rejection + Role Visibility)", () => {
       expect(screen.getByLabelText(/تاريخ الشراء/)).toHaveValue("")
     );
 
+    fireEvent.change(screen.getByLabelText(/اسم الأصل/), {
+      target: { value: "أصل اختبار" },
+    });
+    fireEvent.change(screen.getByLabelText(/القيمة الأصلية/), {
+      target: { value: "500000.00" },
+    });
+    fireEvent.change(screen.getByLabelText(/تاريخ الشراء/), {
+      target: { value: "2026-01-01" },
+    });
     fireEvent.change(screen.getByLabelText(/مدة الاهتلاك/), { target: { value: "-2.5" } });
     fireEvent.click(screen.getByRole("button", { name: /حفظ الأصل/ }));
 
     await waitFor(() =>
       expect(
-        screen.getByText(/مدة الاهتلاك يجب أن تكون عدداً صحيحاً لا يقل عن سنة واحدة/)
-      ).toBeInTheDocument()
+        screen.getAllByText(/مدة الاهتلاك يجب أن تكون عدداً صحيحاً لا يقل عن سنة واحدة/).length
+      ).toBeGreaterThan(0)
     );
     expect(fetchMock).not.toHaveBeenCalledWith(
       expect.stringContaining("/api/assets/"),
@@ -346,6 +355,9 @@ describe("Financial Screens (Success + Rejection + Role Visibility)", () => {
     await waitFor(() =>
       expect(screen.getByLabelText(/تاريخ الشراء/)).toHaveValue("")
     );
+    fireEvent.change(screen.getByLabelText(/اسم الأصل/), {
+      target: { value: "معدات تقنية" },
+    });
     fireEvent.change(screen.getByLabelText(/تاريخ الشراء/), {
       target: { value: "2026-01-01" },
     });
@@ -454,6 +466,22 @@ describe("Financial Screens (Success + Rejection + Role Visibility)", () => {
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init) => {
       const url = String(input);
+      if (url === "/api/distributions/preview/" && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            budget_id: 401,
+            subsidiary_name: "فرعية التوزيع",
+            fiscal_year: "2026",
+            result_type: "profit",
+            result_before_grants: "160000.00",
+            total_grants: "10000.00",
+            net_result: "150000.00",
+            active_days: 365,
+            lines: [],
+          }),
+          { status: 200 }
+        );
+      }
       if (url === "/api/distributions/approve/" && init?.method === "POST") {
         approveCalls += 1;
         distributionApproved = true;
@@ -514,14 +542,19 @@ describe("Financial Screens (Success + Rejection + Role Visibility)", () => {
     });
 
     render(<App initialUser={adminUser} initialToken="tok" initialScreen="S09" />);
-    const approveBtn = await screen.findByRole("button", {
-      name: "اعتماد توزيع فرعية التوزيع (2026)",
+    const previewBtn = await screen.findByRole("button", {
+      name: "معاينة واعتماد توزيع فرعية التوزيع (2026)",
     });
-    fireEvent.click(approveBtn);
+    fireEvent.click(previewBtn);
+
+    const confirmBtn = await screen.findByRole("button", {
+      name: "تأكيد واعتماد التوزيع",
+    });
+    fireEvent.click(confirmBtn);
 
     await waitFor(() =>
       expect(
-        screen.queryByRole("button", { name: "اعتماد توزيع فرعية التوزيع (2026)" })
+        screen.queryByRole("button", { name: "معاينة واعتماد توزيع فرعية التوزيع (2026)" })
       ).not.toBeInTheDocument()
     );
     expect(approveCalls).toBe(1);
@@ -657,6 +690,19 @@ describe("Task 21 — no prefilled financial defaults", () => {
         },
       ];
     }
+    if (url === "/api/distributions/preview/") {
+      return {
+        budget_id: 1,
+        subsidiary_name: "فرعية الاختبار",
+        fiscal_year: "2026",
+        result_type: "profit",
+        result_before_grants: "100.00",
+        total_grants: "10.00",
+        net_result: "90.00",
+        active_days: 365,
+        lines: [],
+      };
+    }
     if (url.includes("/api/capital/")) {
       return {
         pool_balance: "100.00",
@@ -783,9 +829,15 @@ describe("Task 21 — no prefilled financial defaults", () => {
     {
       name: "S03 archive POST /api/companies/1/archive/",
       screen: "S03",
-      button: "أرشفة",
+      button: "تأكيد العملية الموثقة",
       url: /^\/api\/companies\/1\/archive\/?$/,
       method: "POST",
+      setup: async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "أرشفة" }));
+        fireEvent.change(await screen.findByLabelText(/السبب الإلزامي/), {
+          target: { value: "سبب أرشفة موثق" },
+        });
+      },
     },
     {
       name: "S04 effort POST /api/companies/1/effort/",
@@ -945,9 +997,13 @@ describe("Task 21 — no prefilled financial defaults", () => {
       name: "S09 distribution POST /api/distributions/approve/",
       screen: "S09",
       budgetStatus: "approved",
-      button: /اعتماد توزيع فرعية الاختبار/,
+      button: "تأكيد واعتماد التوزيع",
       url: /^\/api\/distributions\/approve\/?$/,
       method: "POST",
+      setup: async () => {
+        fireEvent.click(await screen.findByRole("button", { name: /معاينة واعتماد توزيع فرعية الاختبار/ }));
+        await screen.findByRole("button", { name: "تأكيد واعتماد التوزيع" });
+      },
     },
     {
       name: "S10 choice POST /api/entitlements/1/choice/",
@@ -1031,6 +1087,9 @@ describe("Task 21 — no prefilled financial defaults", () => {
       url: /^\/api\/assets\/?$/,
       method: "POST",
       setup: () => {
+        fireEvent.change(screen.getByLabelText(/اسم الأصل/), {
+          target: { value: "أصل اختبار" },
+        });
         fireEvent.change(screen.getByLabelText(/القيمة الأصلية/), {
           target: { value: "100.00" },
         });
@@ -2166,7 +2225,7 @@ describe("Task 13 — form dates and decision refs follow the selected fiscal ye
           { status: 200 }
         );
       }
-      if (url.includes("/api/capital/")) {
+    if (url.includes("/api/capital/")) {
         return new Response(
           JSON.stringify({
             pool_balance: "100.00",
@@ -2297,7 +2356,7 @@ describe("Item B — switching capital operation resets only the active form", (
             { status: 201 }
           );
         }
-        if (url.includes("/api/capital/")) {
+    if (url.includes("/api/capital/")) {
           return new Response(
             JSON.stringify({
               pool_balance: "100.00",
@@ -2500,7 +2559,7 @@ describe("Task 22 — empty dates, current fiscal year, and date-driven refs", (
             { status: 201 }
           );
         }
-        if (url.includes("/api/capital/")) {
+    if (url.includes("/api/capital/")) {
           return new Response(
             JSON.stringify({
               pool_balance: "100.00",
@@ -2679,6 +2738,7 @@ describe("Task 22 — empty dates, current fiscal year, and date-driven refs", (
       fireEvent.change(screen.getByLabelText(/مبلغ التسديد/), { target: { value: "10.00" } });
     } },
     { screen: "S12", button: "حفظ الأصل", dateId: "asset-date", setup: () => {
+      fireEvent.change(screen.getByLabelText(/اسم الأصل/), { target: { value: "أصل اختبار" } });
       fireEvent.change(screen.getByLabelText(/القيمة الأصلية/), { target: { value: "100.00" } });
     } },
     { screen: "S13", button: "تسجيل تسبيق زكاة", dateId: "z-adv-date", setup: () => {
