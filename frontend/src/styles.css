@@ -911,6 +911,42 @@ tfoot td {
   .budget-manual-input {
     scroll-margin-top: 110px;
   }
+  .budget-col-box .table-scroll {
+    overflow-x: visible;
+  }
+  .budget-col-box table,
+  .budget-col-box tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .budget-col-box thead {
+    display: none;
+  }
+  .budget-col-box tbody tr {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.65rem 0.5rem;
+    border-bottom: 1px solid var(--color-outline-variant);
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .budget-col-box tbody td {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: none;
+    white-space: normal;
+  }
+  .budget-col-box tbody td:nth-child(2) {
+    font-size: 0.78rem;
+    color: var(--color-on-surface-variant);
+  }
+  .budget-col-box tbody td input {
+    width: 100%;
+    box-sizing: border-box;
+  }
 }
 
 /* 6-Step Distribution Stepper */
