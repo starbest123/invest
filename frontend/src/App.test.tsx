@@ -2627,6 +2627,8 @@ describe("Task 22 — empty dates, current fiscal year, and date-driven refs", (
     { screen: "S05", ids: ["w-date"], tab: "سحب رأسمالي" },
     { screen: "S05", ids: ["re-date"], tab: "إعادة تخصيص" },
     { screen: "S11", ids: ["loan-date"] },
+    { screen: "S11", ids: ["modal-repay-date"], tab: "تسديد" },
+    { screen: "S12", ids: ["asset-date"], tab: "إدخال أصل جديد" },
     { screen: "S13", ids: ["z-adv-date"] },
     { screen: "S16", ids: ["rule-date"] },
   ];
