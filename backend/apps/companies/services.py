@@ -244,7 +244,7 @@ def archive_company(
     *,
     company: Company,
     actor: Any = None,
-    reason: str = "",
+    reason: str = "أرشفة شركة",
     decision_ref: str = "",
     acknowledge_assets: bool = False,
 ) -> Company:
