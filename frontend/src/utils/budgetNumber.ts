@@ -106,6 +106,9 @@ export function parseBudgetAmountInput(rawInput: string): ParsedBudgetNumber {
     if (!/^-?\d*$/.test(left) || !/^\d*$/.test(right)) {
       return { ok: false, canonical: rawInput, error: AMBIGUOUS_MSG };
     }
+    if (right.length === 3 && /^-?[1-9]\d{0,2}$/.test(left)) {
+      return { ok: false, canonical: rawInput, error: AMBIGUOUS_MSG };
+    }
     const normalizedLeft = left === "" ? "0" : left === "-" ? "-0" : left;
     return { ok: true, canonical: `${normalizedLeft}.${right}` };
   }

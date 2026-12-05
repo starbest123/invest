@@ -46,6 +46,10 @@ describe("budgetNumber — parsing, formatting, and ambiguity rejection", () => 
 
   it("rejects ambiguous or invalid formats with an Arabic error", () => {
     expect(parseBudgetAmountInput("1,250").ok).toBe(false);
+    expect(parseBudgetAmountInput("1.250").ok).toBe(false);
+    expect(parseBudgetAmountInput("12.500").ok).toBe(false);
+    expect(parseBudgetAmountInput("0.250")).toEqual({ ok: true, canonical: "0.250" });
+    expect(parseBudgetAmountInput("1.250.000")).toEqual({ ok: true, canonical: "1250000" });
     expect(parseBudgetAmountInput("1,25,000").ok).toBe(false);
     expect(parseBudgetAmountInput("1.25.000").ok).toBe(false);
     expect(parseBudgetAmountInput("1.25,00").ok).toBe(false);
