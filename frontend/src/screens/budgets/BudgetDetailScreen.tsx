@@ -171,6 +171,34 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
     (selectedBudget.lines || []).filter((l: any) => l.section === "liability")
   );
 
+  const handleExportBudgetCsv = () => {
+    if (typeof URL.createObjectURL !== "function") return;
+    const esc = (v: string) => {
+      const cleaned = v.replace(/\s+/g, " ").trim();
+      return /[",\n\r]/.test(cleaned) ? `"${cleaned.replace(/"/g, '""')}"` : cleaned;
+    };
+    const header = ["القسم", "المجموعة", "البند", "المصدر", "المبلغ (د.ج)"].map(esc).join(",");
+    const rows = (selectedBudget.lines || []).map((l: any) => {
+      const sec = l.section === "asset" ? "الأصول" : "الخصوم والنتيجة";
+      const grp = BUDGET_GROUP_LABELS[String(l.group_code || "")] || String(l.group_code || "");
+      const src = l.is_derived ? "مشتق تلقائياً" : "يدوي";
+      const amt = l.is_derived
+        ? getDisplayedAmount(l)
+        : (budgetDraftLines[l.code] ?? String(l.amount ?? "0.00"));
+      return [sec, grp, String(l.name_ar || ""), src, String(amt || "0")].map(esc).join(",");
+    });
+    const csv = `\uFEFF${[header, ...rows].join("\r\n")}`;
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `budget_${selectedBudget.subsidiary_name}_${selectedBudget.fiscal_year}_v${selectedBudget.version}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
   const renderLineRows = (
     groups: Array<{ groupCode: string; label: string; items: any[] }>,
     prefix: string
@@ -209,6 +237,21 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
                       [line.code]: canonical,
                     }));
                   }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      const inputs = Array.from(
+                        document.querySelectorAll<HTMLInputElement>(
+                          "input.budget-manual-input:not(:disabled)"
+                        )
+                      );
+                      const idx = inputs.indexOf(e.currentTarget);
+                      if (idx >= 0 && idx + 1 < inputs.length) {
+                        inputs[idx + 1].focus();
+                        inputs[idx + 1].select();
+                      }
+                    }
+                  }}
                 />
               </td>
             </tr>
@@ -220,16 +263,25 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
   return (
     <div>
       <div className="form-row" style={{ alignItems: "center", justifyContent: "space-between" }}>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={() => {
-            if (confirmLeaveUnsaved && !confirmLeaveUnsaved()) return;
-            setSelectedBudget(null);
-          }}
-        >
-          العودة إلى قائمة الميزانيات
-        </button>
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              if (confirmLeaveUnsaved && !confirmLeaveUnsaved()) return;
+              setSelectedBudget(null);
+            }}
+          >
+            العودة إلى قائمة الميزانيات
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleExportBudgetCsv}
+          >
+            تصدير CSV
+          </button>
+        </div>
         {hasUnsavedChanges && (
           <span className="badge badge-incomplete" role="status">
             تغييرات غير محفوظة {isPreviewLoading ? "— جارٍ تحديث المعاينة..." : "— معاينة حية"}
@@ -587,7 +639,7 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
               </span>
             </div>
             <div style={{ padding: "1rem" }}>
-              <DataTable caption="بنود الميزانية" head={<>
+              <DataTable caption="بنود الميزانية" searchable={false} exportable={false} scrollRegionTabIndex={-1} head={<>
                     <th>البند</th>
                     <th>المصدر</th>
                     <th>المبلغ (د.ج)</th>
@@ -614,7 +666,7 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
               </span>
             </div>
             <div style={{ padding: "1rem" }}>
-              <DataTable caption="بنود الميزانية" head={<>
+              <DataTable caption="بنود الميزانية" searchable={false} exportable={false} scrollRegionTabIndex={-1} head={<>
                     <th>البند</th>
                     <th>المصدر</th>
                     <th>المبلغ (د.ج)</th>
