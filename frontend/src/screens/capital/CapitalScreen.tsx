@@ -704,7 +704,24 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
               <th>مرجع القرار</th>
 
           </>} colSpan={8}>
-            {(capitalOverview?.movements ?? []).map((m: any) => (
+            {(capitalOverview?.movements ?? []).map((m: any) => {
+              const mAmt = Number(m.amount || 0);
+              const linkedAllocAmt =
+                mAmt > 0
+                  ? (capitalOverview?.allocation_movements ?? [])
+                      .filter(
+                        (am: any) =>
+                          Number(am.amount || 0) > 0 &&
+                          (am.source_capital_movement_id === m.id ||
+                            (am.decision_ref === m.decision_ref &&
+                              am.effective_on === m.effective_on &&
+                              am.participant_name === m.participant_name))
+                      )
+                      .reduce((s: number, am: any) => s + Number(am.amount || 0), 0)
+                  : 0;
+              const isPartialAlloc = mAmt > 0 && linkedAllocAmt > 0 && linkedAllocAmt < mAmt;
+              const unallocPartAmt = Math.max(0, mAmt - linkedAllocAmt);
+              return (
               <tr key={m.id}>
                 <td>
                   <strong>{m.participant_name}</strong>
@@ -715,11 +732,20 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
                 <td>{formatDzd(m.amount)}</td>
                 <td>{formatDate(m.effective_on)}</td>
                 <td>{m.days_active != null ? `${m.days_active} يوم` : "365 يوم"}</td>
-                <td>{m.weight_percent ? `${m.weight_percent}%` : "100.00%"}</td>
+                <td>
+                  {isPartialAlloc ? (
+                    <span>
+                      {m.weight_percent ?? "0.00"}% (على المخصّص فقط: {formatDzd(linkedAllocAmt)}؛ غير المخصّص {formatDzd(unallocPartAmt)} = 0%)
+                    </span>
+                  ) : (
+                    <span>{m.weight_percent ? `${m.weight_percent}%` : "100.00%"}</span>
+                  )}
+                </td>
                 <td>{formatDate(m.entered_at)}</td>
                 <td>{m.decision_ref}</td>
               </tr>
-            ))}
+              );
+            })}
 
         </DataTable>
       </div>
