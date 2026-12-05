@@ -149,7 +149,7 @@ describe("D3 — حماية النموذج الطويل عند انتهاء ال
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // قرار المالك: العودة إلى لوحة المتابعة، فلا يبقى مستخدم على شاشة قد لا يملك صلاحيتها.
-    expect(screen.getByRole("heading", { name: "لوحة المتابعة" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "الرئيسية والمهام" })).toBeInTheDocument();
     expect(screen.queryByLabelText(/مبلغ الإيداع في صندوق الشركة الأم/)).toBeNull();
     expect(
       screen.getByText("تم الدخول بمستخدم مختلف؛ بدأت الصفحة فارغة.")

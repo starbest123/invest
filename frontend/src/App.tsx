@@ -1049,8 +1049,11 @@ export const App: React.FC<{
             <DashboardScreen
               loading={screenLoading}
               globalFyLabel={globalFyLabel}
+              globalSubId={globalSubId}
               dashboard={dashboard}
               subsidiaries={subsidiaries}
+              budgets={budgets}
+              openBudgetDetail={openBudgetDetail}
               setNewBudgetSubId={setNewBudgetSubId}
               setScreen={setScreen}
               showConsistencyDetails={showConsistencyDetails}
