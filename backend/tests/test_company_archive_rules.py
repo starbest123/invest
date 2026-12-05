@@ -486,3 +486,50 @@ def test_reverse_payment_blocked_for_archived_company_and_restored_after_unarchi
         created_by=admin,
     )
     assert rev.amount == Decimal("-5000.00")
+
+
+@pytest.mark.django_db
+def test_draft_asset_blocks_archive_and_approve_asset_blocked_while_archived() -> None:
+    from apps.assets.exceptions import AssetValidationError
+
+    admin, _fy, sub, _other, _part1 = _bootstrap_archive_fixture()
+    asset = create_asset(
+        subsidiary=sub,
+        category="العتاد والتجهيزات",
+        name="حاسوب مسودة",
+        original_value=Decimal("120000.00"),
+        acquired_on=date(2026, 2, 1),
+        useful_life_years=4,
+        entered_by=admin,
+    )
+
+    client = APIClient()
+    client.force_authenticate(user=admin)
+    arch_resp = client.post(
+        f"/api/companies/{sub.pk}/archive/",
+        {"reason": "إغلاق مع أصل مسودة", "acknowledge_assets": True},
+        format="json",
+    )
+    assert arch_resp.status_code == 400
+    assert any(b["kind"] == "draft_asset" for b in arch_resp.data["blockers"])
+
+    # Simulate pre-existing draft asset on an archived company
+    sub.is_active = False
+    sub.save(update_fields=["is_active"])
+
+    list_resp = client.get("/api/assets/")
+    assert list_resp.status_code == 200
+    row = next(r for r in list_resp.data if r["id"] == asset.pk)
+    assert row["subsidiary_is_active"] is False
+
+    with pytest.raises(AssetValidationError, match="مؤرشفة"):
+        approve_asset(asset=asset, approved_by=admin)
+
+    app_resp = client.post(f"/api/assets/{asset.pk}/approve/", {}, format="json")
+    assert app_resp.status_code == 400
+    assert "مؤرشفة" in str(app_resp.data)
+
+    # Unarchive restores permission
+    unarchive_company(company=sub, reason="إلغاء الأرشفة لاعتماد الأصل", actor=admin)
+    approved = approve_asset(asset=asset, approved_by=admin)
+    assert approved.approved_by_id == admin.pk

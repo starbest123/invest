@@ -383,30 +383,45 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                               </button>
                             )}
                             {isAdmin && !a.is_approved && (
-                              <button
-                                type="button"
-                                className="btn btn-success"
-                                style={{ padding: "0.2rem 0.55rem", fontSize: "0.76rem" }}
-                                disabled={guard.isBusy(`asset-approve-${a.id}`)}
-                                onClick={() =>
-                                  guard.run(`asset-approve-${a.id}`, async () => {
-                                  clearMessages();
-                                  try {
-                                    await apiFetch(
-                                      `/api/assets/${a.id}/approve/`,
-                                      { method: "POST", body: JSON.stringify({}) },
-                                      token
-                                    );
-                                    setSuccessMsg("تم اعتماد الأصل الثابت بنجاح.");
-                                    setAssets(await apiFetch("/api/assets/", {}, token));
-                                  } catch (err: any) {
-                                    setErrorMsg(err.message);
+                              <div>
+                                <button
+                                  type="button"
+                                  className="btn btn-success"
+                                  style={{ padding: "0.2rem 0.55rem", fontSize: "0.76rem" }}
+                                  disabled={
+                                    guard.isBusy(`asset-approve-${a.id}`) ||
+                                    a.subsidiary_is_active === false
                                   }
-                                  })
-                                }
-                              >
-                                اعتماد
-                              </button>
+                                  title={
+                                    a.subsidiary_is_active === false
+                                      ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
+                                      : undefined
+                                  }
+                                  onClick={() =>
+                                    guard.run(`asset-approve-${a.id}`, async () => {
+                                    clearMessages();
+                                    try {
+                                      await apiFetch(
+                                        `/api/assets/${a.id}/approve/`,
+                                        { method: "POST", body: JSON.stringify({}) },
+                                        token
+                                      );
+                                      setSuccessMsg("تم اعتماد الأصل الثابت بنجاح.");
+                                      setAssets(await apiFetch("/api/assets/", {}, token));
+                                    } catch (err: any) {
+                                      setErrorMsg(err.message);
+                                    }
+                                    })
+                                  }
+                                >
+                                  اعتماد
+                                </button>
+                                {a.subsidiary_is_active === false && (
+                                  <div className="muted" style={{ fontSize: "0.76rem", marginTop: "0.2rem" }}>
+                                    الشركة مؤرشفة — ألغِ الأرشفة أولاً
+                                  </div>
+                                )}
+                              </div>
                             )}
                           </div>
                         </td>

@@ -92,6 +92,11 @@ def approve_asset(
     decision_ref: str = "",
 ) -> Asset:
     """Approve an entered asset so it enters budget investment and depreciation calculations."""
+    fresh_asset = Asset.objects.select_related("subsidiary").get(pk=asset.pk)
+    if not fresh_asset.subsidiary.is_active:
+        raise AssetValidationError(
+            f"الشركة '{fresh_asset.subsidiary.name}' مؤرشفة ولا يمكن اعتماد أصل لها؛ يرجى إلغاء الأرشفة أولاً."
+        )
     now = timezone.now()
     asset.approved_by = approved_by
     asset.approved_at = now

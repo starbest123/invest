@@ -210,6 +210,15 @@ def get_company_archive_readiness(*, company: Company) -> dict[str, Any]:
     assets_summary: list[dict[str, Any]] = []
     assets_total_net = Decimal("0.00")
     for a in Asset.objects.filter(subsidiary=company).order_by("id"):
+        if a.approved_by_id is None:
+            blockers.append(
+                {
+                    "kind": "draft_asset",
+                    "label": f"أصل غير معتمد (مسودة): {a.name}",
+                    "amount": str(round_money(a.original_value)),
+                    "screen": "S12",
+                }
+            )
         dep_row = compute_asset_depreciation_for_year(
             original_value=a.original_value,
             acquired_on=a.acquired_on,

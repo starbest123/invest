@@ -788,6 +788,7 @@ def assets_view(request: Request) -> Response:
                     "id": a.pk,
                     "subsidiary_id": a.subsidiary_id,
                     "subsidiary_name": a.subsidiary.name,
+                    "subsidiary_is_active": a.subsidiary.is_active,
                     "category": a.category,
                     "name": a.name,
                     "original_value": str(a.original_value),
