@@ -145,9 +145,6 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
             ))}
           </select>
         </div>
-        <button type="button" className="btn btn-secondary" onClick={() => window.print()}>
-          طباعة / تصدير PDF
-        </button>
       </div>
 
       <section className="panel statement-a4" aria-label="كشف حساب الشريك للطباعة">
