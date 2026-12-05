@@ -6,14 +6,25 @@ from typing import Any
 
 from django.conf import settings
 from django.db import transaction
+from django.http import Http404
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.views.decorators.csrf import csrf_protect
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import NotFound
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.views import exception_handler as drf_exception_handler
+
+
+def custom_exception_handler(exc: Exception, context: dict[str, Any]) -> Response | None:
+    """Translate default English 404 responses into clear Arabic messages."""
+    response = drf_exception_handler(exc, context)
+    if response is not None and (isinstance(exc, (Http404, NotFound)) or response.status_code == 404):
+        response.data = {"detail": "السجل المطلوب غير موجود."}
+    return response
 
 from apps.assets.models import Asset
 from apps.assets.services import approve_asset, create_asset
@@ -1126,10 +1137,37 @@ def zakat_approve_view(request: Request) -> Response:
         return _domain_error_response(exc)
 
 
-@api_view(["POST"])
-@permission_classes([IsAuthenticated, IsAdminRole])
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
 def zakat_advance_view(request: Request) -> Response:
-    """Record a mid-year zakat advance (admin only)."""
+    """List zakat advances or record a mid-year zakat advance (POST admin only)."""
+    if request.method == "GET":
+        from apps.zakat.models import ZakatAdvance
+
+        advances = ZakatAdvance.objects.select_related(
+            "fiscal_year", "payer_subsidiary"
+        ).order_by("-paid_on", "-id")
+        return Response(
+            [
+                {
+                    "id": a.pk,
+                    "fiscal_year_id": a.fiscal_year_id,
+                    "fiscal_year": a.fiscal_year.label,
+                    "payer_subsidiary_id": a.payer_subsidiary_id,
+                    "payer_subsidiary_name": a.payer_subsidiary.name,
+                    "amount": str(a.amount),
+                    "paid_on": a.paid_on.isoformat(),
+                }
+                for a in advances
+            ]
+        )
+
+    if not is_admin_user(request.user):
+        return Response(
+            {"detail": "تسجيل تسبيق الزكاة محصور بمستخدم admin فقط."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
     try:
         fy = get_object_or_404(FiscalYear, pk=int(request.data["fiscal_year_id"]))
         sub = get_object_or_404(Company, pk=int(request.data["payer_subsidiary_id"]))
