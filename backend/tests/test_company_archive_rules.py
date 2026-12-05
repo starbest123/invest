@@ -18,13 +18,16 @@ from apps.companies.services import (
     create_participation,
     rebalance_effort_assignments,
     set_company_split,
+    unarchive_company,
 )
 from apps.core.models import AppUser, AuditLog, FiscalYear
 from apps.core.services import set_rule
 from apps.distributions.services import (
+    DistributionValidationError,
     approve_distribution,
     record_entitlement_choice,
     record_payment,
+    reverse_payment,
 )
 from apps.loans.services import approve_loan, create_intercompany_loan, record_loan_repayment
 
@@ -403,3 +406,83 @@ def test_zakat_calculation_emits_warning_when_company_archived_in_fiscal_year() 
     assert resp.status_code == 200
     assert "warning" in resp.data
     assert sub.name in resp.data["warning"]
+
+
+@pytest.mark.django_db
+def test_reverse_payment_blocked_for_archived_company_and_restored_after_unarchive() -> None:
+    admin, fy, sub, _other, part1 = _bootstrap_archive_fixture()
+    set_rule(key="withdraw_deadline", value={"month": 8, "day": 1}, effective_from=date(2026, 1, 1))
+    add_capital(
+        participation=part1,
+        amount=Decimal("100000.00"),
+        effective_on=date(2026, 1, 1),
+        allocations=[(sub, Decimal("100000.00"))],
+        decision_ref="cap-rev-1",
+        performed_by=admin,
+    )
+    budget = create_budget(subsidiary=sub, fiscal_year=fy, actor=admin)
+    update_manual_budget_line(
+        budget=budget,
+        item_code="cash_treasury",
+        new_amount=Decimal("300000.00"),
+        actor=admin,
+    )
+    submit_budget(budget=budget, actor=admin)
+    approve_budget(budget=budget, actor=admin)
+    client = APIClient()
+    client.force_authenticate(user=admin)
+    d_resp = client.post(
+        "/api/distributions/approve/",
+        {"budget_id": budget.pk, "idempotency_key": "rev-pay-dist-1"},
+        format="json",
+    )
+    assert d_resp.status_code in (200, 201)
+    budget.refresh_from_db()
+    dist = budget.company_result.distribution
+    ent = dist.lines.filter(entitlements__isnull=False).first().entitlements.first()
+    payment = record_payment(
+        entitlement=ent,
+        amount=Decimal("5000.00"),
+        paid_on=date(2027, 2, 1),
+        created_by=admin,
+        decision_ref="pay-1",
+    )
+
+    sub.is_active = False
+    sub.save(update_fields=["is_active"])
+
+    list_resp = client.get("/api/entitlements/")
+    assert list_resp.status_code == 200
+    row = next(r for r in list_resp.data if r["id"] == ent.pk)
+    assert row["subsidiary_is_active"] is False
+
+    with pytest.raises(DistributionValidationError, match="مؤرشفة"):
+        reverse_payment(
+            payment=payment,
+            paid_on=date(2027, 2, 2),
+            reason="عكس أثناء الأرشفة",
+            created_by=admin,
+        )
+
+    rev_resp = client.post(
+        f"/api/payments/{payment.pk}/reverse/",
+        {"reason": "عكس أثناء الأرشفة"},
+        format="json",
+    )
+    assert rev_resp.status_code == 400
+    assert "مؤرشفة" in str(rev_resp.data)
+
+    # Unarchive restores permission
+    unarchive_company(company=sub, reason="إلغاء الأرشفة لاختبار العكس", actor=admin)
+    list_resp2 = client.get("/api/entitlements/")
+    assert list_resp2.status_code == 200
+    row2 = next(r for r in list_resp2.data if r["id"] == ent.pk)
+    assert row2["subsidiary_is_active"] is True
+
+    rev = reverse_payment(
+        payment=payment,
+        paid_on=date(2027, 2, 2),
+        reason="عكس بعد إلغاء الأرشفة",
+        created_by=admin,
+    )
+    assert rev.amount == Decimal("-5000.00")

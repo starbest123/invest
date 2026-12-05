@@ -1686,7 +1686,11 @@ def entitlements_list_view(request: Request) -> Response:
     )
 
     ents = (
-        Entitlement.objects.select_related("participation__person", "fiscal_year")
+        Entitlement.objects.select_related(
+            "participation__person",
+            "fiscal_year",
+            "distribution_line__distribution__company_result__budget__subsidiary",
+        )
         .prefetch_related("payments")
         .order_by("-id")
     )
@@ -1699,6 +1703,21 @@ def entitlements_list_view(request: Request) -> Response:
                 "fiscal_year": e.fiscal_year.label,
                 "kind": e.kind,
                 "kind_display": e.get_kind_display(),
+                "subsidiary_id": (
+                    e.distribution_line.distribution.company_result.budget.subsidiary.pk
+                    if e.distribution_line_id is not None
+                    else None
+                ),
+                "subsidiary_name": (
+                    e.distribution_line.distribution.company_result.budget.subsidiary.name
+                    if e.distribution_line_id is not None
+                    else ""
+                ),
+                "subsidiary_is_active": (
+                    e.distribution_line.distribution.company_result.budget.subsidiary.is_active
+                    if e.distribution_line_id is not None
+                    else True
+                ),
                 "amount": str(e.amount),
                 "paid": str(get_entitlement_paid_total(e)),
                 "reinvested": str(get_entitlement_reinvested_total(e)),

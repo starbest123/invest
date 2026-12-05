@@ -340,16 +340,29 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                   {isAdmin && (
                     <td>
                       {!p.is_reversed && Number(p.amount) > 0 && (
-                        <button
-                          type="button"
-                          className="btn btn-warning"
-                          onClick={() => {
-                            setReversePaymentTarget(p);
-                            setReversePaymentReason("");
-                          }}
-                        >
-                          عكس دفعة
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-warning"
+                            disabled={e.subsidiary_is_active === false}
+                            title={
+                              e.subsidiary_is_active === false
+                                ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
+                                : undefined
+                            }
+                            onClick={() => {
+                              setReversePaymentTarget(p);
+                              setReversePaymentReason("");
+                            }}
+                          >
+                            عكس دفعة
+                          </button>
+                          {e.subsidiary_is_active === false && (
+                            <div className="muted" style={{ fontSize: "0.8rem", marginTop: "0.25rem" }}>
+                              الشركة مؤرشفة — ألغِ الأرشفة أولاً
+                            </div>
+                          )}
+                        </>
                       )}
                     </td>
                   )}

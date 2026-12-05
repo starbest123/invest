@@ -636,6 +636,15 @@ def reverse_payment(
     decision_ref: str = "",
 ) -> Payment:
     """Reverse a payment by appending a negative Payment row pointing to `reverses`."""
+    fresh_payment = Payment.objects.select_related(
+        "entitlement__distribution_line__distribution__company_result__budget__subsidiary"
+    ).get(pk=payment.pk)
+    if fresh_payment.entitlement.distribution_line_id is not None:
+        sub = _resolve_entitlement_subsidiary(fresh_payment.entitlement)
+        if not sub.is_active:
+            raise DistributionValidationError(
+                f"الشركة '{sub.name}' مؤرشفة ولا يمكن عكس دفعة من استحقاقاتها؛ يرجى إلغاء الأرشفة أولاً."
+            )
     if not reason or not reason.strip():
         raise DistributionValidationError("سبب عكس الدفعة إلزامي.")
     if payment.amount <= ZERO or payment.reverses_id is not None:
