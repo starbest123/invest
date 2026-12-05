@@ -771,6 +771,28 @@ export const App: React.FC<{
     repFilterStatus,
   ]);
 
+  const hasUnsavedBudgetChanges =
+    Boolean(selectedBudget) &&
+    selectedBudget.status === "draft" &&
+    (selectedBudget.lines || []).some(
+      (l: any) => !l.is_derived && (budgetDraftLines[l.code] ?? String(l.amount)) !== String(l.amount)
+    );
+
+  const confirmLeaveUnsavedBudget = (): boolean => {
+    if (!hasUnsavedBudgetChanges) return true;
+    return window.confirm("لديك تغييرات غير محفوظة في الميزانية. هل تريد المغادرة دون حفظ؟");
+  };
+
+  useEffect(() => {
+    if (!hasUnsavedBudgetChanges) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [hasUnsavedBudgetChanges]);
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     await submitGuard.run("login", async () => {
@@ -918,6 +940,7 @@ export const App: React.FC<{
         setSelectedBudget={setSelectedBudget}
         setShowNotifPanel={setShowNotifPanel}
         onLogout={handleLogout}
+        confirmNavigate={confirmLeaveUnsavedBudget}
       />
 
       {/* Main Column: Top Bar + Page Content */}
@@ -1022,6 +1045,7 @@ export const App: React.FC<{
                     type="button"
                     className={`btn ${screen === tab.key ? "" : "btn-secondary"}`}
                     onClick={() => {
+                      if (!confirmLeaveUnsavedBudget()) return;
                       clearMessages();
                       setSelectedBudget(null);
                       setScreen(tab.key);
@@ -1258,6 +1282,14 @@ export const App: React.FC<{
                   correctionReason={correctionReason}
                   setCorrectionReason={setCorrectionReason}
                   fiscalYears={fiscalYears}
+                  hasUnsavedChanges={hasUnsavedBudgetChanges}
+                  confirmLeaveUnsaved={confirmLeaveUnsavedBudget}
+                  onGoToDistributionPreview={() => {
+                    if (!confirmLeaveUnsavedBudget()) return;
+                    clearMessages();
+                    setSelectedBudget(null);
+                    setScreen("S09");
+                  }}
                 />
               )}
             </div>

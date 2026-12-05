@@ -71,6 +71,7 @@ urlpatterns = [
     path("api/capital/reallocate/", api.capital_reallocate_view, name="api-capital-reallocate"),
     path("api/budgets/", api.budgets_view, name="api-budgets"),
     path("api/budgets/<int:budget_id>/", api.budget_detail_view, name="api-budget-detail"),
+    path("api/budgets/<int:budget_id>/preview/", api.budget_preview_view, name="api-budget-preview"),
     path("api/budgets/<int:budget_id>/submit/", api.budget_submit_view, name="api-budget-submit"),
     path(
         "api/budgets/<int:budget_id>/approve/",

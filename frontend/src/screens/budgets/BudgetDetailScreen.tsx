@@ -30,6 +30,37 @@ export interface BudgetDetailScreenProps {
   correctionReason: string;
   setCorrectionReason: React.Dispatch<React.SetStateAction<string>>;
   fiscalYears: any[];
+  hasUnsavedChanges?: boolean;
+  confirmLeaveUnsaved?: () => boolean;
+  onGoToDistributionPreview?: () => void;
+}
+
+const BUDGET_GROUP_LABELS: Record<string, string> = {
+  investments: "1. الاستثمارات (الأصول الثابتة الصافية)",
+  inventories: "2. المخزونات",
+  receivables: "3. المستحقات والتسبيقات",
+  liquidity: "4. السيولة النقدية والبنكية",
+  capital: "1. رؤوس أموال الشركاء",
+  debts: "2. الديون والالتزامات",
+  result_before_grants: "3. النتيجة قبل خصم المنح",
+  grants: "4. المنح المقتطعة",
+  net_result: "5. النتيجة الصافية للدورة",
+};
+
+function groupBudgetLines(lines: any[]): Array<{ groupCode: string; label: string; items: any[] }> {
+  const groups: Array<{ groupCode: string; label: string; items: any[] }> = [];
+  const byCode = new Map<string, { groupCode: string; label: string; items: any[] }>();
+  for (const line of lines) {
+    const code = String(line.group_code || "other");
+    let g = byCode.get(code);
+    if (!g) {
+      g = { groupCode: code, label: BUDGET_GROUP_LABELS[code] || code, items: [] };
+      byCode.set(code, g);
+      groups.push(g);
+    }
+    g.items.push(line);
+  }
+  return groups;
 }
 
 export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
@@ -53,17 +84,110 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
   correctionReason,
   setCorrectionReason,
   fiscalYears,
+  hasUnsavedChanges = false,
+  confirmLeaveUnsaved,
+  onGoToDistributionPreview,
 }) => {
+  const [livePreview, setLivePreview] = React.useState<{
+    totals: any;
+    derived_lines: Record<string, string>;
+  } | null>(null);
+  const [isPreviewLoading, setIsPreviewLoading] = React.useState(false);
+
+  React.useEffect(() => {
+    setLivePreview(null);
+  }, [selectedBudget?.id, selectedBudget?.status]);
+
+  React.useEffect(() => {
+    if (!selectedBudget || selectedBudget.status !== "draft" || !hasUnsavedChanges || !token) {
+      if (!hasUnsavedChanges) setLivePreview(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const previewLines = (selectedBudget.lines || [])
+        .filter((l: any) => !l.is_derived)
+        .map((l: any) => {
+          const raw = budgetDraftLines[l.code] ?? String(l.amount ?? "0.00");
+          return { item_code: l.code, raw };
+        })
+        .filter((x: { item_code: string; raw: string }) => {
+          const trimmed = x.raw.trim();
+          return trimmed !== "" && !Number.isNaN(Number(trimmed)) && Number(trimmed) >= 0;
+        })
+        .map((x: { item_code: string; raw: string }) => ({
+          item_code: x.item_code,
+          amount: x.raw.trim(),
+        }));
+
+      setIsPreviewLoading(true);
+      try {
+        const res = await apiFetch<{
+          totals: any;
+          derived_lines: Record<string, string>;
+        }>(
+          `/api/budgets/${selectedBudget.id}/preview/`,
+          { method: "POST", body: JSON.stringify({ lines: previewLines }) },
+          token
+        );
+        if (!cancelled) {
+          setLivePreview(res);
+        }
+      } catch {
+        // Keep user's typed values intact on preview error
+      } finally {
+        if (!cancelled) setIsPreviewLoading(false);
+      }
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [selectedBudget, budgetDraftLines, hasUnsavedChanges, token]);
+
+  const displayedTotals =
+    selectedBudget.status === "draft" && livePreview?.totals
+      ? livePreview.totals
+      : selectedBudget.totals;
+
+  const getDisplayedAmount = (line: any): string => {
+    if (
+      line.is_derived &&
+      selectedBudget.status === "draft" &&
+      livePreview?.derived_lines &&
+      livePreview.derived_lines[line.code] !== undefined
+    ) {
+      return livePreview.derived_lines[line.code];
+    }
+    return line.amount;
+  };
+
+  const assetGroups = groupBudgetLines(
+    (selectedBudget.lines || []).filter((l: any) => l.section === "asset")
+  );
+  const liabilityGroups = groupBudgetLines(
+    (selectedBudget.lines || []).filter((l: any) => l.section === "liability")
+  );
+
   return (
     <div>
-      <div className="form-row">
+      <div className="form-row" style={{ alignItems: "center", justifyContent: "space-between" }}>
         <button
           type="button"
           className="btn btn-secondary"
-          onClick={() => setSelectedBudget(null)}
+          onClick={() => {
+            if (confirmLeaveUnsaved && !confirmLeaveUnsaved()) return;
+            setSelectedBudget(null);
+          }}
         >
           العودة إلى قائمة الميزانيات
         </button>
+        {hasUnsavedChanges && (
+          <span className="badge badge-incomplete" role="status">
+            تغييرات غير محفوظة {isPreviewLoading ? "— جارٍ تحديث المعاينة..." : "— معاينة حية"}
+          </span>
+        )}
       </div>
 
       {/* Header Card of Balance Sheet */}
@@ -246,6 +370,16 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
               </button>
             )}
 
+            {selectedBudget.status === "approved" && onGoToDistributionPreview && (
+              <button
+                type="button"
+                className="btn btn-success"
+                onClick={onGoToDistributionPreview}
+              >
+                الانتقال إلى معاينة التوزيع
+              </button>
+            )}
+
             {isAdmin && selectedBudget.status === "approved" && (
               <button
                 type="button"
@@ -303,31 +437,31 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
           <div className="card">
             <div className="card-title">مجموع الأصول</div>
             <div className="card-value" data-testid="budget-total-assets">
-              {formatDzd(selectedBudget.totals.total_assets)}
+              {formatDzd(displayedTotals.total_assets)}
             </div>
           </div>
           <div className="card card-derived">
             <div className="card-title">🔒 رؤوس أموال الشركاء</div>
             <div className="card-value">
-              {formatDzd(selectedBudget.totals.total_capital)}
+              {formatDzd(displayedTotals.total_capital)}
             </div>
           </div>
           <div className="card">
             <div className="card-title">مجموع الديون</div>
             <div className="card-value">
-              {formatDzd(selectedBudget.totals.total_debts)}
+              {formatDzd(displayedTotals.total_debts)}
             </div>
           </div>
           <div className="card card-derived">
             <div className="card-title">🔒 النتيجة قبل خصم المنح</div>
             <div className="card-value" data-testid="budget-result-before-grants">
-              {formatDzd(selectedBudget.totals.result_before_grants)}
+              {formatDzd(displayedTotals.result_before_grants)}
             </div>
           </div>
           <div className="card card-derived">
             <div className="card-title">🔒 النتيجة الصافية للدورة</div>
             <div className="card-value" data-testid="budget-net-result">
-              {formatDzd(selectedBudget.totals.net_result)}
+              {formatDzd(displayedTotals.net_result)}
             </div>
           </div>
         </div>
@@ -400,55 +534,62 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
                     <th>المبلغ (د.ج)</th>
 
                 </>} colSpan={3}>
-                  {selectedBudget.lines
-                    .filter((l: any) => l.section === "asset")
-                    .map((line: any) => {
-                      const isLocked =
-                        line.is_derived || selectedBudget.status !== "draft";
-                      return (
-                        <tr
-                          key={line.code}
-                          style={
-                            line.is_derived ? { background: "#edf2f7" } : undefined
-                          }
-                        >
-                          <td>
-                            {line.is_derived ? "🔒 " : ""}
-                            {line.name_ar}
-                          </td>
-                          <td>
-                            {line.is_derived ? "بند مشتق تلقائياً 🔒" : "يدوي"}
-                          </td>
-                          <td>
-                            <input
-                              aria-label={line.name_ar}
-                              type="number"
-                              step="0.01"
-                              disabled={isLocked || isBusyBudget}
-                              value={
-                                isLocked
-                                  ? line.amount
-                                  : (budgetDraftLines[line.code] ?? line.amount)
-                              }
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setBudgetDraftLines((prev) => ({
-                                  ...prev,
-                                  [line.code]: val,
-                                }));
-                              }}
-                            />
-                          </td>
-                        </tr>
-                      );
-                    })}
+                  {assetGroups.map((grp) => (
+                    <React.Fragment key={`asset-grp-${grp.groupCode}`}>
+                      <tr style={{ background: "#f7fafc" }}>
+                        <td colSpan={3}>
+                          <strong>{grp.label}</strong>
+                        </td>
+                      </tr>
+                      {grp.items.map((line: any) => {
+                        const isLocked =
+                          line.is_derived || selectedBudget.status !== "draft";
+                        return (
+                          <tr
+                            key={line.code}
+                            style={
+                              line.is_derived ? { background: "#edf2f7" } : undefined
+                            }
+                          >
+                            <td>
+                              {line.is_derived ? "🔒 " : ""}
+                              {line.name_ar}
+                            </td>
+                            <td>
+                              {line.is_derived ? "بند مشتق تلقائياً 🔒" : "يدوي"}
+                            </td>
+                            <td>
+                              <input
+                                aria-label={line.name_ar}
+                                type="number"
+                                step="0.01"
+                                disabled={isLocked || isBusyBudget}
+                                value={
+                                  isLocked
+                                    ? getDisplayedAmount(line)
+                                    : (budgetDraftLines[line.code] ?? line.amount)
+                                }
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setBudgetDraftLines((prev) => ({
+                                    ...prev,
+                                    [line.code]: val,
+                                  }));
+                                }}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </React.Fragment>
+                  ))}
 
               </DataTable>
             </div>
           </div>
           <div className="budget-col-footer">
             <span>إجمالي الأصول</span>
-            <span>{formatDzd(selectedBudget.totals.total_assets)}</span>
+            <span>{formatDzd(displayedTotals.total_assets)}</span>
           </div>
         </div>
 
@@ -468,55 +609,62 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
                     <th>المبلغ (د.ج)</th>
 
                 </>} colSpan={3}>
-                  {selectedBudget.lines
-                    .filter((l: any) => l.section === "liability")
-                    .map((line: any) => {
-                      const isLocked =
-                        line.is_derived || selectedBudget.status !== "draft";
-                      return (
-                        <tr
-                          key={line.code}
-                          style={
-                            line.is_derived ? { background: "#edf2f7" } : undefined
-                          }
-                        >
-                          <td>
-                            {line.is_derived ? "🔒 " : ""}
-                            {line.name_ar}
-                          </td>
-                          <td>
-                            {line.is_derived ? "بند مشتق تلقائياً 🔒" : "يدوي"}
-                          </td>
-                          <td>
-                            <input
-                              aria-label={line.name_ar}
-                              type="number"
-                              step="0.01"
-                              disabled={isLocked || isBusyBudget}
-                              value={
-                                isLocked
-                                  ? line.amount
-                                  : (budgetDraftLines[line.code] ?? line.amount)
-                              }
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setBudgetDraftLines((prev) => ({
-                                  ...prev,
-                                  [line.code]: val,
-                                }));
-                              }}
-                            />
-                          </td>
-                        </tr>
-                      );
-                    })}
+                  {liabilityGroups.map((grp) => (
+                    <React.Fragment key={`liab-grp-${grp.groupCode}`}>
+                      <tr style={{ background: "#f7fafc" }}>
+                        <td colSpan={3}>
+                          <strong>{grp.label}</strong>
+                        </td>
+                      </tr>
+                      {grp.items.map((line: any) => {
+                        const isLocked =
+                          line.is_derived || selectedBudget.status !== "draft";
+                        return (
+                          <tr
+                            key={line.code}
+                            style={
+                              line.is_derived ? { background: "#edf2f7" } : undefined
+                            }
+                          >
+                            <td>
+                              {line.is_derived ? "🔒 " : ""}
+                              {line.name_ar}
+                            </td>
+                            <td>
+                              {line.is_derived ? "بند مشتق تلقائياً 🔒" : "يدوي"}
+                            </td>
+                            <td>
+                              <input
+                                aria-label={line.name_ar}
+                                type="number"
+                                step="0.01"
+                                disabled={isLocked || isBusyBudget}
+                                value={
+                                  isLocked
+                                    ? getDisplayedAmount(line)
+                                    : (budgetDraftLines[line.code] ?? line.amount)
+                                }
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setBudgetDraftLines((prev) => ({
+                                    ...prev,
+                                    [line.code]: val,
+                                  }));
+                                }}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </React.Fragment>
+                  ))}
 
               </DataTable>
             </div>
           </div>
           <div className="budget-col-footer">
             <span>إجمالي الخصوم والنتيجة قبل المنح</span>
-            <span>{formatDzd(selectedBudget.totals.total_assets)}</span>
+            <span>{formatDzd(displayedTotals.total_assets)}</span>
           </div>
         </div>
       </div>

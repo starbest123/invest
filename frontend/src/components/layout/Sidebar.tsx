@@ -12,6 +12,7 @@ export interface SidebarProps {
   setSelectedBudget: React.Dispatch<React.SetStateAction<any>>;
   setShowNotifPanel: React.Dispatch<React.SetStateAction<boolean>>;
   onLogout: () => void | Promise<void>;
+  confirmNavigate?: () => boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -24,6 +25,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   setSelectedBudget,
   setShowNotifPanel,
   onLogout,
+  confirmNavigate,
 }) => {
   const [openGroups, setOpenGroups] = React.useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
@@ -114,6 +116,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       aria-current={isItemActive ? "page" : undefined}
                       className={`nav-btn ${isItemActive ? "active" : ""}`}
                       onClick={() => {
+                        if (confirmNavigate && !confirmNavigate()) return;
                         clearMessages();
                         setSelectedBudget(null);
                         setShowNotifPanel(false);
@@ -142,6 +145,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               aria-current={footerActive ? "page" : undefined}
               className={`nav-btn ${footerActive ? "active" : ""}`}
               onClick={() => {
+                if (confirmNavigate && !confirmNavigate()) return;
                 clearMessages();
                 setSelectedBudget(null);
                 setShowNotifPanel(false);

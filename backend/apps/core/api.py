@@ -22,6 +22,7 @@ from apps.budgets.services import (
     approve_budget,
     compute_budget_totals,
     create_budget,
+    preview_budget_totals,
     submit_budget,
     update_manual_budget_line,
 )
@@ -708,6 +709,47 @@ def budget_detail_view(request: Request, budget_id: int) -> Response:
             actor=request.user,
         )
         return Response({"item_code": line.item_id, "amount": str(line.amount)})
+    except (CoreDomainError, KeyError, ValueError, InvalidOperation) as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def budget_preview_view(request: Request, budget_id: int) -> Response:
+    """Read-only live preview of budget totals and derived lines using server math."""
+    budget = get_object_or_404(
+        Budget.objects.select_related("subsidiary", "fiscal_year"), pk=budget_id
+    )
+    if not user_can_manage_subsidiary(request.user, budget.subsidiary_id):
+        return Response(
+            {"detail": "لا تملك صلاحية معاينة ميزانية شركة فرعية لست شريك جهد فيها."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    try:
+        overrides: dict[str, Decimal] = {}
+        raw_lines = request.data.get("lines", [])
+        if isinstance(raw_lines, list):
+            for entry in raw_lines:
+                code = str(entry["item_code"])
+                overrides[code] = _parse_decimal(entry.get("amount"), f"قيمة البند ({code})")
+        totals, derived_lines = preview_budget_totals(
+            budget=budget,
+            manual_overrides=overrides,
+        )
+        return Response(
+            {
+                "totals": {
+                    "total_assets": str(totals.total_assets),
+                    "total_capital": str(totals.total_capital),
+                    "total_debts": str(totals.total_debts),
+                    "result_before_grants": str(totals.result_before_grants),
+                    "grants_total": str(totals.grants_total),
+                    "net_result": str(totals.net_result),
+                    "result_type": totals.result_type,
+                },
+                "derived_lines": {k: str(v) for k, v in derived_lines.items()},
+            }
+        )
     except (CoreDomainError, KeyError, ValueError, InvalidOperation) as exc:
         return _domain_error_response(exc)
 
