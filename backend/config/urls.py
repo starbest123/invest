@@ -49,6 +49,11 @@ urlpatterns = [
         name="api-company-effort",
     ),
     path(
+        "api/companies/<int:company_id>/archive-check/",
+        api.company_archive_check_view,
+        name="api-company-archive-check",
+    ),
+    path(
         "api/companies/<int:company_id>/archive/",
         api.company_archive_view,
         name="api-company-archive",

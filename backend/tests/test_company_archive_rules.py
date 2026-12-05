@@ -1,0 +1,230 @@
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from django.contrib.auth import get_user_model
+from rest_framework.test import APIClient
+
+from apps.assets.services import approve_asset, create_asset
+from apps.budgets.services import (
+    approve_budget,
+    create_budget,
+    submit_budget,
+    update_manual_budget_line,
+)
+from apps.capital.services import add_capital, withdraw_capital
+from apps.companies.models import Company, Participation, Person
+from apps.companies.services import (
+    create_participation,
+    rebalance_effort_assignments,
+    set_company_split,
+)
+from apps.core.models import AppUser, AuditLog, FiscalYear
+from apps.core.services import set_rule
+from apps.distributions.services import (
+    approve_distribution,
+    record_entitlement_choice,
+    record_payment,
+)
+from apps.loans.services import approve_loan, create_intercompany_loan, record_loan_repayment
+
+
+def _bootstrap_archive_fixture():
+    user_model = get_user_model()
+    admin = user_model.objects.create_user(username="arch_admin", password="StrongPass123!")
+    AppUser.objects.create(user=admin, role=AppUser.Role.ADMIN)
+
+    fy = FiscalYear.objects.create(
+        label="2026",
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 12, 31),
+        days_count=365,
+    )
+    set_rule(key="grant_rate_staff", value="0.01", effective_from=date(2026, 1, 1))
+    set_rule(key="grant_rate_charity", value="0.01", effective_from=date(2026, 1, 1))
+    set_rule(key="grant_rate_sadaqa", value="0.00", effective_from=date(2026, 1, 1))
+    set_rule(key="reconciliation_diff_threshold", value="0.20", effective_from=date(2026, 1, 1))
+    set_rule(key="withdraw_deadline", value="08-01", effective_from=date(2026, 1, 1))
+    set_rule(key="withdraw_grace_days", value=30, effective_from=date(2026, 1, 1))
+    set_rule(
+        key="asset_categories",
+        value=["العتاد والتجهيزات"],
+        effective_from=date(2026, 1, 1),
+    )
+
+    Company.objects.create(name="الأم", type=Company.CompanyType.PARENT, founded_on=date(2020, 1, 1))
+    sub = Company.objects.create(
+        name="فرعية للإغلاق",
+        type=Company.CompanyType.SUBSIDIARY,
+        founded_on=date(2020, 1, 1),
+    )
+    other = Company.objects.create(
+        name="فرعية أخرى",
+        type=Company.CompanyType.SUBSIDIARY,
+        founded_on=date(2020, 1, 1),
+    )
+    set_company_split(
+        subsidiary=sub,
+        effort_share=Decimal("0.60000000"),
+        money_share=Decimal("0.40000000"),
+        effective_from=date(2026, 1, 1),
+        decision_ref="sp-1",
+        actor=admin,
+    )
+    p1 = Person.objects.create(full_name="شريك الإغلاق")
+    part1 = create_participation(
+        person=p1,
+        kind=Participation.Kind.EFFORT_AND_MONEY,
+        started_on=date(2026, 1, 1),
+    )
+    rebalance_effort_assignments(
+        subsidiary=sub,
+        assignments=[(part1, Decimal("1.00000000"))],
+        effective_from=date(2026, 1, 1),
+        decision_ref="eff-1",
+        actor=admin,
+    )
+    return admin, fy, sub, other, part1
+
+
+@pytest.mark.django_db
+def test_archive_blocks_until_capital_loans_budgets_distributions_entitlements_settled_and_requires_asset_ack() -> None:
+    admin, fy, sub, other, part1 = _bootstrap_archive_fixture()
+    client = APIClient()
+    client.force_authenticate(user=admin)
+
+    # 1. Capital allocated -> blocked
+    add_capital(
+        participation=part1,
+        amount=Decimal("500000.00"),
+        effective_on=date(2026, 1, 1),
+        allocations=[(sub, Decimal("500000.00"))],
+        decision_ref="cap-init",
+        performed_by=admin,
+    )
+    # 2. Open loan -> blocked
+    loan = create_intercompany_loan(
+        lender=other,
+        borrower=sub,
+        amount=Decimal("50000.00"),
+        loan_date=date(2026, 2, 1),
+        reason="سلفة اختبار",
+        decision_ref="loan-1",
+        entered_by=admin,
+    )
+    approve_loan(loan=loan, approved_by=admin)
+    # 3. Draft budget -> blocked
+    budget = create_budget(subsidiary=sub, fiscal_year=fy, actor=admin)
+    update_manual_budget_line(
+        budget=budget,
+        item_code="cash_treasury",
+        new_amount=Decimal("600000.00"),
+        actor=admin,
+    )
+
+    resp1 = client.post(
+        f"/api/companies/{sub.pk}/archive/",
+        {"reason": "إغلاق الشركة"},
+        format="json",
+    )
+    assert resp1.status_code == 400
+    kinds1 = {b["kind"] for b in resp1.data["blockers"]}
+    assert {"capital", "loan", "budget"}.issubset(kinds1)
+
+    # Approve budget -> undistributed result blocks archive
+    submit_budget(budget=budget, actor=admin)
+    approve_budget(budget=budget, actor=admin)
+    resp2 = client.post(
+        f"/api/companies/{sub.pk}/archive/",
+        {"reason": "إغلاق الشركة"},
+        format="json",
+    )
+    assert resp2.status_code == 400
+    kinds2 = {b["kind"] for b in resp2.data["blockers"]}
+    assert "distribution" in kinds2
+
+    # Approve distribution -> unsettled entitlement blocks archive
+    d_resp = client.post(
+        "/api/distributions/approve/",
+        {"budget_id": budget.pk, "idempotency_key": "arch-dist-1"},
+        format="json",
+    )
+    assert d_resp.status_code in (200, 201)
+    budget.refresh_from_db()
+    dist = budget.company_result.distribution
+    resp3 = client.post(
+        f"/api/companies/{sub.pk}/archive/",
+        {"reason": "إغلاق الشركة"},
+        format="json",
+    )
+    assert resp3.status_code == 400
+    kinds3 = {b["kind"] for b in resp3.data["blockers"]}
+    assert "entitlement" in kinds3
+
+    # Settle entitlements, loan, and withdraw capital
+    for line in dist.lines.all():
+        for ent in line.entitlements.all():
+            record_entitlement_choice(
+                entitlement=ent,
+                withdraw_amount=ent.amount,
+                reinvest_amount=Decimal("0.00"),
+                decided_by=admin,
+            )
+            record_payment(
+                entitlement=ent,
+                amount=ent.amount,
+                paid_on=date(2026, 6, 15),
+                method="bank_transfer",
+                decision_ref="pay-settle",
+                created_by=admin,
+            )
+
+    record_loan_repayment(
+        loan=loan,
+        amount=Decimal("50000.00"),
+        repaid_on=date(2026, 6, 15),
+        decision_ref="loan-settle",
+        actor=admin,
+    )
+    withdraw_capital(
+        participation=part1,
+        amount=Decimal("500000.00"),
+        from_subsidiary=sub,
+        effective_on=date(2027, 1, 5),
+        decision_ref="cap-out",
+        performed_by=admin,
+    )
+
+    # Add an asset -> archive blocked until acknowledge_assets=True
+    asset = create_asset(
+        subsidiary=sub,
+        category="العتاد والتجهيزات",
+        name="آلة نجارة",
+        original_value=Decimal("100000.00"),
+        acquired_on=date(2026, 1, 1),
+        useful_life_years=4,
+        entered_by=admin,
+    )
+    approve_asset(asset=asset, approved_by=admin)
+
+    resp4 = client.post(
+        f"/api/companies/{sub.pk}/archive/",
+        {"reason": "إغلاق الشركة"},
+        format="json",
+    )
+    assert resp4.status_code == 400
+    assert resp4.data["blockers"][0]["kind"] == "asset_ack"
+    assert len(resp4.data["assets"]) == 1
+
+    # Acknowledge assets -> archive succeeds and records snapshot in AuditLog
+    resp5 = client.post(
+        f"/api/companies/{sub.pk}/archive/",
+        {"reason": "إغلاق نهائي وتصفية", "acknowledge_assets": True},
+        format="json",
+    )
+    assert resp5.status_code == 200
+    assert resp5.data["is_active"] is False
+
+    log = AuditLog.objects.filter(action="archive_company", object_id=sub.pk).latest("id")
+    assert log.new_value["assets_acknowledged"] is True
+    assert len(log.new_value["assets_snapshot"]) == 1

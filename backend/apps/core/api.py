@@ -1823,10 +1823,21 @@ def reports_view(request: Request, report_type: str) -> Response:
     return Response(data)
 
 
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def company_archive_check_view(request: Request, company_id: int) -> Response:
+    """Return archive readiness blockers and assets summary for a company (admin only)."""
+    from apps.companies.services import get_company_archive_readiness
+
+    sub = get_object_or_404(Company, pk=company_id)
+    return Response(get_company_archive_readiness(company=sub))
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsAdminRole])
 def company_archive_view(request: Request, company_id: int) -> Response:
     """Archive/deactivate a company instead of deleting it (admin only)."""
+    from apps.companies.exceptions import CompanyArchiveBlockedError
     from apps.companies.services import archive_company
 
     sub = get_object_or_404(Company, pk=company_id)
@@ -1834,10 +1845,20 @@ def company_archive_view(request: Request, company_id: int) -> Response:
         comp = archive_company(
             company=sub,
             actor=request.user,
-            reason=str(request.data.get("reason", "أرشفة شركة فرعية")),
+            reason=str(request.data.get("reason", "")),
             decision_ref=str(request.data.get("decision_ref", "")),
+            acknowledge_assets=bool(request.data.get("acknowledge_assets", False)),
         )
         return Response({"id": comp.pk, "is_active": comp.is_active})
+    except CompanyArchiveBlockedError as exc:
+        return Response(
+            {
+                "detail": str(exc),
+                "blockers": exc.blockers,
+                "assets": exc.assets,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     except (CoreDomainError, KeyError, ValueError) as exc:
         return _domain_error_response(exc)
 
