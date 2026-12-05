@@ -326,30 +326,46 @@ export const LoansScreen: React.FC<LoansScreenProps> = ({
                     {isAdmin && (
                       <td>
                         {l.status === "draft" && (
-                          <button
-                            type="button"
-                            className="btn btn-success"
-                            style={{ padding: "0.25rem 0.6rem", fontSize: "0.78rem" }}
-                            disabled={guard.isBusy(`loan-approve-${l.id}`)}
-                            onClick={() =>
-                              guard.run(`loan-approve-${l.id}`, async () => {
-                              clearMessages();
-                              try {
-                                await apiFetch(
-                                  `/api/loans/${l.id}/approve/`,
-                                  { method: "POST", body: JSON.stringify({}) },
-                                  token
-                                );
-                                setSuccessMsg("تم اعتماد السلفة بنجاح.");
-                                setLoans(await apiFetch("/api/loans/", {}, token));
-                              } catch (err: any) {
-                                setErrorMsg(err.message);
+                          <div>
+                            <button
+                              type="button"
+                              className="btn btn-success"
+                              style={{ padding: "0.25rem 0.6rem", fontSize: "0.78rem" }}
+                              disabled={
+                                guard.isBusy(`loan-approve-${l.id}`) ||
+                                l.lender_is_active === false ||
+                                l.borrower_is_active === false
                               }
-                              })
-                            }
-                          >
-                            اعتماد
-                          </button>
+                              title={
+                                l.lender_is_active === false || l.borrower_is_active === false
+                                  ? "إحدى الشركتين مؤرشفة — ألغِ الأرشفة أولاً"
+                                  : undefined
+                              }
+                              onClick={() =>
+                                guard.run(`loan-approve-${l.id}`, async () => {
+                                clearMessages();
+                                try {
+                                  await apiFetch(
+                                    `/api/loans/${l.id}/approve/`,
+                                    { method: "POST", body: JSON.stringify({}) },
+                                    token
+                                  );
+                                  setSuccessMsg("تم اعتماد السلفة بنجاح.");
+                                  setLoans(await apiFetch("/api/loans/", {}, token));
+                                } catch (err: any) {
+                                  setErrorMsg(err.message);
+                                }
+                                })
+                              }
+                            >
+                              اعتماد
+                            </button>
+                            {(l.lender_is_active === false || l.borrower_is_active === false) && (
+                              <div className="muted" style={{ fontSize: "0.76rem", marginTop: "0.2rem" }}>
+                                إحدى الشركتين مؤرشفة — ألغِ الأرشفة أولاً
+                              </div>
+                            )}
+                          </div>
                         )}
                       </td>
                     )}

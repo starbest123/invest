@@ -533,3 +533,82 @@ def test_draft_asset_blocks_archive_and_approve_asset_blocked_while_archived() -
     unarchive_company(company=sub, reason="إلغاء الأرشفة لاعتماد الأصل", actor=admin)
     approved = approve_asset(asset=asset, approved_by=admin)
     assert approved.approved_by_id == admin.pk
+
+
+@pytest.mark.django_db
+def test_approve_loan_blocked_while_archived_repayment_allowed_and_zakat_warning_omits_unarchived() -> None:
+    from django.utils import timezone as dj_tz
+    from apps.loans.exceptions import LoanValidationError
+
+    admin, fy, sub, other, _part1 = _bootstrap_archive_fixture()
+    set_rule(key="nisab", value="100000.00", effective_from=date(2026, 1, 1))
+    set_rule(key="zakat_rate", value="0.025", effective_from=date(2026, 1, 1))
+
+    # Active loan created before archiving
+    active_loan = create_intercompany_loan(
+        lender=other,
+        borrower=sub,
+        amount=Decimal("20000.00"),
+        loan_date=date(2026, 2, 1),
+        reason="سلفة قائمة",
+        decision_ref="loan-act",
+        entered_by=admin,
+    )
+    approve_loan(loan=active_loan, approved_by=admin)
+
+    # Draft loan created before archiving
+    draft_loan = create_intercompany_loan(
+        lender=sub,
+        borrower=other,
+        amount=Decimal("10000.00"),
+        loan_date=date(2026, 2, 15),
+        reason="سلفة مسودة",
+        decision_ref="loan-draft",
+        entered_by=admin,
+    )
+
+    # Archive `sub` inside FY 2026
+    sub.is_active = False
+    sub.archived_at = dj_tz.make_aware(dj_tz.datetime(2026, 6, 15, 12, 0))
+    sub.save(update_fields=["is_active", "archived_at"])
+
+    client = APIClient()
+    client.force_authenticate(user=admin)
+
+    # 1. /api/loans/ exposes lender_is_active / borrower_is_active
+    loans_resp = client.get("/api/loans/")
+    assert loans_resp.status_code == 200
+    draft_row = next(r for r in loans_resp.data if r["id"] == draft_loan.pk)
+    assert draft_row["lender_is_active"] is False
+    assert draft_row["borrower_is_active"] is True
+
+    # 2. approve_loan blocked while archived (service + API)
+    with pytest.raises(LoanValidationError, match="مؤرشفة"):
+        approve_loan(loan=draft_loan, approved_by=admin)
+
+    app_resp = client.post(f"/api/loans/{draft_loan.pk}/approve/", {}, format="json")
+    assert app_resp.status_code == 400
+    assert "مؤرشفة" in str(app_resp.data)
+
+    # 3. Loan repayment remains allowed while archived
+    rep = record_loan_repayment(
+        loan=active_loan,
+        repaid_on=date(2026, 7, 1),
+        amount=Decimal("5000.00"),
+        actor=admin,
+    )
+    assert rep.amount == Decimal("5000.00")
+
+    # 4. Zakat warning includes archived sub, then omits it after unarchive
+    z_resp1 = client.post("/api/zakat/", {"fiscal_year_id": fy.pk}, format="json")
+    assert z_resp1.status_code == 200
+    assert sub.name in z_resp1.data.get("warning", "")
+
+    unarchive_company(company=sub, reason="إلغاء الأرشفة لاعتماد السلفة", actor=admin)
+    z_resp2 = client.post("/api/zakat/", {"fiscal_year_id": fy.pk}, format="json")
+    assert z_resp2.status_code == 200
+    assert sub.name not in z_resp2.data.get("warning", "")
+
+    # 5. Unarchive restores approve_loan
+    approved_loan = approve_loan(loan=draft_loan, approved_by=admin)
+    assert approved_loan.status == "active"
