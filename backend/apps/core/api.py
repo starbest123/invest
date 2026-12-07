@@ -41,6 +41,7 @@ from apps.capital.services import (
     add_capital,
     allocate_capital,
     reallocate,
+    return_subsidiary_capital_to_parent,
     withdraw_capital,
 )
 from apps.companies.models import Company, Participation, Person
@@ -552,6 +553,24 @@ def capital_withdraw_view(request: Request) -> Response:
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsAdminRole])
+def capital_return_to_parent_view(request: Request) -> Response:
+    """Return all allocated capital of a subsidiary back to the parent unallocated pool (admin only)."""
+    try:
+        sub = get_object_or_404(Company, pk=int(request.data["subsidiary_id"]))
+        op = return_subsidiary_capital_to_parent(
+            subsidiary=sub,
+            effective_on=date.fromisoformat(str(request.data["effective_on"])),
+            decision_ref=str(request.data["decision_ref"]),
+            performed_by=request.user,
+            note=str(request.data.get("note", "")),
+        )
+        return Response({"operation_id": op.pk}, status=status.HTTP_201_CREATED)
+    except (CoreDomainError, KeyError, ValueError, InvalidOperation) as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsAdminRole])
 def capital_reallocate_view(request: Request) -> Response:
     """Reallocate capital between two subsidiaries (admin only)."""
     try:
@@ -562,6 +581,24 @@ def capital_reallocate_view(request: Request) -> Response:
             from_subsidiary=from_sub,
             to_subsidiary=to_sub,
             amount=amount,
+            effective_on=date.fromisoformat(str(request.data["effective_on"])),
+            decision_ref=str(request.data["decision_ref"]),
+            performed_by=request.user,
+            note=str(request.data.get("note", "")),
+        )
+        return Response({"operation_id": op.pk}, status=status.HTTP_201_CREATED)
+    except (CoreDomainError, KeyError, ValueError, InvalidOperation) as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def capital_return_to_parent_view(request: Request) -> Response:
+    """Return all allocated capital of a subsidiary back to the parent unallocated pool (admin only)."""
+    try:
+        sub = get_object_or_404(Company, pk=int(request.data["subsidiary_id"]))
+        op = return_subsidiary_capital_to_parent(
+            subsidiary=sub,
             effective_on=date.fromisoformat(str(request.data["effective_on"])),
             decision_ref=str(request.data["decision_ref"]),
             performed_by=request.user,

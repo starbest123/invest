@@ -69,6 +69,11 @@ urlpatterns = [
     path("api/capital/allocate/", api.capital_allocate_view, name="api-capital-allocate"),
     path("api/capital/withdraw/", api.capital_withdraw_view, name="api-capital-withdraw"),
     path("api/capital/reallocate/", api.capital_reallocate_view, name="api-capital-reallocate"),
+    path(
+        "api/capital/return-to-parent/",
+        api.capital_return_to_parent_view,
+        name="api-capital-return-to-parent",
+    ),
     path("api/budgets/", api.budgets_view, name="api-budgets"),
     path("api/budgets/<int:budget_id>/", api.budget_detail_view, name="api-budget-detail"),
     path("api/budgets/<int:budget_id>/preview/", api.budget_preview_view, name="api-budget-preview"),
