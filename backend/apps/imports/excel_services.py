@@ -124,9 +124,6 @@ def _cell_to_str(value: Any) -> str:
         return "1" if value else "0"
     if isinstance(value, int):
         return str(value)
-    if isinstance(value, float):
-        # Convert via str() to avoid binary float artifacts while keeping exact decimal text
-        return str(Decimal(str(value)))
     return str(value).strip()
 
 
