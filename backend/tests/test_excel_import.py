@@ -319,3 +319,366 @@ def test_excel_commit_capital_opening_atomic_and_rollback_on_error():
     assert get_pool_balance() == Decimal("700000.00")
     verify_capital_balance()
     assert Participation.objects.filter(person__full_name="مستثمر جديد").exists()
+
+
+def _make_multi_sheet_xlsx(sheets_spec: list[tuple[str, list[str], list[list[object]]]]) -> BytesIO:
+    wb = Workbook()
+    first = True
+    for title, headers, rows in sheets_spec:
+        ws = wb.active if first else wb.create_sheet()
+        first = False
+        assert ws is not None
+        ws.title = title
+        if headers:
+            ws.append(headers)
+        for row in rows:
+            ws.append(row)
+    buf = BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    buf.name = "multi_import.xlsx"
+    return buf
+
+
+@pytest.mark.django_db
+def test_excel_parse_multi_sheet_ignores_reference_and_empty_sheets():
+    admin = _make_admin("admin_multi_parse")
+    xlsx = _make_multi_sheet_xlsx(
+        [
+            ("الشركات", ["اسم الشركة", "النوع (أم/فرعية)", "تاريخ التأسيس", "القطاع", "حصة الجهد", "حصة المال"], [["Tirget", "فرعية", "2024-01-01", "تسويق", "65%", "35%"]]),
+            ("المشاركون", ["الاسم الكامل", "نوع المشاركة", "تاريخ البدء", "الهاتف"], [["سالم عمر", "جهد ومال", "2025-01-01", "0550000001"]]),
+            ("ورقة_فارغة", [], []),
+            ("نسب الجهد", ["الشركة الفرعية", "المشارك", "نسبة الجهد", "تاريخ السريان"], []),
+            ("المرجع_الحالي", ["النوع", "المعرف", "الاسم"], [["شركة", 1, "KDS"]]),
+        ]
+    )
+
+    client = APIClient()
+    client.force_authenticate(user=admin)
+    resp = client.post("/api/imports/excel/parse/", {"file": xlsx}, format="multipart")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    parsed_names = [s["sheet_name"] for s in data["parsed_sheets"]]
+    assert "المرجع_الحالي" not in parsed_names
+    assert "ورقة_فارغة" not in parsed_names
+    assert parsed_names == ["الشركات", "المشاركون", "نسب الجهد"]
+
+    by_name = {s["sheet_name"]: s for s in data["parsed_sheets"]}
+    assert by_name["الشركات"]["detected_target_type"] == "companies"
+    assert by_name["الشركات"]["has_data"] is True
+    assert len(by_name["الشركات"]["row_suggestions"]) == 1
+    assert by_name["المشاركون"]["detected_target_type"] == "participants"
+    assert by_name["المشاركون"]["has_data"] is True
+    assert by_name["نسب الجهد"]["detected_target_type"] == "effort_assignments"
+    assert by_name["نسب الجهد"]["has_data"] is False
+
+
+@pytest.mark.django_db
+def test_excel_commit_multi_sheet_4_sheets_atomic_and_cross_sheet_linking():
+    admin = _make_admin("admin_multi_commit")
+    create_fiscal_year(year=2026, created_by=admin)
+    create_company(
+        name="KDS الأم",
+        founded_on=date(2020, 1, 1),
+        company_type=Company.CompanyType.PARENT,
+        actor=admin,
+    )
+
+    client = APIClient()
+    client.force_authenticate(user=admin)
+
+    # Intentionally pass sheets out of logical order (capital_opening first, companies last)
+    # to verify backend sorts and executes: companies -> participants -> effort_assignments -> capital_opening
+    payload = {
+        "decision_ref": "DEC-MULTI-2026",
+        "file_name": "full_4_sheets.xlsx",
+        "sheets": [
+            {
+                "sheet_name": "رأس المال والتخصيص",
+                "target_type": "capital_opening",
+                "column_mapping": {
+                    "participant": "المشارك",
+                    "subsidiary": "الشركة الفرعية",
+                    "amount": "المبلغ",
+                    "effective_on": "تاريخ السريان",
+                    "decision_ref": "",
+                },
+                "row_mappings": [
+                    {
+                        "row_index": 2,
+                        "action": "link",
+                        "target_id": "temp:المشاركون:2",
+                        "subsidiary_id": "temp:الشركات:2",
+                    },
+                    {
+                        "row_index": 3,
+                        "action": "link",
+                        "target_id": "temp:المشاركون:3",
+                        "subsidiary_id": None,
+                    },
+                ],
+                "rows": [
+                    {
+                        "row_index": 2,
+                        "raw": {
+                            "المشارك": "شريك جهد ومال",
+                            "الشركة الفرعية": "Phonist",
+                            "المبلغ": "600000.00",
+                            "تاريخ السريان": "2026-01-01",
+                        },
+                    },
+                    {
+                        "row_index": 3,
+                        "raw": {
+                            "المشارك": "مستثمر مالي",
+                            "الشركة الفرعية": "غير مخصّص",
+                            "المبلغ": "400000.00",
+                            "تاريخ السريان": "2026-01-01",
+                        },
+                    },
+                ],
+            },
+            {
+                "sheet_name": "نسب الجهد",
+                "target_type": "effort_assignments",
+                "column_mapping": {
+                    "subsidiary": "الشركة الفرعية",
+                    "participant": "المشارك",
+                    "effort_ratio": "نسبة الجهد",
+                    "effective_from": "تاريخ السريان",
+                    "decision_ref": "",
+                },
+                "row_mappings": [
+                    {
+                        "row_index": 2,
+                        "action": "create_new",
+                        "target_id": None,
+                        "subsidiary_id": "temp:الشركات:2",
+                        "participation_id": "temp:المشاركون:2",
+                    }
+                ],
+                "rows": [
+                    {
+                        "row_index": 2,
+                        "raw": {
+                            "الشركة الفرعية": "Phonist",
+                            "المشارك": "شريك جهد ومال",
+                            "نسبة الجهد": "100%",
+                            "تاريخ السريان": "2026-01-01",
+                        },
+                    }
+                ],
+            },
+            {
+                "sheet_name": "المشاركون",
+                "target_type": "participants",
+                "column_mapping": {
+                    "full_name": "الاسم الكامل",
+                    "kind": "نوع المشاركة",
+                    "started_on": "تاريخ البدء",
+                    "phone": "الهاتف",
+                },
+                "row_mappings": [
+                    {"row_index": 2, "action": "create_new", "target_id": None},
+                    {"row_index": 3, "action": "create_new", "target_id": None},
+                ],
+                "rows": [
+                    {
+                        "row_index": 2,
+                        "raw": {
+                            "الاسم الكامل": "شريك جهد ومال",
+                            "نوع المشاركة": "جهد ومال",
+                            "تاريخ البدء": "2026-01-01",
+                            "الهاتف": "0551112233",
+                        },
+                    },
+                    {
+                        "row_index": 3,
+                        "raw": {
+                            "الاسم الكامل": "مستثمر مالي",
+                            "نوع المشاركة": "مال فقط",
+                            "تاريخ البدء": "2026-01-01",
+                            "الهاتف": "",
+                        },
+                    },
+                ],
+            },
+            {
+                "sheet_name": "الشركات",
+                "target_type": "companies",
+                "column_mapping": {
+                    "name": "اسم الشركة",
+                    "company_type": "النوع",
+                    "founded_on": "تاريخ التأسيس",
+                    "sector": "القطاع",
+                    "effort_share": "حصة الجهد",
+                    "money_share": "حصة المال",
+                },
+                "row_mappings": [{"row_index": 2, "action": "create_new", "target_id": None}],
+                "rows": [
+                    {
+                        "row_index": 2,
+                        "raw": {
+                            "اسم الشركة": "Phonist",
+                            "النوع": "فرعية",
+                            "تاريخ التأسيس": "2023-01-01",
+                            "القطاع": "تجارة",
+                            "حصة الجهد": "65%",
+                            "حصة المال": "35%",
+                        },
+                    }
+                ],
+            },
+        ],
+    }
+
+    resp = client.post("/api/imports/excel/commit/", payload, format="json")
+    assert resp.status_code == 201
+    res = resp.json()
+    assert res["target_type"] == "multi"
+    assert res["created_count"] == 4  # 1 company + 2 participants + 1 effort assignment
+    assert res["linked_count"] == 2   # 2 capital_opening rows linked to temp participants
+
+    phonist = Company.objects.get(name="Phonist")
+    assert CompanySplit.objects.filter(subsidiary=phonist, effort_share=Decimal("0.65000000")).exists()
+    assert EffortAssignment.objects.filter(subsidiary=phonist, effort_ratio=Decimal("1.00000000")).count() == 1
+    assert get_pool_balance() == Decimal("1000000.00")
+    verify_capital_balance()
+    assert AuditLog.objects.filter(action="excel_import_commit", decision_ref="DEC-MULTI-2026").exists()
+
+
+@pytest.mark.django_db
+def test_excel_commit_multi_sheet_atomic_rollback_on_last_capital_row_failure():
+    admin = _make_admin("admin_multi_rb")
+    create_fiscal_year(year=2026, created_by=admin)
+    create_company(
+        name="KDS الأم",
+        founded_on=date(2020, 1, 1),
+        company_type=Company.CompanyType.PARENT,
+        actor=admin,
+    )
+
+    client = APIClient()
+    client.force_authenticate(user=admin)
+
+    # 4 sheets where the LAST row in capital_opening fails (invalid subsidiary)
+    payload = {
+        "decision_ref": "DEC-RB-2026",
+        "sheets": [
+            {
+                "sheet_name": "الشركات",
+                "target_type": "companies",
+                "column_mapping": {
+                    "name": "اسم الشركة",
+                    "company_type": "النوع",
+                    "founded_on": "تاريخ التأسيس",
+                },
+                "row_mappings": [{"row_index": 2, "action": "create_new", "target_id": None}],
+                "rows": [
+                    {
+                        "row_index": 2,
+                        "raw": {"اسم الشركة": "شركة لن تحفظ", "النوع": "فرعية", "تاريخ التأسيس": "2024-01-01"},
+                    }
+                ],
+            },
+            {
+                "sheet_name": "المشاركون",
+                "target_type": "participants",
+                "column_mapping": {
+                    "full_name": "الاسم الكامل",
+                    "kind": "نوع المشاركة",
+                    "started_on": "تاريخ البدء",
+                },
+                "row_mappings": [{"row_index": 2, "action": "create_new", "target_id": None}],
+                "rows": [
+                    {
+                        "row_index": 2,
+                        "raw": {"الاسم الكامل": "مشارك لن يحفظ", "نوع المشاركة": "جهد ومال", "تاريخ البدء": "2026-01-01"},
+                    }
+                ],
+            },
+            {
+                "sheet_name": "نسب الجهد",
+                "target_type": "effort_assignments",
+                "column_mapping": {
+                    "subsidiary": "الشركة الفرعية",
+                    "participant": "المشارك",
+                    "effort_ratio": "نسبة الجهد",
+                    "effective_from": "تاريخ السريان",
+                },
+                "row_mappings": [
+                    {
+                        "row_index": 2,
+                        "action": "create_new",
+                        "target_id": None,
+                        "subsidiary_id": "temp:الشركات:2",
+                        "participation_id": "temp:المشاركون:2",
+                    }
+                ],
+                "rows": [
+                    {
+                        "row_index": 2,
+                        "raw": {
+                            "الشركة الفرعية": "شركة لن تحفظ",
+                            "المشارك": "مشارك لن يحفظ",
+                            "نسبة الجهد": "100%",
+                            "تاريخ السريان": "2026-01-01",
+                        },
+                    }
+                ],
+            },
+            {
+                "sheet_name": "رأس المال والتخصيص",
+                "target_type": "capital_opening",
+                "column_mapping": {
+                    "participant": "المشارك",
+                    "subsidiary": "الشركة الفرعية",
+                    "amount": "المبلغ",
+                    "effective_on": "تاريخ السريان",
+                },
+                "row_mappings": [
+                    {
+                        "row_index": 2,
+                        "action": "link",
+                        "target_id": "temp:المشاركون:2",
+                        "subsidiary_id": "temp:الشركات:2",
+                    },
+                    {
+                        "row_index": 3,
+                        "action": "link",
+                        "target_id": "temp:المشاركون:2",
+                        "subsidiary_id": None,
+                    },
+                ],
+                "rows": [
+                    {
+                        "row_index": 2,
+                        "raw": {
+                            "المشارك": "مشارك لن يحفظ",
+                            "الشركة الفرعية": "شركة لن تحفظ",
+                            "المبلغ": "300000.00",
+                            "تاريخ السريان": "2026-01-01",
+                        },
+                    },
+                    {
+                        "row_index": 3,
+                        "raw": {
+                            "المشارك": "مشارك لن يحفظ",
+                            "الشركة الفرعية": "فرعية وهمية غير موجودة",
+                            "المبلغ": "100000.00",
+                            "تاريخ السريان": "2026-01-01",
+                        },
+                    },
+                ],
+            },
+        ],
+    }
+
+    resp = client.post("/api/imports/excel/commit/", payload, format="json")
+    assert resp.status_code == 400
+    assert not Company.objects.filter(name="شركة لن تحفظ").exists()
+    assert not Participation.objects.filter(person__full_name="مشارك لن يحفظ").exists()
+    assert EffortAssignment.objects.count() == 0
+    assert CapitalMovement.objects.count() == 0
+    assert AllocationMovement.objects.count() == 0

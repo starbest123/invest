@@ -72,6 +72,13 @@ SHEET_TITLES: dict[str, str] = {
     "capital_opening": "رأس المال والتخصيص",
 }
 
+SHEET_EXECUTION_ORDER: dict[str, int] = {
+    "companies": 0,
+    "participants": 1,
+    "effort_assignments": 2,
+    "capital_opening": 3,
+}
+
 FIELD_ALIASES: dict[str, set[str]] = {
     "name": {"اسم الشركة", "الشركة", "الاسم التجاري", "name", "company", "company_name"},
     "company_type": {"النوع", "نوع الشركة", "النوع (أم/فرعية)", "company_type", "type"},
@@ -319,44 +326,63 @@ def _match_by_name(
     return None, "new", "لم يُعثر على سجل مطابق في القاعدة"
 
 
-def parse_excel_workbook(
-    *,
-    file_obj: Any,
-    sheet_name: str | None = None,
-    target_type: str | None = None,
-) -> dict[str, Any]:
-    """Read-only parse of an .xlsx file returning sheets, columns, column suggestions, and row match suggestions."""
-    if target_type and target_type not in TARGET_FIELDS:
-        raise ImportValidationError(f"نوع البيانات المستهدف غير صالح: {target_type}")
+def _build_db_records(
+    resolved_target: str,
+    companies: list[Company],
+    participations: list[Participation],
+    effort_assignments: list[EffortAssignment],
+) -> list[dict[str, Any]]:
+    if resolved_target == "companies":
+        return [
+            {
+                "id": c.pk,
+                "label": f"{c.name} ({'أم' if c.type == Company.CompanyType.PARENT else 'فرعية'})",
+                "name": c.name,
+                "company_type": c.type,
+            }
+            for c in companies
+        ]
+    if resolved_target == "participants":
+        return [
+            {
+                "id": p.pk,
+                "label": f"{p.person.full_name} ({p.get_kind_display()})",
+                "full_name": p.person.full_name,
+                "kind": p.kind,
+            }
+            for p in participations
+        ]
+    if resolved_target == "effort_assignments":
+        return [
+            {
+                "id": ea.pk,
+                "label": f"{ea.subsidiary.name} — {ea.participation.person.full_name} ({(ea.effort_ratio * 100).normalize()}%)",
+                "subsidiary_id": ea.subsidiary_id,
+                "participation_id": ea.participation_id,
+            }
+            for ea in effort_assignments
+        ]
+    if resolved_target == "capital_opening":
+        return [
+            {
+                "id": p.pk,
+                "label": f"{p.person.full_name} ({p.get_kind_display()})",
+                "full_name": p.person.full_name,
+                "kind": p.kind,
+            }
+            for p in participations
+        ]
+    return []
 
-    try:
-        wb = load_workbook(file_obj, data_only=True, read_only=True)
-    except Exception as exc:
-        raise ImportValidationError(
-            "تعذر قراءة ملف Excel. تأكد من رفع ملف صالح بصيغة .xlsx."
-        ) from exc
 
-    try:
-        sheets = list(wb.sheetnames)
-        if not sheets:
-            raise ImportValidationError("ملف Excel لا يحتوي على أي أوراق عمل.")
-
-        selected_sheet = sheet_name if sheet_name in sheets else None
-        if selected_sheet is None and target_type:
-            expected_title = SHEET_TITLES[target_type]
-            if expected_title in sheets:
-                selected_sheet = expected_title
-        if selected_sheet is None:
-            non_ref = [s for s in sheets if s != "المرجع_الحالي"]
-            selected_sheet = non_ref[0] if non_ref else sheets[0]
-
-        ws = wb[selected_sheet]
-        raw_rows = list(ws.iter_rows(values_only=True))
-    finally:
-        wb.close()
-
-    resolved_target = _detect_target_type(selected_sheet, target_type)
-
+def _parse_sheet_rows(
+    raw_rows: list[tuple[Any, ...]],
+    resolved_target: str,
+    company_candidates: list[tuple[int, str]],
+    sub_candidates: list[tuple[int, str]],
+    part_candidates: list[tuple[int, str]],
+    effort_assignments: list[EffortAssignment],
+) -> dict[str, Any] | None:
     header_idx: int | None = None
     columns: list[str] = []
     for idx, row_vals in enumerate(raw_rows):
@@ -375,66 +401,9 @@ def parse_excel_workbook(
             break
 
     if header_idx is None or not columns:
-        raise ImportValidationError(f"الورقة '{selected_sheet}' فارغة ولا تحتوي على صف عناوين.")
+        return None
 
     suggested_mapping = _suggest_column_mapping(columns, resolved_target)
-
-    # Load DB reference lists (read-only)
-    companies = list(Company.objects.order_by("type", "id"))
-    subsidiaries = [c for c in companies if c.type == Company.CompanyType.SUBSIDIARY]
-    participations = list(Participation.objects.select_related("person").order_by("id"))
-    effort_assignments = list(
-        EffortAssignment.objects.select_related("subsidiary", "participation__person")
-        .filter(effective_to__isnull=True)
-        .order_by("subsidiary_id", "id")
-    )
-
-    company_candidates = [(c.pk, c.name) for c in companies]
-    sub_candidates = [(c.pk, c.name) for c in subsidiaries]
-    part_candidates = [(p.pk, p.person.full_name) for p in participations]
-
-    db_records: list[dict[str, Any]] = []
-    if resolved_target == "companies":
-        db_records = [
-            {
-                "id": c.pk,
-                "label": f"{c.name} ({'أم' if c.type == Company.CompanyType.PARENT else 'فرعية'})",
-                "name": c.name,
-                "company_type": c.type,
-            }
-            for c in companies
-        ]
-    elif resolved_target == "participants":
-        db_records = [
-            {
-                "id": p.pk,
-                "label": f"{p.person.full_name} ({p.get_kind_display()})",
-                "full_name": p.person.full_name,
-                "kind": p.kind,
-            }
-            for p in participations
-        ]
-    elif resolved_target == "effort_assignments":
-        db_records = [
-            {
-                "id": ea.pk,
-                "label": f"{ea.subsidiary.name} — {ea.participation.person.full_name} ({(ea.effort_ratio * 100).normalize()}%)",
-                "subsidiary_id": ea.subsidiary_id,
-                "participation_id": ea.participation_id,
-            }
-            for ea in effort_assignments
-        ]
-    elif resolved_target == "capital_opening":
-        db_records = [
-            {
-                "id": p.pk,
-                "label": f"{p.person.full_name} ({p.get_kind_display()})",
-                "full_name": p.person.full_name,
-                "kind": p.kind,
-            }
-            for p in participations
-        ]
-
     parsed_rows: list[dict[str, Any]] = []
     for offset, row_vals in enumerate(raw_rows[header_idx + 1 :], start=header_idx + 2):
         cells = [_cell_to_str(row_vals[i] if i < len(row_vals) else None) for i in range(len(columns))]
@@ -532,15 +501,125 @@ def parse_excel_workbook(
         )
 
     return {
+        "columns": columns,
+        "suggested_mapping": suggested_mapping,
+        "rows": parsed_rows,
+    }
+
+
+def parse_excel_workbook(
+    *,
+    file_obj: Any,
+    sheet_name: str | None = None,
+    target_type: str | None = None,
+) -> dict[str, Any]:
+    """Read-only parse of an .xlsx file returning all importable sheets, columns, and row match suggestions."""
+    if target_type and target_type not in TARGET_FIELDS:
+        raise ImportValidationError(f"نوع البيانات المستهدف غير صالح: {target_type}")
+
+    try:
+        wb = load_workbook(file_obj, data_only=True, read_only=True)
+    except Exception as exc:
+        raise ImportValidationError(
+            "تعذر قراءة ملف Excel. تأكد من رفع ملف صالح بصيغة .xlsx."
+        ) from exc
+
+    raw_rows_by_sheet: dict[str, list[tuple[Any, ...]]] = {}
+    try:
+        sheets = list(wb.sheetnames)
+        if not sheets:
+            raise ImportValidationError("ملف Excel لا يحتوي على أي أوراق عمل.")
+
+        selected_sheet = sheet_name if sheet_name in sheets else None
+        if selected_sheet is None and target_type:
+            expected_title = SHEET_TITLES[target_type]
+            if expected_title in sheets:
+                selected_sheet = expected_title
+        if selected_sheet is None:
+            non_ref = [s for s in sheets if _normalize_text(s) != _normalize_text("المرجع_الحالي")]
+            selected_sheet = non_ref[0] if non_ref else sheets[0]
+
+        ref_norm = _normalize_text("المرجع_الحالي")
+        for s_name in sheets:
+            if s_name == selected_sheet or _normalize_text(s_name) != ref_norm:
+                raw_rows_by_sheet[s_name] = list(wb[s_name].iter_rows(values_only=True))
+    finally:
+        wb.close()
+
+    resolved_target = _detect_target_type(selected_sheet, target_type)
+
+    # Load DB reference lists (read-only)
+    companies = list(Company.objects.order_by("type", "id"))
+    subsidiaries = [c for c in companies if c.type == Company.CompanyType.SUBSIDIARY]
+    participations = list(Participation.objects.select_related("person").order_by("id"))
+    effort_assignments = list(
+        EffortAssignment.objects.select_related("subsidiary", "participation__person")
+        .filter(effective_to__isnull=True)
+        .order_by("subsidiary_id", "id")
+    )
+
+    company_candidates = [(c.pk, c.name) for c in companies]
+    sub_candidates = [(c.pk, c.name) for c in subsidiaries]
+    part_candidates = [(p.pk, p.person.full_name) for p in participations]
+
+    selected_parsed = _parse_sheet_rows(
+        raw_rows_by_sheet[selected_sheet],
+        resolved_target,
+        company_candidates,
+        sub_candidates,
+        part_candidates,
+        effort_assignments,
+    )
+    if selected_parsed is None:
+        raise ImportValidationError(f"الورقة '{selected_sheet}' فارغة ولا تحتوي على صف عناوين.")
+
+    parsed_sheets: list[dict[str, Any]] = []
+    ref_norm = _normalize_text("المرجع_الحالي")
+    for s_name in sheets:
+        if _normalize_text(s_name) == ref_norm:
+            continue
+        if s_name == selected_sheet:
+            s_target = resolved_target
+            s_parsed = selected_parsed
+        else:
+            s_target = _detect_target_type(s_name, None)
+            s_parsed = _parse_sheet_rows(
+                raw_rows_by_sheet[s_name],
+                s_target,
+                company_candidates,
+                sub_candidates,
+                part_candidates,
+                effort_assignments,
+            )
+        if s_parsed is None:
+            continue
+        parsed_sheets.append(
+            {
+                "sheet_name": s_name,
+                "detected_target_type": s_target,
+                "target_type": s_target,
+                "target_fields": TARGET_FIELDS[s_target],
+                "columns": s_parsed["columns"],
+                "suggested_column_mapping": s_parsed["suggested_mapping"],
+                "suggested_mapping": s_parsed["suggested_mapping"],
+                "rows": s_parsed["rows"],
+                "row_suggestions": s_parsed["rows"],
+                "db_records": _build_db_records(s_target, companies, participations, effort_assignments),
+                "has_data": len(s_parsed["rows"]) > 0,
+            }
+        )
+
+    return {
         "sheets": sheets,
         "selected_sheet": selected_sheet,
         "target_type": resolved_target,
         "target_fields": TARGET_FIELDS[resolved_target],
         "all_target_fields": TARGET_FIELDS,
-        "columns": columns,
-        "suggested_mapping": suggested_mapping,
-        "rows": parsed_rows,
-        "db_records": db_records,
+        "columns": selected_parsed["columns"],
+        "suggested_mapping": selected_parsed["suggested_mapping"],
+        "rows": selected_parsed["rows"],
+        "db_records": _build_db_records(resolved_target, companies, participations, effort_assignments),
+        "parsed_sheets": parsed_sheets,
         "reference_data": {
             "subsidiaries": [{"id": s.pk, "name": s.name, "is_active": s.is_active} for s in subsidiaries],
             "participants": [{"id": p.pk, "full_name": p.person.full_name, "kind": p.kind} for p in participations],
@@ -548,30 +627,93 @@ def parse_excel_workbook(
     }
 
 
-@transaction.atomic
-def commit_excel_import(
+def _resolve_company_ref(
+    ref_val: Any,
+    raw_name: str,
+    batch_ctx: dict[str, Any],
+    *,
+    subsidiary_only: bool = False,
+) -> Company | None:
+    if ref_val is not None and str(ref_val).strip():
+        s_val = str(ref_val).strip()
+        if s_val.startswith("temp:"):
+            store = batch_ctx["subs_by_ref"] if subsidiary_only else batch_ctx["companies_by_ref"]
+            return store.get(s_val)
+        try:
+            pk = int(s_val)
+        except (TypeError, ValueError):
+            return None
+        qs = Company.objects.filter(pk=pk)
+        if subsidiary_only:
+            qs = qs.filter(type=Company.CompanyType.SUBSIDIARY)
+        return qs.first()
+
+    norm = _normalize_text(raw_name)
+    if not norm:
+        return None
+    norm_store = batch_ctx["subs_by_norm_name"] if subsidiary_only else batch_ctx["companies_by_norm_name"]
+    if norm in norm_store:
+        return norm_store[norm]
+    qs = Company.objects.filter(name__iexact=raw_name.strip())
+    if subsidiary_only:
+        qs = qs.filter(type=Company.CompanyType.SUBSIDIARY)
+    return qs.first()
+
+
+def _resolve_participation_ref(
+    ref_val: Any,
+    raw_name: str,
+    batch_ctx: dict[str, Any],
+) -> Participation | None:
+    if ref_val is not None and str(ref_val).strip():
+        s_val = str(ref_val).strip()
+        if s_val.startswith("temp:"):
+            return batch_ctx["parts_by_ref"].get(s_val)
+        try:
+            pk = int(s_val)
+        except (TypeError, ValueError):
+            return None
+        return Participation.objects.select_related("person").filter(pk=pk).first()
+
+    norm = _normalize_text(raw_name)
+    if not norm:
+        return None
+    if norm in batch_ctx["parts_by_norm_name"]:
+        return batch_ctx["parts_by_norm_name"][norm]
+    part = Participation.objects.select_related("person").filter(
+        person__full_name__iexact=raw_name.strip(), ended_on__isnull=True
+    ).first()
+    if part is not None:
+        return part
+    return Participation.objects.select_related("person").filter(person__full_name__iexact=raw_name.strip()).first()
+
+
+def _execute_sheet_import(
     *,
     target_type: str,
     column_mapping: dict[str, str],
     row_mappings: list[dict[str, Any]],
     rows: list[dict[str, Any]],
-    decision_ref: str = "",
-    file_name: str = "excel_import.xlsx",
-    imported_by: Any = None,
-) -> dict[str, Any]:
-    """Atomically validate and commit mapped Excel rows using domain services."""
+    base_ref: str,
+    imported_by: Any,
+    batch_ctx: dict[str, Any],
+    sheet_name: str = "",
+) -> dict[str, int]:
+    """Validate and execute a single sheet's mapped rows inside an active atomic transaction."""
     if target_type not in TARGET_FIELDS:
         raise ImportValidationError(f"نوع البيانات المستهدف غير صالح: {target_type}")
 
+    sheet_prefix = f"ورقة '{sheet_name}': " if sheet_name else ""
+
     for field in TARGET_FIELDS[target_type]:
         if field["required"] and not str(column_mapping.get(field["key"], "")).strip():
-            raise ImportValidationError(f"يجب ربط العمود الإلزامي: '{field['label']}'.")
+            raise ImportValidationError(f"{sheet_prefix}يجب ربط العمود الإلزامي: '{field['label']}'.")
 
     mapping_by_row: dict[int, dict[str, Any]] = {}
     for rm in row_mappings:
         r_idx = int(rm["row_index"])
         if r_idx in mapping_by_row:
-            raise ImportValidationError(f"تكرار ربط الصف رقم {r_idx}.")
+            raise ImportValidationError(f"{sheet_prefix}تكرار ربط الصف رقم {r_idx}.")
         mapping_by_row[r_idx] = rm
 
     active_rows: list[tuple[int, dict[str, Any], dict[str, Any]]] = []
@@ -579,18 +721,16 @@ def commit_excel_import(
         r_idx = int(row["row_index"])
         rm = mapping_by_row.get(r_idx)
         if rm is None:
-            raise ImportValidationError(f"الصف {r_idx} لا يحتوي على قرار ربط.")
+            raise ImportValidationError(f"{sheet_prefix}الصف {r_idx} لا يحتوي على قرار ربط.")
         action = str(rm.get("action", "")).strip()
         if action not in {"link", "create_new", "ignore"}:
-            raise ImportValidationError(f"الصف {r_idx}: إجراء الربط '{action}' غير صالح.")
+            raise ImportValidationError(f"{sheet_prefix}الصف {r_idx}: إجراء الربط '{action}' غير صالح.")
         if action == "ignore":
             continue
         active_rows.append((r_idx, dict(row.get("raw") or {}), rm))
 
     if not active_rows:
-        raise ImportValidationError("لا توجد صفوف فعّالة للاستيراد (كل الصفوف متجاهلة أو فارغة).")
-
-    base_ref = decision_ref.strip() or f"EXCEL-{target_type.upper()}-{date.today().isoformat()}"
+        raise ImportValidationError(f"{sheet_prefix}لا توجد صفوف فعّالة للاستيراد (كل الصفوف متجاهلة أو فارغة).")
 
     def val(raw: dict[str, Any], field_key: str) -> str:
         col = column_mapping.get(field_key, "")
@@ -606,7 +746,7 @@ def commit_excel_import(
             action = rm["action"]
             name = val(raw, "name")
             if not name:
-                raise ImportValidationError(f"الصف {r_idx}: اسم الشركة مطلوب.")
+                raise ImportValidationError(f"{sheet_prefix}الصف {r_idx}: اسم الشركة مطلوب.")
             ctype = _parse_company_type(val(raw, "company_type"), r_idx)
             sector = val(raw, "sector")
             founded_on = _parse_date(val(raw, "founded_on"), "تاريخ التأسيس", r_idx)
@@ -616,14 +756,14 @@ def commit_excel_import(
             if action == "link":
                 target_id = rm.get("target_id")
                 if not target_id:
-                    raise ImportValidationError(f"الصف {r_idx}: يجب اختيار الشركة المراد ربطها.")
+                    raise ImportValidationError(f"{sheet_prefix}الصف {r_idx}: يجب اختيار الشركة المراد ربطها.")
                 tid = int(target_id)
                 if tid in seen_targets:
-                    raise ImportValidationError(f"تضارب في الربط: تم ربط أكثر من صف بالشركة #{tid}.")
+                    raise ImportValidationError(f"{sheet_prefix}تضارب في الربط: تم ربط أكثر من صف بالشركة #{tid}.")
                 seen_targets.add(tid)
                 company = Company.objects.filter(pk=tid).first()
                 if company is None:
-                    raise ImportValidationError(f"الصف {r_idx}: الشركة #{tid} غير موجودة.")
+                    raise ImportValidationError(f"{sheet_prefix}الصف {r_idx}: الشركة #{tid} غير موجودة.")
                 if sector and sector != company.sector:
                     old_sector = company.sector
                     company.sector = sector
@@ -643,7 +783,7 @@ def commit_excel_import(
             else:
                 if Company.objects.filter(name__iexact=name).exists():
                     raise ImportValidationError(
-                        f"الصف {r_idx}: الشركة '{name}' موجودة مسبقاً؛ اختر ربطها بالسجل الموجود بدلاً من إنشاء سجل جديد."
+                        f"{sheet_prefix}الصف {r_idx}: الشركة '{name}' موجودة مسبقاً؛ اختر ربطها بالسجل الموجود بدلاً من إنشاء سجل جديد."
                     )
                 company = create_company(
                     name=name,
@@ -654,6 +794,14 @@ def commit_excel_import(
                     decision_ref=base_ref,
                 )
                 created_count += 1
+
+            batch_ctx["companies_by_norm_name"][_normalize_text(company.name)] = company
+            if sheet_name:
+                batch_ctx["companies_by_ref"][f"temp:{sheet_name}:{r_idx}"] = company
+            if company.type == Company.CompanyType.SUBSIDIARY:
+                batch_ctx["subs_by_norm_name"][_normalize_text(company.name)] = company
+                if sheet_name:
+                    batch_ctx["subs_by_ref"][f"temp:{sheet_name}:{r_idx}"] = company
 
             if (eff_raw or mon_raw) and company.type == Company.CompanyType.SUBSIDIARY:
                 eff_dec = _parse_ratio(eff_raw, "حصة الجهد", r_idx)
@@ -673,7 +821,7 @@ def commit_excel_import(
             action = rm["action"]
             full_name = val(raw, "full_name")
             if not full_name:
-                raise ImportValidationError(f"الصف {r_idx}: الاسم الكامل مطلوب.")
+                raise ImportValidationError(f"{sheet_prefix}الصف {r_idx}: الاسم الكامل مطلوب.")
             kind = _parse_participation_kind(val(raw, "kind"), r_idx)
             started_on = _parse_date(val(raw, "started_on"), "تاريخ البدء", r_idx)
             phone = val(raw, "phone")
@@ -681,14 +829,14 @@ def commit_excel_import(
             if action == "link":
                 target_id = rm.get("target_id")
                 if not target_id:
-                    raise ImportValidationError(f"الصف {r_idx}: يجب اختيار المشارك المراد ربطه.")
+                    raise ImportValidationError(f"{sheet_prefix}الصف {r_idx}: يجب اختيار المشارك المراد ربطه.")
                 tid = int(target_id)
                 if tid in seen_targets:
-                    raise ImportValidationError(f"تضارب في الربط: تم ربط أكثر من صف بالمشارك #{tid}.")
+                    raise ImportValidationError(f"{sheet_prefix}تضارب في الربط: تم ربط أكثر من صف بالمشارك #{tid}.")
                 seen_targets.add(tid)
                 part = Participation.objects.select_related("person").filter(pk=tid).first()
                 if part is None:
-                    raise ImportValidationError(f"الصف {r_idx}: المشارك #{tid} غير موجود.")
+                    raise ImportValidationError(f"{sheet_prefix}الصف {r_idx}: المشارك #{tid} غير موجود.")
                 if phone and phone != part.person.phone:
                     old_phone = part.person.phone
                     part.person.phone = phone
@@ -708,10 +856,10 @@ def commit_excel_import(
             else:
                 if Participation.objects.filter(person__full_name__iexact=full_name, ended_on__isnull=True).exists():
                     raise ImportValidationError(
-                        f"الصف {r_idx}: المشارك '{full_name}' موجود مسبقاً؛ اختر ربطه بالسجل الموجود بدلاً من إنشاء سجل جديد."
+                        f"{sheet_prefix}الصف {r_idx}: المشارك '{full_name}' موجود مسبقاً؛ اختر ربطه بالسجل الموجود بدلاً من إنشاء سجل جديد."
                     )
                 person = create_person(full_name=full_name, phone=phone, actor=imported_by)
-                create_participation(
+                part = create_participation(
                     person=person,
                     kind=kind,
                     started_on=started_on,
@@ -719,6 +867,10 @@ def commit_excel_import(
                     decision_ref=base_ref,
                 )
                 created_count += 1
+
+            batch_ctx["parts_by_norm_name"][_normalize_text(part.person.full_name)] = part
+            if sheet_name:
+                batch_ctx["parts_by_ref"][f"temp:{sheet_name}:{r_idx}"] = part
 
     elif target_type == "effort_assignments":
         grouped: dict[tuple[int, date], list[tuple[Participation, Decimal, str]]] = defaultdict(list)
@@ -734,28 +886,39 @@ def commit_excel_import(
                     pk=int(rm["target_id"])
                 ).first()
                 if ea is None:
-                    raise ImportValidationError(f"الصف {r_idx}: سجل نسبة الجهد #{rm['target_id']} غير موجود.")
+                    raise ImportValidationError(f"{sheet_prefix}الصف {r_idx}: سجل نسبة الجهد #{rm['target_id']} غير موجود.")
                 sub = ea.subsidiary
                 part = ea.participation
                 linked_count += 1
             else:
                 created_count += 1
 
-            if rm.get("subsidiary_id"):
-                sub = Company.objects.filter(pk=int(rm["subsidiary_id"]), type=Company.CompanyType.SUBSIDIARY).first()
-            elif sub is None:
-                sub_name = val(raw, "subsidiary")
-                sub = Company.objects.filter(name__iexact=sub_name, type=Company.CompanyType.SUBSIDIARY).first()
+            if rm.get("subsidiary_id") or sub is None:
+                resolved_sub = _resolve_company_ref(
+                    rm.get("subsidiary_id"),
+                    val(raw, "subsidiary"),
+                    batch_ctx,
+                    subsidiary_only=True,
+                )
+                if rm.get("subsidiary_id") or resolved_sub is not None:
+                    sub = resolved_sub
             if sub is None:
-                raise ImportValidationError(f"الصف {r_idx}: الشركة الفرعية '{val(raw, 'subsidiary')}' غير موجودة.")
+                raise ImportValidationError(
+                    f"{sheet_prefix}الصف {r_idx}: الشركة الفرعية '{val(raw, 'subsidiary')}' غير موجودة."
+                )
 
-            if rm.get("participation_id"):
-                part = Participation.objects.filter(pk=int(rm["participation_id"])).first()
-            elif part is None:
-                part_name = val(raw, "participant")
-                part = Participation.objects.filter(person__full_name__iexact=part_name).first()
+            if rm.get("participation_id") or part is None:
+                resolved_part = _resolve_participation_ref(
+                    rm.get("participation_id"),
+                    val(raw, "participant"),
+                    batch_ctx,
+                )
+                if rm.get("participation_id") or resolved_part is not None:
+                    part = resolved_part
             if part is None:
-                raise ImportValidationError(f"الصف {r_idx}: المشارك '{val(raw, 'participant')}' غير موجود.")
+                raise ImportValidationError(
+                    f"{sheet_prefix}الصف {r_idx}: المشارك '{val(raw, 'participant')}' غير موجود."
+                )
 
             ratio = _parse_ratio(val(raw, "effort_ratio"), "نسبة الجهد", r_idx)
             eff_from = _parse_date(val(raw, "effective_from"), "تاريخ السريان", r_idx)
@@ -788,25 +951,27 @@ def commit_excel_import(
             eff_on = _parse_date(val(raw, "effective_on"), "تاريخ السريان", r_idx)
             amount = round_money(_parse_decimal(val(raw, "amount"), "المبلغ", r_idx))
             if amount <= ZERO:
-                raise ImportValidationError(f"الصف {r_idx}: المبلغ يجب أن يكون أكبر من الصفر.")
+                raise ImportValidationError(f"{sheet_prefix}الصف {r_idx}: المبلغ يجب أن يكون أكبر من الصفر.")
             row_ref = val(raw, "decision_ref") or base_ref
 
             part: Participation | None = None
             if action == "link":
                 pid = rm.get("participation_id") or rm.get("target_id")
                 if not pid:
-                    raise ImportValidationError(f"الصف {r_idx}: يجب اختيار المشارك المراد ربط الصف به.")
-                part = Participation.objects.filter(pk=int(pid)).first()
+                    raise ImportValidationError(f"{sheet_prefix}الصف {r_idx}: يجب اختيار المشارك المراد ربط الصف به.")
+                part = _resolve_participation_ref(pid, "", batch_ctx)
                 if part is None:
-                    raise ImportValidationError(f"الصف {r_idx}: المشارك #{pid} غير موجود.")
+                    raise ImportValidationError(f"{sheet_prefix}الصف {r_idx}: المشارك #{pid} غير موجود.")
                 linked_count += 1
             else:
                 part_name = val(raw, "participant")
                 if not part_name:
-                    raise ImportValidationError(f"الصف {r_idx}: اسم المشارك مطلوب.")
+                    raise ImportValidationError(f"{sheet_prefix}الصف {r_idx}: اسم المشارك مطلوب.")
                 norm_p = _normalize_text(part_name)
                 if norm_p in new_parts_by_name:
                     part = new_parts_by_name[norm_p]
+                elif norm_p in batch_ctx["parts_by_norm_name"]:
+                    part = batch_ctx["parts_by_norm_name"][norm_p]
                 else:
                     existing_part = Participation.objects.filter(
                         person__full_name__iexact=part_name, ended_on__isnull=True
@@ -823,24 +988,21 @@ def commit_excel_import(
                             decision_ref=row_ref,
                         )
                     new_parts_by_name[norm_p] = part
+                    batch_ctx["parts_by_norm_name"][norm_p] = part
                 created_count += 1
 
             sub: Company | None = None
             if rm.get("subsidiary_id"):
-                sub = Company.objects.filter(
-                    pk=int(rm["subsidiary_id"]), type=Company.CompanyType.SUBSIDIARY
-                ).first()
+                sub = _resolve_company_ref(rm["subsidiary_id"], "", batch_ctx, subsidiary_only=True)
                 if sub is None:
-                    raise ImportValidationError(f"الصف {r_idx}: الشركة الفرعية المحددة غير موجودة.")
+                    raise ImportValidationError(f"{sheet_prefix}الصف {r_idx}: الشركة الفرعية المحددة غير موجودة.")
             else:
                 sub_raw = val(raw, "subsidiary")
                 if _normalize_text(sub_raw) not in {_normalize_text(t) for t in UNALLOCATED_TOKENS}:
-                    sub = Company.objects.filter(
-                        name__iexact=sub_raw, type=Company.CompanyType.SUBSIDIARY
-                    ).first()
+                    sub = _resolve_company_ref(None, sub_raw, batch_ctx, subsidiary_only=True)
                     if sub is None:
                         raise ImportValidationError(
-                            f"الصف {r_idx}: الشركة الفرعية '{sub_raw}' غير موجودة."
+                            f"{sheet_prefix}الصف {r_idx}: الشركة الفرعية '{sub_raw}' غير موجودة."
                         )
 
             g_key = (part.pk, eff_on)
@@ -870,6 +1032,53 @@ def commit_excel_import(
                 note="استيراد رأس مال عبر Excel",
             )
         verify_capital_balance()
+
+    return {
+        "created_count": created_count,
+        "linked_count": linked_count,
+        "ignored_count": ignored_count,
+    }
+
+
+def _new_batch_ctx() -> dict[str, Any]:
+    return {
+        "companies_by_ref": {},
+        "companies_by_norm_name": {},
+        "subs_by_ref": {},
+        "subs_by_norm_name": {},
+        "parts_by_ref": {},
+        "parts_by_norm_name": {},
+    }
+
+
+@transaction.atomic
+def commit_excel_import(
+    *,
+    target_type: str,
+    column_mapping: dict[str, str],
+    row_mappings: list[dict[str, Any]],
+    rows: list[dict[str, Any]],
+    decision_ref: str = "",
+    file_name: str = "excel_import.xlsx",
+    imported_by: Any = None,
+) -> dict[str, Any]:
+    """Atomically validate and commit mapped Excel rows (single-sheet) using domain services."""
+    if target_type not in TARGET_FIELDS:
+        raise ImportValidationError(f"نوع البيانات المستهدف غير صالح: {target_type}")
+
+    base_ref = decision_ref.strip() or f"EXCEL-{target_type.upper()}-{date.today().isoformat()}"
+    counts = _execute_sheet_import(
+        target_type=target_type,
+        column_mapping=column_mapping,
+        row_mappings=row_mappings,
+        rows=rows,
+        base_ref=base_ref,
+        imported_by=imported_by,
+        batch_ctx=_new_batch_ctx(),
+    )
+    created_count = counts["created_count"]
+    linked_count = counts["linked_count"]
+    ignored_count = counts["ignored_count"]
 
     batch_key = f"excel-{target_type}-{datetime.now().strftime('%Y%m%d%H%M%S%f')}"
     batch = ImportBatch.objects.create(
@@ -903,4 +1112,97 @@ def commit_excel_import(
         "linked_count": linked_count,
         "ignored_count": ignored_count,
         "row_count": batch.row_count,
+    }
+
+
+@transaction.atomic
+def commit_excel_multi_import(
+    *,
+    sheets: list[dict[str, Any]],
+    decision_ref: str = "",
+    file_name: str = "excel_import.xlsx",
+    imported_by: Any = None,
+) -> dict[str, Any]:
+    """Atomically validate and commit multiple Excel sheets in logical dependency order."""
+    if not isinstance(sheets, list) or not sheets:
+        raise ImportValidationError("يرجى تفعيل ورقة عمل واحدة على الأقل للاستيراد.")
+
+    indexed_sheets: list[tuple[int, int, dict[str, Any]]] = []
+    for idx, sheet in enumerate(sheets):
+        if not isinstance(sheet, dict):
+            raise ImportValidationError("صيغة بيانات الورقة غير صالحة.")
+        t_type = str(sheet.get("target_type", "")).strip()
+        if t_type not in TARGET_FIELDS:
+            raise ImportValidationError(f"نوع البيانات المستهدف غير صالح: {t_type}")
+        indexed_sheets.append((SHEET_EXECUTION_ORDER.get(t_type, 99), idx, sheet))
+
+    indexed_sheets.sort(key=lambda item: (item[0], item[1]))
+
+    base_ref = decision_ref.strip() or f"EXCEL-MULTI-{date.today().isoformat()}"
+    batch_ctx = _new_batch_ctx()
+    total_created = 0
+    total_linked = 0
+    total_ignored = 0
+    sheets_summary: list[dict[str, Any]] = []
+
+    for _, _, sheet in indexed_sheets:
+        s_name = str(sheet.get("sheet_name", "")).strip()
+        t_type = str(sheet.get("target_type", "")).strip()
+        counts = _execute_sheet_import(
+            target_type=t_type,
+            column_mapping=dict(sheet.get("column_mapping") or {}),
+            row_mappings=list(sheet.get("row_mappings") or []),
+            rows=list(sheet.get("rows") or []),
+            base_ref=base_ref,
+            imported_by=imported_by,
+            batch_ctx=batch_ctx,
+            sheet_name=s_name,
+        )
+        total_created += counts["created_count"]
+        total_linked += counts["linked_count"]
+        total_ignored += counts["ignored_count"]
+        sheets_summary.append(
+            {
+                "sheet_name": s_name or SHEET_TITLES[t_type],
+                "target_type": t_type,
+                **counts,
+            }
+        )
+
+    verify_capital_balance()
+
+    batch_key = f"excel-multi-{datetime.now().strftime('%Y%m%d%H%M%S%f')}"
+    batch = ImportBatch.objects.create(
+        batch_key=batch_key,
+        kind="excel_multi",
+        file_name=file_name[:255] or "excel_import.xlsx",
+        imported_by=imported_by,
+        status=ImportBatch.Status.COMPLETED,
+        row_count=total_created + total_linked,
+    )
+    audit(
+        actor=imported_by,
+        action="excel_import_commit",
+        obj=batch,
+        old=None,
+        new={
+            "target_type": "multi",
+            "created_count": total_created,
+            "linked_count": total_linked,
+            "ignored_count": total_ignored,
+            "sheets_summary": sheets_summary,
+        },
+        reason="استيراد بيانات أساسية متعدد الأوراق عبر Excel",
+        decision_ref=base_ref,
+        effective_on=date.today(),
+    )
+
+    return {
+        "batch_id": batch.pk,
+        "target_type": "multi",
+        "created_count": total_created,
+        "linked_count": total_linked,
+        "ignored_count": total_ignored,
+        "row_count": batch.row_count,
+        "sheets_summary": sheets_summary,
     }

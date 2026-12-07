@@ -1288,19 +1288,27 @@ def imports_excel_parse_view(request: Request) -> Response:
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsAdminRole])
 def imports_excel_commit_view(request: Request) -> Response:
-    """Atomically commit confirmed Excel column & row mappings (admin only)."""
-    from apps.imports.excel_services import commit_excel_import
+    """Atomically commit confirmed Excel column & row mappings (single-sheet or multi-sheet, admin only)."""
+    from apps.imports.excel_services import commit_excel_import, commit_excel_multi_import
 
     try:
-        result = commit_excel_import(
-            target_type=str(request.data.get("target_type", "")),
-            column_mapping=dict(request.data.get("column_mapping") or {}),
-            row_mappings=list(request.data.get("row_mappings") or []),
-            rows=list(request.data.get("rows") or []),
-            decision_ref=str(request.data.get("decision_ref", "")),
-            file_name=str(request.data.get("file_name", "excel_import.xlsx")),
-            imported_by=request.user,
-        )
+        if "sheets" in request.data and isinstance(request.data.get("sheets"), list):
+            result = commit_excel_multi_import(
+                sheets=list(request.data.get("sheets") or []),
+                decision_ref=str(request.data.get("decision_ref", "")),
+                file_name=str(request.data.get("file_name", "excel_import.xlsx")),
+                imported_by=request.user,
+            )
+        else:
+            result = commit_excel_import(
+                target_type=str(request.data.get("target_type", "")),
+                column_mapping=dict(request.data.get("column_mapping") or {}),
+                row_mappings=list(request.data.get("row_mappings") or []),
+                rows=list(request.data.get("rows") or []),
+                decision_ref=str(request.data.get("decision_ref", "")),
+                file_name=str(request.data.get("file_name", "excel_import.xlsx")),
+                imported_by=request.user,
+            )
         return Response(result, status=status.HTTP_201_CREATED)
     except (CoreDomainError, KeyError, ValueError, TypeError, InvalidOperation) as exc:
         return _domain_error_response(exc)
