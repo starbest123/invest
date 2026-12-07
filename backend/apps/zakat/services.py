@@ -51,6 +51,11 @@ def record_zakat_advance(
     """Record a zakat advance paid mid-year by a subsidiary company."""
     if payer_subsidiary.type != Company.CompanyType.SUBSIDIARY:
         raise ZakatValidationError("تسبيق الزكاة يُدفع من شركة فرعية فقط.")
+    fresh_sub = Company.objects.get(pk=payer_subsidiary.pk)
+    if not fresh_sub.is_active:
+        raise ZakatValidationError(
+            f"الشركة '{fresh_sub.name}' مؤرشفة ولا يمكن تسجيل تسبيق زكاة لها؛ يرجى إلغاء الأرشفة أولاً."
+        )
 
     amt_dec = round_money(Decimal(str(amount)))
     if amt_dec <= ZERO:
@@ -216,6 +221,20 @@ def _gather_group_zakat_inputs(
         group_rent_advances,
         all_budgets_approved,
         source_meta,
+    )
+
+
+def get_archived_companies_in_fiscal_year(*, fiscal_year: FiscalYear) -> list[str]:
+    """Return names of subsidiary companies archived during `fiscal_year`."""
+    return list(
+        Company.objects.filter(
+            type=Company.CompanyType.SUBSIDIARY,
+            is_active=False,
+            archived_at__date__gte=fiscal_year.start_date,
+            archived_at__date__lte=fiscal_year.end_date,
+        )
+        .order_by("id")
+        .values_list("name", flat=True)
     )
 
 

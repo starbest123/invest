@@ -16,6 +16,15 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
   pendingApprovals,
   setScreen,
 }) => {
+  React.useEffect(() => {
+    if (!showNotifPanel) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowNotifPanel(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showNotifPanel, setShowNotifPanel]);
+
   if (!showNotifPanel) return null;
 
   return (

@@ -32,6 +32,14 @@ def _validate_subsidiary(company: Company) -> None:
         )
 
 
+def _validate_active_subsidiary(company: Company) -> None:
+    _validate_subsidiary(company)
+    if not company.is_active:
+        raise CapitalValidationError(
+            f"الشركة '{company.name}' مؤرشفة ولا يمكن الإيداع أو التخصيص أو إعادة الضخ إليها."
+        )
+
+
 def _validate_money_participation(participation: Participation) -> None:
     if participation.kind == Participation.Kind.EFFORT_ONLY:
         raise CapitalValidationError(
@@ -373,6 +381,12 @@ def verify_capital_balance(*, operation: CapitalOperation | None = None) -> None
                 raise CapitalBalanceViolationError(
                     f"عملية السحب #{operation.pk} غير متوازنة: حركات الأم ({op_cap}) والتخصيص ({op_alloc})."
                 )
+        elif operation.kind == CapitalOperation.Kind.RETURN_TO_PARENT:
+            if op_cap != ZERO or op_alloc >= ZERO:
+                raise CapitalBalanceViolationError(
+                    f"عملية الإرجاع إلى الأم #{operation.pk} غير صالحة: "
+                    f"حركات الأم ({op_cap}) والتخصيصات ({op_alloc})."
+                )
 
     pool_total = get_pool_balance()
     alloc_total = get_total_allocated_balance()
@@ -567,6 +581,7 @@ def add_capital(
     alloc_sum = ZERO
     normalized_allocs: list[tuple[Company, Decimal, Participation]] = []
     for sub, sub_amt in alloc_list:
+        _validate_active_subsidiary(sub)
         sub_amt_dec = round_money(Decimal(str(sub_amt)))
         if sub_amt_dec <= ZERO:
             raise CapitalValidationError("مبلغ التخصيص في عملية الإضافة يجب أن يكون موجباً.")
@@ -619,7 +634,7 @@ def allocate_capital(
     total_to_allocate = ZERO
     alloc_lines: list[tuple[Company, Decimal, Participation, CapitalMovement | None]] = []
     for sub, sub_amt in allocations:
-        _validate_subsidiary(sub)
+        _validate_active_subsidiary(sub)
         amt_dec = round_money(Decimal(str(sub_amt)))
         if amt_dec <= ZERO:
             raise CapitalValidationError("مبلغ التخصيص لكل شركة فرعية يجب أن يكون أكبر من الصفر.")
@@ -713,7 +728,7 @@ def reallocate(
 ) -> CapitalOperation:
     """Reallocate capital between two subsidiaries (preserving per-investor tracking)."""
     _validate_subsidiary(from_subsidiary)
-    _validate_subsidiary(to_subsidiary)
+    _validate_active_subsidiary(to_subsidiary)
     if from_subsidiary.pk == to_subsidiary.pk:
         raise CapitalValidationError("لا يمكن إعادة التخصيص من الشركة الفرعية إلى نفسها.")
 
@@ -791,6 +806,90 @@ def reallocate(
         allocation_lines=alloc_lines,
         performed_by=performed_by,
         note=note,
+    )
+
+
+def return_subsidiary_capital_to_parent(
+    *,
+    subsidiary: Company,
+    effective_on: date,
+    decision_ref: str,
+    performed_by: Any = None,
+    note: str = "",
+) -> CapitalOperation:
+    """Return all allocated capital of `subsidiary` back to the parent unallocated pool atomically."""
+    _validate_subsidiary(subsidiary)
+    _ensure_not_in_approved_fiscal_year(effective_on)
+
+    untracked_sum = round_money(
+        AllocationMovement.objects.filter(
+            subsidiary=subsidiary,
+            effective_on__lte=effective_on,
+            participation__isnull=True,
+        ).aggregate(s=Sum("amount"))["s"]
+        or ZERO
+    )
+    if untracked_sum != ZERO:
+        raise CapitalValidationError(
+            f"يوجد رصيد مخصّص غير متتبّع للمستثمرين ({untracked_sum}) في الفرعية '{subsidiary.name}' "
+            f"بتاريخ {effective_on.isoformat()}؛ لا يمكن تنفيذ الإرجاع الكامل إلى الأم."
+        )
+
+    part_rows = list(
+        AllocationMovement.objects.filter(
+            subsidiary=subsidiary,
+            effective_on__lte=effective_on,
+            participation__isnull=False,
+        )
+        .values("participation_id")
+        .annotate(s=Sum("amount"))
+        .order_by("participation_id")
+    )
+    positive_parts: list[tuple[int, Decimal]] = [
+        (int(r["participation_id"]), round_money(r["s"] or ZERO))
+        for r in part_rows
+        if round_money(r["s"] or ZERO) > ZERO
+    ]
+    total_to_return = round_money(sum((bal for _, bal in positive_parts), ZERO))
+    if not positive_parts or total_to_return <= ZERO:
+        raise CapitalValidationError(
+            f"لا يوجد رأس مال مخصّص في الفرعية '{subsidiary.name}' بتاريخ {effective_on.isoformat()} لإرجاعه إلى الأم."
+        )
+
+    _validate_chronological_subsidiary_reduction(
+        subsidiary=subsidiary,
+        effective_on=effective_on,
+        reduction_amount=total_to_return,
+        action_label="الإرجاع إلى الأم",
+    )
+
+    part_objs = {
+        p.pk: p
+        for p in Participation.objects.filter(
+            pk__in=[pid for pid, _ in positive_parts]
+        )
+    }
+    alloc_lines: list[tuple[Company, Decimal, Participation, None]] = []
+    for pid, bal in positive_parts:
+        p_obj = part_objs[pid]
+        _validate_chronological_subsidiary_reduction(
+            subsidiary=subsidiary,
+            effective_on=effective_on,
+            reduction_amount=bal,
+            action_label="الإرجاع إلى الأم",
+            participation=p_obj,
+        )
+        alloc_lines.append((subsidiary, -bal, p_obj, None))
+
+    default_note = f"إرجاع كامل رأس المال المخصّص للفرعية {subsidiary.name} إلى صندوق الأم"
+    return _execute_capital_operation(
+        kind=CapitalOperation.Kind.RETURN_TO_PARENT,
+        effective_on=effective_on,
+        decision_ref=decision_ref,
+        capital_lines=[],
+        allocation_lines=alloc_lines,
+        performed_by=performed_by,
+        note=note or default_note,
     )
 
 
@@ -1039,6 +1138,7 @@ def record_profit_reinvest(
     entered_at: datetime | None = None,
 ) -> CapitalOperation:
     """Record profit reinvestment in parent and allocate it directly to the profit-generating subsidiary."""
+    _validate_active_subsidiary(source_subsidiary)
     amt_dec = round_money(Decimal(str(amount)))
     if amt_dec <= ZERO:
         raise CapitalValidationError("مبلغ إعادة ضخ الأرباح يجب أن يكون موجباً.")

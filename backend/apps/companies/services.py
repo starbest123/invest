@@ -11,6 +11,7 @@ from django.utils import timezone
 from apps.core.services import audit
 
 from .exceptions import (
+    CompanyArchiveBlockedError,
     CompanyDeletionError,
     CompanySplitValidationError,
     EffortRatioValidationError,
@@ -66,6 +67,187 @@ def create_company(
     return company
 
 
+def get_company_archive_readiness(*, company: Company) -> dict[str, Any]:
+    """Return archive blockers (capital, loans, budgets, distributions, entitlements) and assets summary."""
+    from django.db.models import Q
+
+    from apps.assets.models import Asset
+    from apps.budgets.models import Budget, CompanyResult
+    from apps.capital.services import get_subsidiary_allocation_balance
+    from apps.core.models import FiscalYear
+    from apps.distributions.models import Distribution, Entitlement
+    from apps.distributions.services import get_entitlement_remaining_balance
+    from apps.loans.models import IntercompanyLoan
+    from apps.loans.services import get_loan_remaining_balance
+    from calc.depreciation import compute_asset_depreciation_for_year
+    from calc.rounding import round_money
+
+    blockers: list[dict[str, Any]] = []
+
+    if company.type == Company.CompanyType.PARENT:
+        blockers.append(
+            {
+                "kind": "parent",
+                "label": "لا يمكن أرشفة الشركة الأم الحاضنة لرأس المال.",
+                "amount": None,
+                "screen": "S03",
+            }
+        )
+        return {
+            "can_archive": False,
+            "requires_asset_ack": False,
+            "blockers": blockers,
+            "assets": [],
+            "assets_total_net": "0.00",
+        }
+
+    alloc_bal = round_money(get_subsidiary_allocation_balance(company))
+    if alloc_bal > Decimal("0.00"):
+        blockers.append(
+            {
+                "kind": "capital",
+                "label": f"رأس مال مخصّص متبقٍ في {company.name}: {alloc_bal:,.2f} د.ج",
+                "amount": str(alloc_bal),
+                "screen": "S05",
+            }
+        )
+
+    open_loans = list(
+        IntercompanyLoan.objects.select_related("lender", "borrower")
+        .filter(
+            Q(lender=company) | Q(borrower=company),
+            status__in=[IntercompanyLoan.Status.DRAFT, IntercompanyLoan.Status.ACTIVE],
+        )
+        .order_by("id")
+    )
+    for ln in open_loans:
+        rem = (
+            round_money(get_loan_remaining_balance(ln))
+            if ln.status == IntercompanyLoan.Status.ACTIVE
+            else round_money(ln.amount)
+        )
+        if rem > Decimal("0.00") or ln.status == IntercompanyLoan.Status.DRAFT:
+            role_label = "ممولة" if ln.lender_id == company.pk else "مستفيدة"
+            blockers.append(
+                {
+                    "kind": "loan",
+                    "label": f"سلفة #{ln.pk} ({role_label}: {ln.lender.name} ← {ln.borrower.name}) بمبلغ متبقٍ {rem:,.2f} د.ج",
+                    "amount": str(rem),
+                    "screen": "S11",
+                }
+            )
+
+    pending_budgets = list(
+        Budget.objects.select_related("fiscal_year")
+        .filter(
+            subsidiary=company,
+            status__in=[Budget.Status.DRAFT, Budget.Status.SUBMITTED],
+        )
+        .order_by("id")
+    )
+    for b in pending_budgets:
+        blockers.append(
+            {
+                "kind": "budget",
+                "label": f"ميزانية سنة {b.fiscal_year.label} ({b.get_status_display()}) غير معتمدة بعد",
+                "amount": None,
+                "screen": "S06",
+                "budget_id": b.pk,
+            }
+        )
+
+    undistributed_results = list(
+        CompanyResult.objects.select_related("budget__fiscal_year")
+        .filter(
+            budget__subsidiary=company,
+            budget__status=Budget.Status.APPROVED,
+        )
+        .exclude(distribution__status=Distribution.Status.APPROVED)
+        .order_by("id")
+    )
+    for cr in undistributed_results:
+        blockers.append(
+            {
+                "kind": "distribution",
+                "label": f"نتيجة معتمدة لسنة {cr.budget.fiscal_year.label} ({cr.net_result:,.2f} د.ج) غير موزّعة بعد",
+                "amount": str(round_money(cr.net_result)),
+                "screen": "S09",
+            }
+        )
+
+    entitlements = list(
+        Entitlement.objects.select_related(
+            "participation__person",
+            "fiscal_year",
+        )
+        .filter(
+            distribution_line__distribution__company_result__budget__subsidiary=company,
+            amount__gt=Decimal("0.00"),
+        )
+        .order_by("id")
+    )
+    for ent in entitlements:
+        rem = round_money(get_entitlement_remaining_balance(ent))
+        if rem > Decimal("0.00"):
+            blockers.append(
+                {
+                    "kind": "entitlement",
+                    "label": f"استحقاق غير مسوّى للشريك {ent.participation.person.full_name} (سنة {ent.fiscal_year.label}): {rem:,.2f} د.ج",
+                    "amount": str(rem),
+                    "screen": "S10",
+                }
+            )
+
+    latest_fy = FiscalYear.objects.order_by("-start_date").first()
+    today = timezone.now().date()
+    yr_start = latest_fy.start_date if latest_fy else date(today.year, 1, 1)
+    yr_end = latest_fy.end_date if latest_fy else date(today.year, 12, 31)
+    try:
+        yr_int = int(latest_fy.label) if latest_fy else today.year
+    except ValueError:
+        yr_int = yr_start.year
+
+    assets_summary: list[dict[str, Any]] = []
+    assets_total_net = Decimal("0.00")
+    for a in Asset.objects.filter(subsidiary=company).order_by("id"):
+        if a.approved_by_id is None:
+            blockers.append(
+                {
+                    "kind": "draft_asset",
+                    "label": f"أصل غير معتمد (مسودة): {a.name}",
+                    "amount": str(round_money(a.original_value)),
+                    "screen": "S12",
+                }
+            )
+        dep_row = compute_asset_depreciation_for_year(
+            original_value=a.original_value,
+            acquired_on=a.acquired_on,
+            useful_life_years=a.useful_life_years,
+            year_label=yr_int,
+            year_start=yr_start,
+            year_end=yr_end,
+        )
+        net_val = round_money(dep_row.net_after)
+        assets_total_net = round_money(assets_total_net + net_val)
+        assets_summary.append(
+            {
+                "id": a.pk,
+                "name": a.name,
+                "category": a.category,
+                "original_value": str(round_money(a.original_value)),
+                "net_value": str(net_val),
+            }
+        )
+
+    return {
+        "can_archive": len(blockers) == 0,
+        "requires_asset_ack": len(assets_summary) > 0,
+        "blockers": blockers,
+        "assets": assets_summary,
+        "assets_total_net": str(assets_total_net),
+    }
+
+
 @transaction.atomic
 def archive_company(
     *,
@@ -73,8 +255,36 @@ def archive_company(
     actor: Any = None,
     reason: str = "أرشفة شركة",
     decision_ref: str = "",
+    acknowledge_assets: bool = False,
 ) -> Company:
-    """Archive/deactivate a company instead of deleting it."""
+    """Archive/deactivate a company after checking capital, loans, budgets, distributions, entitlements, and asset ack."""
+    reason_clean = reason.strip()
+    if not reason_clean:
+        raise CompanyArchiveBlockedError("سبب الأرشفة إلزامي.")
+
+    readiness = get_company_archive_readiness(company=company)
+    if readiness["blockers"]:
+        details = "؛ ".join(b["label"] for b in readiness["blockers"])
+        raise CompanyArchiveBlockedError(
+            f"لا يمكن أرشفة الشركة '{company.name}': {details}.",
+            blockers=readiness["blockers"],
+            assets=readiness["assets"],
+        )
+
+    if readiness["assets"] and not acknowledge_assets:
+        raise CompanyArchiveBlockedError(
+            f"توجد أصول ثابتة مسجلة على الشركة '{company.name}' (صافي القيمة {readiness['assets_total_net']} د.ج)؛ يلزم إقرار المدير قبل الأرشفة.",
+            blockers=[
+                {
+                    "kind": "asset_ack",
+                    "label": f"إقرار المدير بالأصول الثابتة ({len(readiness['assets'])} أصل — صافي {readiness['assets_total_net']} د.ج)",
+                    "amount": readiness["assets_total_net"],
+                    "screen": "S03",
+                }
+            ],
+            assets=readiness["assets"],
+        )
+
     old_active = company.is_active
     company.is_active = False
     company.archived_at = timezone.now()
@@ -86,10 +296,50 @@ def archive_company(
         action="archive_company",
         obj=company,
         old={"is_active": old_active},
-        new={"is_active": False, "archived_at": company.archived_at.isoformat()},
-        reason=reason,
+        new={
+            "is_active": False,
+            "archived_at": company.archived_at.isoformat(),
+            "assets_acknowledged": bool(acknowledge_assets),
+            "assets_snapshot": readiness["assets"],
+            "assets_total_net": readiness["assets_total_net"],
+        },
+        reason=reason_clean,
         decision_ref=decision_ref,
         effective_on=company.archived_at.date(),
+    )
+    return company
+
+
+@transaction.atomic
+def unarchive_company(
+    *,
+    company: Company,
+    actor: Any = None,
+    reason: str = "",
+    decision_ref: str = "",
+) -> Company:
+    """Restore an archived company to active status (admin-only, mandatory reason)."""
+    reason_clean = reason.strip()
+    if not reason_clean:
+        raise CompanyArchiveBlockedError("سبب إلغاء الأرشفة إلزامي.")
+    if company.is_active:
+        raise CompanyArchiveBlockedError(f"الشركة '{company.name}' نشطة بالفعل.")
+
+    old_archived_at = company.archived_at.isoformat() if company.archived_at else None
+    company.is_active = True
+    company.archived_at = None
+    company.updated_by = actor
+    company.save(update_fields=["is_active", "archived_at", "updated_by", "updated_at"])
+
+    audit(
+        actor=actor,
+        action="unarchive_company",
+        obj=company,
+        old={"is_active": False, "archived_at": old_archived_at},
+        new={"is_active": True, "archived_at": None},
+        reason=reason_clean,
+        decision_ref=decision_ref,
+        effective_on=timezone.now().date(),
     )
     return company
 
@@ -120,6 +370,11 @@ def set_company_split(
     if subsidiary.type != Company.CompanyType.SUBSIDIARY:
         raise CompanySplitValidationError(
             "حصة الجهد والمال تخص الشركات الفرعية فقط ولا تخص الشركة الأم."
+        )
+    fresh_sub = Company.objects.get(pk=subsidiary.pk)
+    if not fresh_sub.is_active:
+        raise CompanySplitValidationError(
+            f"الشركة '{fresh_sub.name}' مؤرشفة ولا يمكن تعديل حصص الجهد والمال لها؛ يرجى إلغاء الأرشفة أولاً."
         )
 
     effort_dec = Decimal(str(effort_share))
@@ -314,6 +569,11 @@ def rebalance_effort_assignments(
     """
     if subsidiary.type != Company.CompanyType.SUBSIDIARY:
         raise EffortRatioValidationError("تعيين شركاء الجهد يخص الشركات الفرعية فقط.")
+    fresh_sub = Company.objects.get(pk=subsidiary.pk)
+    if not fresh_sub.is_active:
+        raise EffortRatioValidationError(
+            f"الشركة '{fresh_sub.name}' مؤرشفة ولا يمكن تعديل نسب الجهد لها؛ يرجى إلغاء الأرشفة أولاً."
+        )
 
     if not assignments:
         raise EffortRatioValidationError(

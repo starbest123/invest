@@ -143,7 +143,7 @@ export const App: React.FC<{
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [showConsistencyDetails, setShowConsistencyDetails] = useState<boolean>(false);
   const [profitsSectionTab, setProfitsSectionTab] = useState<"distributions" | "entitlements">("distributions");
-  const [adminSectionTab, setAdminSectionTab] = useState<"settings" | "import" | "users">("settings");
+  const [adminSectionTab, setAdminSectionTab] = useState<"settings" | "years" | "users" | "import">("settings");
   const [appUsers, setAppUsers] = useState<any[]>([]);
   const [newUserUsername, setNewUserUsername] = useState<string>("");
   const [newUserPassword, setNewUserPassword] = useState<string>("");
@@ -163,6 +163,7 @@ export const App: React.FC<{
 
   // Sub-tabs matching النموذج التفاعلي.html
   const [stakeholderTab, setStakeholderTab] = useState<"capital" | "sweat">("capital");
+  const [reportsHubTab, setReportsHubTab] = useState<"reports" | "statement">("reports");
   const [capitalActionTab, setCapitalActionTab] = useState<"add" | "withdraw" | "reallocate">(
     "add"
   );
@@ -233,6 +234,7 @@ export const App: React.FC<{
 
   // Form states — S10 Payment & Entitlement Choice (Withdraw / Reinvest)
   const [payEntId, setPayEntId] = useState<string>("");
+  const [entitlementFilterDistId, setEntitlementFilterDistId] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState<string>("");
   const [payDate, setPayDate] = useState<string>("");
   const [choiceEntId, setChoiceEntId] = useState<string>("");
@@ -438,7 +440,7 @@ export const App: React.FC<{
       setCompanies(comps);
       setParticipants(parts);
       setFiscalYears(fys);
-      const subs = comps.filter((c) => c.type === "subsidiary");
+      const subs = comps.filter((c) => c.type === "subsidiary" && c.is_active !== false);
       if (subs.length > 0) {
         const firstSubId = String(subs[0].id);
         setCapAllocSubId((prev) => prev || firstSubId);
@@ -705,6 +707,7 @@ export const App: React.FC<{
         } else if (screen === "S05") {
           const capQs = globalFyLabel ? `?fiscal_year=${encodeURIComponent(globalFyLabel)}` : "";
           setCapitalOverview(await apiFetch(`/api/capital/${capQs}`, {}, token));
+          setBudgets(await apiFetch("/api/budgets/", {}, token));
         } else if (screen === "S06") {
           setBudgets(await apiFetch("/api/budgets/", {}, token));
         } else if (screen === "S09" || screen === "S10") {
@@ -771,6 +774,28 @@ export const App: React.FC<{
     repFilterStatus,
   ]);
 
+  const hasUnsavedBudgetChanges =
+    Boolean(selectedBudget) &&
+    selectedBudget.status === "draft" &&
+    (selectedBudget.lines || []).some(
+      (l: any) => !l.is_derived && (budgetDraftLines[l.code] ?? String(l.amount)) !== String(l.amount)
+    );
+
+  const confirmLeaveUnsavedBudget = (): boolean => {
+    if (!hasUnsavedBudgetChanges) return true;
+    return window.confirm("لديك تغييرات غير محفوظة في الميزانية. هل تريد المغادرة دون حفظ؟");
+  };
+
+  useEffect(() => {
+    if (!hasUnsavedBudgetChanges) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [hasUnsavedBudgetChanges]);
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     await submitGuard.run("login", async () => {
@@ -809,6 +834,7 @@ export const App: React.FC<{
   const isAdmin = user.is_admin;
   const parentCompany = companies.find((c) => c.type === "parent");
   const subsidiaries = companies.filter((c) => c.type === "subsidiary");
+  const activeSubsidiaries = companies.filter((c) => c.type === "subsidiary" && c.is_active !== false);
 
   const openBudgetDetail = async (budgetId: number, keepMessages = false) => {
     if (!keepMessages) {
@@ -917,6 +943,7 @@ export const App: React.FC<{
         setSelectedBudget={setSelectedBudget}
         setShowNotifPanel={setShowNotifPanel}
         onLogout={handleLogout}
+        confirmNavigate={confirmLeaveUnsavedBudget}
       />
 
       {/* Main Column: Top Bar + Page Content */}
@@ -968,6 +995,67 @@ export const App: React.FC<{
             </div>
           )}
 
+          {(() => {
+            const hubGroups: { keys: ScreenKey[]; tabs: { key: ScreenKey; label: string }[] }[] = [
+              {
+                keys: ["S06", "S09", "S10"],
+                tabs: [
+                  { key: "S06", label: "1. الميزانيات" },
+                  { key: "S09", label: "2. التوزيعات" },
+                  { key: "S10", label: "3. الاستحقاقات والمدفوعات" },
+                ],
+              },
+              {
+                keys: ["S12", "S11"],
+                tabs: [
+                  { key: "S12", label: "الأصول والاهتلاك" },
+                  { key: "S11", label: "السلف بين الشركات" },
+                ],
+              },
+              {
+                keys: ["S03", "S04"],
+                tabs: [
+                  { key: "S03", label: "الشركات" },
+                  { key: "S04", label: "المشاركون ونسب الجهد" },
+                ],
+              },
+              ...(isAdmin
+                ? [
+                    {
+                      keys: ["S16", "S17"] as ScreenKey[],
+                      tabs: [
+                        { key: "S16" as ScreenKey, label: "الإعدادات والقواعد" },
+                        { key: "S17" as ScreenKey, label: "السنوات والاستيراد والحسابات" },
+                      ],
+                    },
+                  ]
+                : []),
+            ];
+            const activeHub = hubGroups.find((g) => g.keys.includes(screen));
+            if (!activeHub) return null;
+            return (
+              <div className="hub-tabs-bar" role="navigation" aria-label="تبويبات القسم">
+                {activeHub.tabs.map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    className={`btn ${screen === tab.key ? "" : "btn-secondary"}`}
+                    onClick={() => {
+                      if (!confirmLeaveUnsavedBudget()) return;
+                      clearMessages();
+                      setSelectedBudget(null);
+                      if (tab.key === "S09") setProfitsSectionTab("distributions");
+                      if (tab.key === "S10") setProfitsSectionTab("entitlements");
+                      setScreen(tab.key);
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
+
           <ErrorBoundary>
           <React.Suspense
             fallback={
@@ -984,8 +1072,11 @@ export const App: React.FC<{
             <DashboardScreen
               loading={screenLoading}
               globalFyLabel={globalFyLabel}
+              globalSubId={globalSubId}
               dashboard={dashboard}
               subsidiaries={subsidiaries}
+              budgets={budgets}
+              openBudgetDetail={openBudgetDetail}
               setNewBudgetSubId={setNewBudgetSubId}
               setScreen={setScreen}
               showConsistencyDetails={showConsistencyDetails}
@@ -994,7 +1085,7 @@ export const App: React.FC<{
           )}
 
           {/* ===================================================================
-              S03. الشركات (الأم والفرعيات وتقسيم الجهد/المال)
+              S03 + S04. الهيكل والشركاء (تبويب الشركات | تبويب المشاركون ونسب الجهد)
           =================================================================== */}
           {screen === "S03" && (
             <CompaniesScreen
@@ -1015,7 +1106,7 @@ export const App: React.FC<{
               setSuccessMsg={setSuccessMsg}
               token={token}
               loadCommonData={loadCommonData}
-              subsidiaries={subsidiaries}
+              subsidiaries={activeSubsidiaries}
               splitSubId={splitSubId}
               setSplitSubId={setSplitSubId}
               splitEffort={splitEffort}
@@ -1027,6 +1118,7 @@ export const App: React.FC<{
               splitRef={splitRef}
               setSplitRef={markRefManual("splitRef")}
               companies={companies}
+              setScreen={setScreen}
             />
           )}
 
@@ -1036,7 +1128,7 @@ export const App: React.FC<{
           {screen === "S04" && (
             <ParticipantsScreen
               guard={submitGuard}
-              subsidiaries={subsidiaries}
+              subsidiaries={activeSubsidiaries}
               isAdmin={isAdmin}
               partName={partName}
               setPartName={setPartName}
@@ -1090,6 +1182,9 @@ export const App: React.FC<{
               allocModalRows={allocModalRows}
               setAllocModalRows={setAllocModalRows}
               subsidiaries={subsidiaries}
+              activeSubsidiaries={activeSubsidiaries}
+              budgets={budgets}
+              fiscalYears={fiscalYears}
               clearMessages={clearMessages}
               allocModalPartId={allocModalPartId}
               allocModalSourceCmId={allocModalSourceCmId}
@@ -1148,7 +1243,7 @@ export const App: React.FC<{
                   guard={submitGuard}
                   newBudgetSubId={newBudgetSubId}
                   setNewBudgetSubId={setNewBudgetSubId}
-                  subsidiaries={subsidiaries}
+                  subsidiaries={activeSubsidiaries}
                   newBudgetFyId={newBudgetFyId}
                   setNewBudgetFyId={setNewBudgetFyId}
                   fiscalYears={fiscalYears}
@@ -1187,6 +1282,14 @@ export const App: React.FC<{
                   correctionReason={correctionReason}
                   setCorrectionReason={setCorrectionReason}
                   fiscalYears={fiscalYears}
+                  hasUnsavedChanges={hasUnsavedBudgetChanges}
+                  confirmLeaveUnsaved={confirmLeaveUnsavedBudget}
+                  onGoToDistributionPreview={() => {
+                    if (!confirmLeaveUnsavedBudget()) return;
+                    clearMessages();
+                    setSelectedBudget(null);
+                    setScreen("S09");
+                  }}
                 />
               )}
             </div>
@@ -1195,25 +1298,6 @@ export const App: React.FC<{
           {/* ===================================================================
               S09 + S10. الأرباح والاستحقاقات (النتائج والتوزيعات + الاستحقاقات والمدفوعات)
           =================================================================== */}
-          {(screen === "S09" || screen === "S10") && (
-            <div className="tabs-bar" style={{ marginBottom: "1rem" }}>
-              <button
-                type="button"
-                className={`tab-btn ${profitsSectionTab === "distributions" ? "active" : ""}`}
-                onClick={() => setProfitsSectionTab("distributions")}
-              >
-                أ. النتائج والتوزيعات
-              </button>
-              <button
-                type="button"
-                className={`tab-btn ${profitsSectionTab === "entitlements" ? "active" : ""}`}
-                onClick={() => setProfitsSectionTab("entitlements")}
-              >
-                ب. الاستحقاقات والمدفوعات
-              </button>
-            </div>
-          )}
-
           {(screen === "S09" || screen === "S10") && profitsSectionTab === "distributions" && (
             <DistributionsScreen
               guard={submitGuard}
@@ -1230,6 +1314,10 @@ export const App: React.FC<{
               setChoiceEntId={setChoiceEntId}
               setErrorMsg={setErrorMsg}
               distributions={distributions}
+              onOpenEntitlements={(distributionId) => {
+                setEntitlementFilterDistId(String(distributionId));
+                setProfitsSectionTab("entitlements");
+              }}
             />
           )}
 
@@ -1241,6 +1329,8 @@ export const App: React.FC<{
               guard={submitGuard}
               isAdmin={isAdmin}
               entitlements={entitlements}
+              filterDistributionId={entitlementFilterDistId}
+              onClearDistributionFilter={() => setEntitlementFilterDistId(null)}
               choiceEntId={choiceEntId}
               setChoiceEntId={setChoiceEntId}
               choiceWithdraw={choiceWithdraw}
@@ -1276,7 +1366,7 @@ export const App: React.FC<{
               isAdmin={isAdmin}
               loanLenderId={loanLenderId}
               setLoanLenderId={setLoanLenderId}
-              subsidiaries={subsidiaries}
+              subsidiaries={activeSubsidiaries}
               loanBorrowerId={loanBorrowerId}
               setLoanBorrowerId={setLoanBorrowerId}
               loanAmount={loanAmount}
@@ -1331,7 +1421,7 @@ export const App: React.FC<{
               setAssetDate={(value) => updateDate("assetDate", value)}
               assetLife={assetLife}
               setAssetLife={setAssetLife}
-              subsidiaries={subsidiaries}
+              subsidiaries={activeSubsidiaries}
               clearMessages={clearMessages}
               token={token}
               setSuccessMsg={setSuccessMsg}
@@ -1352,6 +1442,7 @@ export const App: React.FC<{
               token={token}
               fiscalYears={fiscalYears}
               subsidiaries={subsidiaries}
+              budgets={budgets}
               zakatFyId={zakatFyId}
               setZakatFyId={setZakatFyId}
               zakatAdvSubId={zakatAdvSubId}
@@ -1371,8 +1462,46 @@ export const App: React.FC<{
           )}
 
           {/* ===================================================================
-              S14. مركز التقارير والتصدير (13 تقريراً + 6 فلاتر + معاينة وتصدير)
+              S14 + S15. التقارير والتدقيق (التقارير الجاهزة | كشف الشريك A4 | سجل التدقيق)
           =================================================================== */}
+          {(screen === "S14" || screen === "S15") && (
+            <div className="tabs-bar" role="tablist" aria-label="التقارير والتدقيق" style={{ marginBottom: "1rem" }}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={screen === "S14" && reportsHubTab === "reports"}
+                className={`tab-btn ${screen === "S14" && reportsHubTab === "reports" ? "active" : ""}`}
+                onClick={() => {
+                  setReportsHubTab("reports");
+                  setScreen("S14");
+                }}
+              >
+                التقارير الجاهزة
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={screen === "S14" && reportsHubTab === "statement"}
+                className={`tab-btn ${screen === "S14" && reportsHubTab === "statement" ? "active" : ""}`}
+                onClick={() => {
+                  setReportsHubTab("statement");
+                  setScreen("S14");
+                }}
+              >
+                كشف حساب الشريك (A4)
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={screen === "S15"}
+                className={`tab-btn ${screen === "S15" ? "active" : ""}`}
+                onClick={() => setScreen("S15")}
+              >
+                سجل التدقيق
+              </button>
+            </div>
+          )}
+
           {screen === "S14" && (
             <ReportsScreen
               buildReportQuery={buildReportQuery}
@@ -1397,6 +1526,7 @@ export const App: React.FC<{
               token={token}
               capitalOverview={capitalOverview}
               entitlements={entitlements}
+              activeTab={reportsHubTab}
             />
           )}
 
@@ -1431,10 +1561,10 @@ export const App: React.FC<{
               </button>
               <button
                 type="button"
-                className={`tab-btn ${adminSectionTab === "import" ? "active" : ""}`}
-                onClick={() => setAdminSectionTab("import")}
+                className={`tab-btn ${adminSectionTab === "years" ? "active" : ""}`}
+                onClick={() => setAdminSectionTab("years")}
               >
-                ب. السنوات التجارية والاستيراد
+                ب. السنوات التجارية
               </button>
               <button
                 type="button"
@@ -1442,6 +1572,13 @@ export const App: React.FC<{
                 onClick={() => setAdminSectionTab("users")}
               >
                 ج. حسابات شركاء الجهد
+              </button>
+              <button
+                type="button"
+                className={`tab-btn ${adminSectionTab === "import" ? "active" : ""}`}
+                onClick={() => setAdminSectionTab("import")}
+              >
+                د. الاستيراد والترحيل
               </button>
             </div>
           )}
@@ -1467,8 +1604,9 @@ export const App: React.FC<{
           {/* ===================================================================
               S17. السنوات التجارية والاستيراد والترحيل من 2025
           =================================================================== */}
-          {(screen === "S16" || screen === "S17") && isAdmin && adminSectionTab === "import" && (
+          {(screen === "S16" || screen === "S17") && isAdmin && (adminSectionTab === "years" || adminSectionTab === "import") && (
             <AdminImportScreen
+              mode={adminSectionTab}
               guard={submitGuard}
               token={token}
               fiscalYears={fiscalYears}

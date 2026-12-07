@@ -1,6 +1,6 @@
 import React from "react";
 import { AuthUser } from "../../api";
-import { NAV_GROUPS, ScreenKey } from "../../types";
+import { ADMIN_FOOTER_ITEM, NAV_GROUPS, ScreenKey } from "../../types";
 
 export interface SidebarProps {
   mobileMenuOpen: boolean;
@@ -12,6 +12,7 @@ export interface SidebarProps {
   setSelectedBudget: React.Dispatch<React.SetStateAction<any>>;
   setShowNotifPanel: React.Dispatch<React.SetStateAction<boolean>>;
   onLogout: () => void | Promise<void>;
+  confirmNavigate?: () => boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -24,6 +25,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   setSelectedBudget,
   setShowNotifPanel,
   onLogout,
+  confirmNavigate,
 }) => {
   const [openGroups, setOpenGroups] = React.useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
@@ -33,7 +35,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   React.useEffect(() => {
     const activeGroup = NAV_GROUPS.find((grp) =>
-      grp.items.some((it) => it.key === screen),
+      grp.items.some((it) => (it.matchKeys ?? [it.key]).includes(screen)),
     );
     if (activeGroup) {
       setOpenGroups((prev) =>
@@ -76,7 +78,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           const visibleItems = grp.items.filter((it) => !it.adminOnly || isAdmin);
           if (visibleItems.length === 0) return null;
           const isOpen = openGroups[grp.groupTitle] ?? true;
-          const hasActive = visibleItems.some((it) => it.key === screen);
+          const hasActive = visibleItems.some((it) =>
+            (it.matchKeys ?? [it.key]).includes(screen),
+          );
           return (
             <div className="sidebar-group" key={grp.groupTitle}>
               <button
@@ -103,13 +107,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
               {isOpen && (
                 <div className="sidebar-group-items">
-                  {visibleItems.map((item) => (
+                  {visibleItems.map((item) => {
+                    const isItemActive = (item.matchKeys ?? [item.key]).includes(screen);
+                    return (
                     <button
                       key={item.key}
                       type="button"
-                      aria-current={screen === item.key ? "page" : undefined}
-                      className={`nav-btn ${screen === item.key ? "active" : ""}`}
+                      aria-current={isItemActive ? "page" : undefined}
+                      className={`nav-btn ${isItemActive ? "active" : ""}`}
                       onClick={() => {
+                        if (confirmNavigate && !confirmNavigate()) return;
                         clearMessages();
                         setSelectedBudget(null);
                         setShowNotifPanel(false);
@@ -120,7 +127,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <span className="nav-dot" aria-hidden="true" />
                       <span>{item.label}</span>
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -129,6 +137,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </nav>
 
       <div className="sidebar-footer">
+        {isAdmin && (() => {
+          const footerActive = (ADMIN_FOOTER_ITEM.matchKeys ?? [ADMIN_FOOTER_ITEM.key]).includes(screen);
+          return (
+            <button
+              type="button"
+              aria-current={footerActive ? "page" : undefined}
+              className={`nav-btn ${footerActive ? "active" : ""}`}
+              onClick={() => {
+                if (confirmNavigate && !confirmNavigate()) return;
+                clearMessages();
+                setSelectedBudget(null);
+                setShowNotifPanel(false);
+                setMobileMenuOpen(false);
+                setScreen(ADMIN_FOOTER_ITEM.key);
+              }}
+            >
+              <span className="nav-dot" aria-hidden="true" />
+              <span>{ADMIN_FOOTER_ITEM.label}</span>
+            </button>
+          );
+        })()}
         <button
           type="button"
           className="nav-btn nav-btn-logout"

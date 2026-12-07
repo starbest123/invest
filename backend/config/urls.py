@@ -49,9 +49,19 @@ urlpatterns = [
         name="api-company-effort",
     ),
     path(
+        "api/companies/<int:company_id>/archive-check/",
+        api.company_archive_check_view,
+        name="api-company-archive-check",
+    ),
+    path(
         "api/companies/<int:company_id>/archive/",
         api.company_archive_view,
         name="api-company-archive",
+    ),
+    path(
+        "api/companies/<int:company_id>/unarchive/",
+        api.company_unarchive_view,
+        name="api-company-unarchive",
     ),
     path("api/participants/", api.participants_view, name="api-participants"),
     path("api/capital/", api.capital_overview_view, name="api-capital-overview"),
@@ -59,8 +69,14 @@ urlpatterns = [
     path("api/capital/allocate/", api.capital_allocate_view, name="api-capital-allocate"),
     path("api/capital/withdraw/", api.capital_withdraw_view, name="api-capital-withdraw"),
     path("api/capital/reallocate/", api.capital_reallocate_view, name="api-capital-reallocate"),
+    path(
+        "api/capital/return-to-parent/",
+        api.capital_return_to_parent_view,
+        name="api-capital-return-to-parent",
+    ),
     path("api/budgets/", api.budgets_view, name="api-budgets"),
     path("api/budgets/<int:budget_id>/", api.budget_detail_view, name="api-budget-detail"),
+    path("api/budgets/<int:budget_id>/preview/", api.budget_preview_view, name="api-budget-preview"),
     path("api/budgets/<int:budget_id>/submit/", api.budget_submit_view, name="api-budget-submit"),
     path(
         "api/budgets/<int:budget_id>/approve/",
@@ -81,6 +97,11 @@ urlpatterns = [
     ),
     path("api/loans/<int:loan_id>/repay/", api.loan_repay_view, name="api-loan-repay"),
     path("api/distributions/", api.distributions_list_view, name="api-distributions"),
+    path(
+        "api/distributions/preview/",
+        api.distribution_preview_view,
+        name="api-distribution-preview",
+    ),
     path(
         "api/distributions/approve/",
         api.distribution_approve_view,

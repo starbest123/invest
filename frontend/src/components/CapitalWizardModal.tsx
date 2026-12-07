@@ -4,15 +4,22 @@ import { DateField } from "./DateField";
 import { DecisionRef, formatDzd, MoneyInput } from "./SharedComponents";
 import { formatDate, formatNumber } from "../utils/format";
 
+export type CapitalWizardKind = "add" | "allocate" | "withdraw" | "reallocate" | "return_to_parent";
+
 export interface CapitalWizardModalProps {
   open: boolean;
   onClose: () => void;
   participants: any[];
   subsidiaries: any[];
+  activeSubsidiaries?: any[];
+  budgets?: any[];
+  fiscalYears?: any[];
   capitalOverview: any | null;
   globalFyLabel: string;
   token: string | null;
   onCompleted: (msg: string) => Promise<void> | void;
+  initialKind?: CapitalWizardKind;
+  initialParticipationId?: string;
 }
 
 export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
@@ -20,70 +27,197 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
   onClose,
   participants,
   subsidiaries,
+  activeSubsidiaries,
+  budgets = [],
+  fiscalYears = [],
   capitalOverview,
   globalFyLabel,
   token,
   onCompleted,
+  initialKind = "add",
+  initialParticipationId = "",
 }) => {
   const moneyParticipants = React.useMemo(
     () => participants.filter((p) => p.kind !== "effort_only"),
     [participants],
   );
 
+  const targetSubsidiaries = React.useMemo(
+    () => activeSubsidiaries ?? subsidiaries.filter((s) => s.is_active !== false),
+    [activeSubsidiaries, subsidiaries],
+  );
+
+  const [kind, setKind] = React.useState<CapitalWizardKind>(initialKind);
   const [step, setStep] = React.useState<1 | 2 | 3>(1);
   const [partId, setPartId] = React.useState<string>("");
   const [amount, setAmount] = React.useState<string>("");
   const [effDate, setEffDate] = React.useState<string>("");
   const [decRef, setDecRef] = React.useState<string>("");
+  const [withdrawSrc, setWithdrawSrc] = React.useState<string>("unallocated");
+  const [fromSubId, setFromSubId] = React.useState<string>("");
+  const [toSubId, setToSubId] = React.useState<string>("");
   const [allocMap, setAllocMap] = React.useState<Record<string, string>>({});
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState("");
+  const submittingRef = React.useRef(false);
+
+  const defaultRefForKind = React.useCallback(
+    (k: CapitalWizardKind) => {
+      const yr = globalFyLabel || new Date().getFullYear();
+      if (k === "allocate") return `قرار-تخصيص-أم-${yr}`;
+      if (k === "withdraw") return `قرار-سحب-${yr}`;
+      if (k === "reallocate") return `قرار-إعادة-تخصيص-${yr}`;
+      if (k === "return_to_parent") return `قرار-إرجاع-إلى-الأم-${yr}`;
+      return `قرار-رأس-مال-${yr}`;
+    },
+    [globalFyLabel],
+  );
 
   React.useEffect(() => {
     if (!open) return;
+    submittingRef.current = false;
+    setKind(initialKind);
     setStep(1);
-    setPartId(String(moneyParticipants[0]?.id ?? ""));
+    const defaultPart =
+      initialParticipationId ||
+      (initialKind === "allocate"
+        ? String(
+            (capitalOverview?.investor_balances ?? []).find(
+              (ib: any) => Number(ib.unallocated_capital ?? ib.unallocated_balance ?? 0) > 0,
+            )?.participation_id ??
+              moneyParticipants[0]?.id ??
+              "",
+          )
+        : String(moneyParticipants[0]?.id ?? ""));
+    setPartId(defaultPart);
     setAmount("");
     setEffDate("");
-    const yr = globalFyLabel || new Date().getFullYear();
-    setDecRef(`قرار-رأس-مال-${yr}`);
+    setDecRef(defaultRefForKind(initialKind));
+    setWithdrawSrc("unallocated");
+    const defaultFromId = String(subsidiaries[0]?.id ?? "");
+    const defaultToSub =
+      targetSubsidiaries.find((s) => String(s.id) !== defaultFromId) ??
+      targetSubsidiaries[0];
+    setFromSubId(defaultFromId);
+    setToSubId(String(defaultToSub?.id ?? ""));
     const initMap: Record<string, string> = {};
-    for (const s of subsidiaries) initMap[String(s.id)] = "0";
+    for (const s of targetSubsidiaries) initMap[String(s.id)] = "0";
     setAllocMap(initMap);
     setBusy(false);
     setErr("");
-  }, [open, moneyParticipants, subsidiaries, globalFyLabel]);
+  }, [open, initialKind, initialParticipationId, moneyParticipants, subsidiaries, targetSubsidiaries, capitalOverview, defaultRefForKind]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !submittingRef.current) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
+  const selectedPart = moneyParticipants.find((p) => String(p.id) === String(partId));
+  const invBal = (capitalOverview?.investor_balances ?? []).find(
+    (ib: any) =>
+      String(ib.participation_id) === String(partId) ||
+      ib.participant_name === selectedPart?.full_name,
+  );
+  const invUnalloc = Number(invBal?.unallocated_capital ?? invBal?.unallocated_balance ?? 0);
   const amtNum = Number(amount || 0);
-  const step1Valid = Boolean(partId) && amtNum > 0 && Boolean(effDate) && Boolean(decRef.trim());
-  const step1Reason = !amtNum
-    ? "أدخل مبلغ إيداع أكبر من صفر."
-    : !effDate
-      ? "أدخل تاريخ السريان."
-      : !decRef.trim()
-        ? "أدخل مرجع القرار."
-        : "";
+  const selectedFromSub = subsidiaries.find((s) => String(s.id) === String(fromSubId));
+  const selectedFromSubAlloc = Number(
+    (capitalOverview?.subsidiary_allocations ?? []).find(
+      (sa: any) => String(sa.subsidiary_id) === String(fromSubId),
+    )?.allocated ??
+      selectedFromSub?.allocated_capital ??
+      0,
+  );
 
-  const allocSum = subsidiaries.reduce(
+  const approvedBudgetBlockReason = (() => {
+    if (!effDate) return "";
+    const matchingFy = fiscalYears.find((fy) => {
+      if (fy.start_date && fy.end_date) {
+        return fy.start_date <= effDate && effDate <= fy.end_date;
+      }
+      return String(fy.label) === effDate.slice(0, 4);
+    });
+    if (!matchingFy) return "";
+    const blockingBudgets = budgets.filter(
+      (b) =>
+        (String(b.fiscal_year) === String(matchingFy.label) ||
+          b.fiscal_year === matchingFy.id ||
+          String(b.fiscal_year_label) === String(matchingFy.label)) &&
+        (b.status === "approved" || b.status === "superseded"),
+    );
+    if (blockingBudgets.length === 0) return "";
+    const names = Array.from(
+      new Set(blockingBudgets.map((b) => b.subsidiary_name).filter(Boolean)),
+    ).join("، ");
+    return `لا يمكن تسجيل حركة رأسمالية أو تخصيص بتاريخ (${effDate}) لأنه يقع داخل السنة التجارية المعتمدة (${matchingFy.label}) لوجود ميزانية معتمدة${names ? ` (${names})` : ""}.`;
+  })();
+
+  const step1Valid =
+    !approvedBudgetBlockReason &&
+    (kind === "allocate"
+      ? Boolean(partId) && Boolean(effDate) && Boolean(decRef.trim())
+      : kind === "reallocate"
+        ? Boolean(fromSubId) &&
+          Boolean(toSubId) &&
+          fromSubId !== toSubId &&
+          amtNum > 0 &&
+          Boolean(effDate) &&
+          Boolean(decRef.trim())
+        : kind === "return_to_parent"
+          ? Boolean(fromSubId) &&
+            selectedFromSubAlloc > 0 &&
+            Boolean(effDate) &&
+            Boolean(decRef.trim())
+          : Boolean(partId) && amtNum > 0 && Boolean(effDate) && Boolean(decRef.trim()));
+
+  const step1Reason =
+    approvedBudgetBlockReason
+      ? approvedBudgetBlockReason
+      : kind === "reallocate" && fromSubId === toSubId
+        ? "اختر شركتين فرعيتين مختلفتين."
+        : kind === "return_to_parent" && !fromSubId
+          ? "اختر الشركة الفرعية."
+          : kind === "return_to_parent" && selectedFromSubAlloc <= 0
+            ? "لا يوجد رأس مال مخصّص في هذه الفرعية لإرجاعه إلى الأم."
+            : kind !== "allocate" && kind !== "return_to_parent" && !amtNum
+              ? "أدخل مبلغاً أكبر من الصفر."
+              : !effDate
+                ? "أدخل تاريخ السريان."
+                : !decRef.trim()
+                  ? "أدخل مرجع القرار."
+                  : "";
+
+  const allocBudget = kind === "allocate" ? invUnalloc : amtNum;
+  const allocSum = targetSubsidiaries.reduce(
     (sum, s) => sum + Math.max(0, Number(allocMap[String(s.id)] || 0)),
     0,
   );
-  const remainingInPool = Number((amtNum - allocSum).toFixed(2));
-  const step2Valid = remainingInPool >= -0.005;
-  const step2Reason = !step2Valid
-    ? `مجموع التخصيص (${formatDzd(allocSum)}) يتجاوز مبلغ الإيداع (${formatDzd(amtNum)}).`
-    : "";
+  const remainingInPool = Number((allocBudget - allocSum).toFixed(2));
+  const step2Valid =
+    kind === "allocate"
+      ? allocSum > 0 && remainingInPool >= -0.005
+      : remainingInPool >= -0.005;
+  const step2Reason =
+    kind === "allocate" && allocSum <= 0
+      ? "أدخل مبلغ تخصيص أكبر من الصفر لفرعية واحدة على الأقل."
+      : remainingInPool < -0.005
+        ? `مجموع التخصيص (${formatDzd(allocSum)}) يتجاوز المتاح (${formatDzd(allocBudget)}).`
+        : "";
 
   const distributeEqually = () => {
-    if (subsidiaries.length === 0 || amtNum <= 0) return;
-    const base = Math.floor((amtNum / subsidiaries.length) * 100) / 100;
+    if (targetSubsidiaries.length === 0 || allocBudget <= 0) return;
+    const base = Math.floor((allocBudget / targetSubsidiaries.length) * 100) / 100;
     const next: Record<string, string> = {};
     let running = 0;
-    subsidiaries.forEach((s, idx) => {
-      if (idx === subsidiaries.length - 1) {
-        next[String(s.id)] = (amtNum - running).toFixed(2);
+    targetSubsidiaries.forEach((s, idx) => {
+      if (idx === targetSubsidiaries.length - 1) {
+        next[String(s.id)] = (allocBudget - running).toFixed(2);
       } else {
         next[String(s.id)] = base.toFixed(2);
         running += base;
@@ -94,59 +228,68 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
 
   const clearAllocations = () => {
     const next: Record<string, string> = {};
-    for (const s of subsidiaries) next[String(s.id)] = "0";
+    for (const s of targetSubsidiaries) next[String(s.id)] = "0";
     setAllocMap(next);
   };
 
   const currentPool = Number(capitalOverview?.pool_balance ?? 0);
-  const nextPool = currentPool + amtNum;
-  const selectedPart = moneyParticipants.find((p) => String(p.id) === String(partId));
-  const invBal = (capitalOverview?.investor_balances ?? []).find(
-    (ib: any) =>
-      String(ib.participation_id) === String(partId) ||
-      ib.participant_name === selectedPart?.full_name,
-  );
+  const currentAlloc = Number(capitalOverview?.allocated_balance ?? 0);
+  const currentUnalloc = Number(capitalOverview?.unallocated_balance ?? 0);
+
+  const nextPool =
+    kind === "add"
+      ? currentPool + amtNum
+      : kind === "withdraw"
+        ? currentPool - amtNum
+        : currentPool;
+  const nextAlloc =
+    kind === "add" || kind === "allocate"
+      ? currentAlloc + allocSum
+      : kind === "withdraw" && withdrawSrc !== "unallocated"
+        ? currentAlloc - amtNum
+        : kind === "return_to_parent"
+          ? currentAlloc - selectedFromSubAlloc
+          : currentAlloc;
+  const nextUnalloc =
+    kind === "add"
+      ? currentUnalloc + (amtNum - allocSum)
+      : kind === "allocate"
+        ? currentUnalloc - allocSum
+        : kind === "withdraw" && withdrawSrc === "unallocated"
+          ? currentUnalloc - amtNum
+          : kind === "return_to_parent"
+            ? currentUnalloc + selectedFromSubAlloc
+            : currentUnalloc;
+
   const oldPartCap = Number(invBal?.total_capital ?? 0);
-  const newPartCap = oldPartCap + amtNum;
+  const newPartCap =
+    kind === "add" ? oldPartCap + amtNum : kind === "withdraw" ? oldPartCap - amtNum : oldPartCap;
   const oldPct = currentPool > 0 ? (oldPartCap / currentPool) * 100 : 0;
   const newPct = nextPool > 0 ? (newPartCap / nextPool) * 100 : 0;
 
   const handleConfirm = async () => {
-    if (busy) return;
+    if (submittingRef.current || busy) return;
+    submittingRef.current = true;
     setBusy(true);
     setErr("");
     try {
-      const addRes: any = await apiFetch(
-        "/api/capital/add/",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            participation_id: Number(partId),
-            amount: amtNum.toFixed(2),
-            effective_on: effDate,
-            decision_ref: decRef.trim(),
-          }),
-        },
-        token,
-      );
-
-      const allocRows = subsidiaries
+      const allocRows = targetSubsidiaries
         .map((s) => ({
           subsidiary_id: Number(s.id),
           amount: Number(allocMap[String(s.id)] || 0),
         }))
         .filter((r) => r.amount > 0);
 
-      if (allocRows.length > 0) {
+      if (kind === "add") {
         await apiFetch(
-          "/api/capital/allocate/",
+          "/api/capital/add/",
           {
             method: "POST",
             body: JSON.stringify({
               participation_id: Number(partId),
-              source_capital_movement_id: addRes?.capital_movement_id ?? undefined,
+              amount: amtNum.toFixed(2),
               effective_on: effDate,
-              decision_ref: `${decRef.trim()}-تخصيص`,
+              decision_ref: decRef.trim(),
               allocations: allocRows.map((r) => ({
                 subsidiary_id: r.subsidiary_id,
                 amount: r.amount.toFixed(2),
@@ -155,26 +298,106 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
           },
           token,
         );
+        await onCompleted(
+          allocRows.length > 0
+            ? "تم تسجيل إيداع رأس المال وتخصيصه بنجاح."
+            : "تم تسجيل الإيداع في صندوق الشركة الأم (غير مخصّص) بنجاح.",
+        );
+      } else if (kind === "allocate") {
+        await apiFetch(
+          "/api/capital/allocate/",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              participation_id: Number(partId),
+              effective_on: effDate,
+              decision_ref: decRef.trim(),
+              allocations: allocRows.map((r) => ({
+                subsidiary_id: r.subsidiary_id,
+                amount: r.amount.toFixed(2),
+              })),
+            }),
+          },
+          token,
+        );
+        await onCompleted("تم تخصيص رأس المال من صندوق الأم بنجاح.");
+      } else if (kind === "withdraw") {
+        await apiFetch(
+          "/api/capital/withdraw/",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              participation_id: Number(partId),
+              amount: amtNum.toFixed(2),
+              from_subsidiary_id: withdrawSrc === "unallocated" ? null : Number(withdrawSrc),
+              effective_on: effDate,
+              decision_ref: decRef.trim(),
+            }),
+          },
+          token,
+        );
+        await onCompleted("تم تنفيذ السحب الرأسمالي بنجاح.");
+      } else if (kind === "return_to_parent") {
+        await apiFetch(
+          "/api/capital/return-to-parent/",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              subsidiary_id: Number(fromSubId),
+              effective_on: effDate,
+              decision_ref: decRef.trim(),
+            }),
+          },
+          token,
+        );
+        await onCompleted("تم إرجاع كامل رأس مال الفرعية إلى صندوق الأم بنجاح.");
+      } else {
+        await apiFetch(
+          "/api/capital/reallocate/",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              from_subsidiary_id: Number(fromSubId),
+              to_subsidiary_id: Number(toSubId),
+              amount: amtNum.toFixed(2),
+              effective_on: effDate,
+              decision_ref: decRef.trim(),
+            }),
+          },
+          token,
+        );
+        await onCompleted("تمت إعادة التخصيص بين الفرعيتين بنجاح.");
       }
-
-      await onCompleted("تم تسجيل إيداع رأس المال وتخصيصه بنجاح.");
       onClose();
     } catch (e: any) {
       setErr(e?.message || "تعذر إتمام العملية.");
+    } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   };
+
+  const titleByKind: Record<CapitalWizardKind, string> = {
+    add: "إضافة رأس مال",
+    allocate: "تخصيص من صندوق الأم",
+    withdraw: "سحب رأسمالي",
+    reallocate: "إعادة تخصيص بين فرعيتين",
+    return_to_parent: "إرجاع رأس مال إلى الأم",
+  };
+  const needsStep2 = kind === "add" || kind === "allocate";
 
   return (
     <div className="detail-modal-overlay" onClick={onClose}>
       <div
         className="detail-modal-card wizard-modal-card"
         role="dialog"
-        aria-label={`إضافة رأس مال — خطوة ${step} من 3`}
+        aria-label={`${titleByKind[kind]} — خطوة ${step} من 3`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="wizard-modal-head">
-          <h3 style={{ margin: 0 }}>إضافة رأس مال — خطوة {step} من 3</h3>
+          <h3 style={{ margin: 0 }}>
+            {titleByKind[kind]} — خطوة {step} من 3
+          </h3>
           <button
             type="button"
             className="filters-close-btn"
@@ -190,12 +413,14 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
             <span className="wiz-n">{step > 1 ? "✓" : "1"}</span>
             <span>بيانات الحركة</span>
           </div>
-          <div className={`wiz-pill ${step === 2 ? "is-current" : step > 2 ? "is-done" : ""}`}>
-            <span className="wiz-n">{step > 2 ? "✓" : "2"}</span>
-            <span>التخصيص على الفرعيات</span>
-          </div>
+          {needsStep2 && (
+            <div className={`wiz-pill ${step === 2 ? "is-current" : step > 2 ? "is-done" : ""}`}>
+              <span className="wiz-n">{step > 2 ? "✓" : "2"}</span>
+              <span>التخصيص على الفرعيات</span>
+            </div>
+          )}
           <div className={`wiz-pill ${step === 3 ? "is-current" : ""}`}>
-            <span className="wiz-n">3</span>
+            <span className="wiz-n">{needsStep2 ? "3" : "2"}</span>
             <span>المراجعة والتأكيد</span>
           </div>
         </div>
@@ -208,28 +433,165 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
 
         {step === 1 && (
           <div className="wizard-step-body">
-            <div className="form-row">
-              <div className="form-field">
-                <label htmlFor="wiz-part">المشارك (صاحب المال)</label>
-                <select
-                  id="wiz-part"
-                  value={partId}
-                  onChange={(e) => setPartId(e.target.value)}
+            <div className="tabs-bar" style={{ marginBottom: "0.75rem" }}>
+              {(
+                [
+                  ["add", "إيداع وتخصيص"],
+                  ["allocate", "تخصيص من صندوق الأم"],
+                  ["withdraw", "سحب رأسمالي"],
+                  ["reallocate", "إعادة تخصيص"],
+                  ["return_to_parent", "إرجاع إلى الأم"],
+                ] as [CapitalWizardKind, string][]
+              ).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={`btn btn-small ${kind === k ? "" : "btn-secondary"}`}
+                  onClick={() => {
+                    setKind(k);
+                    setDecRef(defaultRefForKind(k));
+                    setErr("");
+                  }}
                 >
-                  {moneyParticipants.map((p) => (
-                    <option key={p.id} value={String(p.id)}>
-                      {p.full_name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <MoneyInput
-                id="wiz-amount"
-                label="مبلغ الإيداع"
-                value={amount}
-                onChange={setAmount}
-              />
+                  {lbl}
+                </button>
+              ))}
             </div>
+
+            {kind === "return_to_parent" ? (
+              <>
+                <div className="alert-warning" role="note" style={{ marginBottom: "0.75rem" }}>
+                  تنبيه: يجب تنفيذ «الإرجاع إلى الأم» بالتاريخ الفعلي لتوقف الفرعية{" "}
+                  <strong>قبل اعتماد أي ميزانية في تلك السنة</strong>. إذا كانت السنة مقفلة
+                  باعتماد سابق، يبقى الخروج متاحاً بتاريخ أول السنة التالية (YYYY+1/01/01).
+                </div>
+                <div className="form-row">
+                  <div className="form-field">
+                    <label htmlFor="wiz-return-sub">الشركة الفرعية المتوقفة</label>
+                    <select
+                      id="wiz-return-sub"
+                      value={fromSubId}
+                      onChange={(e) => setFromSubId(e.target.value)}
+                    >
+                      {subsidiaries.map((s) => {
+                        const subBal =
+                          (capitalOverview?.subsidiary_allocations ?? []).find(
+                            (sa: any) => String(sa.subsidiary_id) === String(s.id),
+                          )?.allocated ??
+                          s.allocated_capital ??
+                          0;
+                        return (
+                          <option key={s.id} value={String(s.id)}>
+                            {s.name}
+                            {s.is_active === false ? " (مؤرشفة)" : ""} (المخصّص:{" "}
+                            {formatDzd(subBal)})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                  <div className="form-field">
+                    <label>المبلغ المُرجَع إلى صندوق الأم</label>
+                    <div
+                      className={`exec-balance-banner ${selectedFromSubAlloc > 0 ? "is-ok" : "is-warn"}`}
+                      style={{ margin: 0 }}
+                    >
+                      <strong>{formatDzd(selectedFromSubAlloc)}</strong>
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : kind === "reallocate" ? (
+              <div className="form-row">
+                <div className="form-field">
+                  <label htmlFor="wiz-from-sub">من الشركة الفرعية</label>
+                  <select
+                    id="wiz-from-sub"
+                    value={fromSubId}
+                    onChange={(e) => setFromSubId(e.target.value)}
+                  >
+                    {subsidiaries.map((s) => (
+                      <option key={s.id} value={String(s.id)}>
+                        {s.name}{s.is_active === false ? " (مؤرشفة)" : ""} (المتاح: {formatDzd(s.allocated_capital ?? 0)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-field">
+                  <label htmlFor="wiz-to-sub">إلى الشركة الفرعية</label>
+                  <select
+                    id="wiz-to-sub"
+                    value={toSubId}
+                    onChange={(e) => setToSubId(e.target.value)}
+                  >
+                    {targetSubsidiaries.map((s) => (
+                      <option key={s.id} value={String(s.id)}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <MoneyInput
+                  id="wiz-amount"
+                  label="مبلغ إعادة التخصيص"
+                  value={amount}
+                  onChange={setAmount}
+                />
+              </div>
+            ) : (
+              <div className="form-row">
+                <div className="form-field">
+                  <label htmlFor="wiz-part">المشارك (صاحب المال)</label>
+                  <select
+                    id="wiz-part"
+                    value={partId}
+                    onChange={(e) => setPartId(e.target.value)}
+                  >
+                    {moneyParticipants.map((p) => (
+                      <option key={p.id} value={String(p.id)}>
+                        {p.full_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {kind === "allocate" ? (
+                  <div className="form-field">
+                    <label>الرصيد غير المخصّص في صندوق الأم</label>
+                    <div className="exec-balance-banner is-ok" style={{ margin: 0 }}>
+                      <strong>{formatDzd(invUnalloc)}</strong>
+                    </div>
+                  </div>
+                ) : (
+                  <MoneyInput
+                    id="wiz-amount"
+                    label={kind === "withdraw" ? "مبلغ السحب" : "مبلغ الإيداع"}
+                    value={amount}
+                    onChange={setAmount}
+                  />
+                )}
+              </div>
+            )}
+
+            {kind === "withdraw" && (
+              <div className="form-row">
+                <div className="form-field">
+                  <label htmlFor="wiz-withdraw-src">مصدر السحب</label>
+                  <select
+                    id="wiz-withdraw-src"
+                    value={withdrawSrc}
+                    onChange={(e) => setWithdrawSrc(e.target.value)}
+                  >
+                    <option value="unallocated">صندوق الأم (غير المخصّص)</option>
+                    {subsidiaries.map((s) => (
+                      <option key={s.id} value={String(s.id)}>
+                        فرعية: {s.name}{s.is_active === false ? " (مؤرشفة)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
             <div className="form-row">
               <DateField
                 id="wiz-date"
@@ -239,7 +601,14 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
               />
               <DecisionRef id="wiz-ref" value={decRef} onChange={setDecRef} />
             </div>
-            {step1Reason && <div className="submit-reason">{step1Reason}</div>}
+            {approvedBudgetBlockReason && (
+              <div className="alert-error" role="alert" style={{ marginTop: "0.5rem" }}>
+                {approvedBudgetBlockReason}
+              </div>
+            )}
+            {step1Reason && !approvedBudgetBlockReason && (
+              <div className="submit-reason">{step1Reason}</div>
+            )}
             <div className="wizard-modal-foot">
               <button type="button" className="btn btn-secondary" onClick={onClose}>
                 إلغاء
@@ -248,27 +617,29 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
                 type="button"
                 className="btn"
                 disabled={!step1Valid}
-                onClick={() => setStep(2)}
+                onClick={() => setStep(needsStep2 ? 2 : 3)}
               >
-                التالي: التخصيص ←
+                {needsStep2 ? "التالي: التخصيص ←" : "التالي: المراجعة والتأكيد ←"}
               </button>
             </div>
           </div>
         )}
 
-        {step === 2 && (
+        {step === 2 && needsStep2 && (
           <div className="wizard-step-body">
             <div style={{ display: "flex", gap: "0.5rem", marginBottom: "0.75rem", flexWrap: "wrap" }}>
               <button type="button" className="btn btn-secondary btn-small" onClick={distributeEqually}>
                 توزيع بالتساوي على الفرعيات
               </button>
-              <button type="button" className="btn btn-secondary btn-small" onClick={clearAllocations}>
-                إبقاء المبلغ غير مخصّص في الأم
-              </button>
+              {kind === "add" && (
+                <button type="button" className="btn btn-secondary btn-small" onClick={clearAllocations}>
+                  إبقاء المبلغ غير مخصّص في الأم
+                </button>
+              )}
             </div>
 
             <div className="wizard-alloc-grid">
-              {subsidiaries.map((sub) => (
+              {targetSubsidiaries.map((sub) => (
                 <div key={sub.id} className="wizard-alloc-row">
                   <strong>{sub.name}</strong>
                   <input
@@ -289,7 +660,8 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
             </div>
 
             <div className={`exec-balance-banner ${step2Valid ? "is-ok" : "is-warn"}`} style={{ marginTop: "0.75rem" }}>
-              مبلغ الإيداع: <strong>{formatDzd(amtNum)}</strong> · المخصّص للفرعيات:{" "}
+              {kind === "allocate" ? "المتاح في صندوق الأم:" : "مبلغ الإيداع:"}{" "}
+              <strong>{formatDzd(allocBudget)}</strong> · المخصّص للفرعيات:{" "}
               <strong>{formatDzd(allocSum)}</strong> · المتبقي في صندوق الأم:{" "}
               <strong>{formatDzd(Math.max(0, remainingInPool))}</strong>
             </div>
@@ -321,32 +693,55 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
                   من {formatNumber(currentPool)} إلى {formatNumber(nextPool)} د.ج
                 </strong>
               </div>
-              {subsidiaries
-                .filter((s) => Number(allocMap[String(s.id)] || 0) > 0)
-                .map((s) => {
-                  const subOld = Number(
-                    (capitalOverview?.subsidiary_allocations ?? []).find(
-                      (sa: any) => String(sa.subsidiary_id) === String(s.id),
-                    )?.allocated ??
-                      s.allocated_capital ??
-                      0,
-                  );
-                  const addVal = Number(allocMap[String(s.id)] || 0);
-                  return (
-                    <div key={s.id} className="wizard-impact-row">
-                      <span>تخصيص {s.name}</span>
-                      <strong>
-                        من {formatNumber(subOld)} إلى {formatNumber(subOld + addVal)} د.ج
-                      </strong>
-                    </div>
-                  );
-                })}
               <div className="wizard-impact-row">
-                <span>نسبة {selectedPart?.full_name} من المجمّع</span>
+                <span>إجمالي المخصّص للفرعيات</span>
                 <strong>
-                  من {oldPct.toFixed(2)}% إلى {newPct.toFixed(2)}%
+                  من {formatNumber(currentAlloc)} إلى {formatNumber(nextAlloc)} د.ج
                 </strong>
               </div>
+              <div className="wizard-impact-row">
+                <span>غير المخصّص في صندوق الأم</span>
+                <strong>
+                  من {formatNumber(currentUnalloc)} إلى {formatNumber(nextUnalloc)} د.ج
+                </strong>
+              </div>
+              {needsStep2 &&
+                targetSubsidiaries
+                  .filter((s) => Number(allocMap[String(s.id)] || 0) > 0)
+                  .map((s) => {
+                    const subOld = Number(
+                      (capitalOverview?.subsidiary_allocations ?? []).find(
+                        (sa: any) => String(sa.subsidiary_id) === String(s.id),
+                      )?.allocated ??
+                        s.allocated_capital ??
+                        0,
+                    );
+                    const addVal = Number(allocMap[String(s.id)] || 0);
+                    return (
+                      <div key={s.id} className="wizard-impact-row">
+                        <span>تخصيص {s.name}</span>
+                        <strong>
+                          من {formatNumber(subOld)} إلى {formatNumber(subOld + addVal)} د.ج
+                        </strong>
+                      </div>
+                    );
+                  })}
+              {kind === "return_to_parent" && selectedFromSub && (
+                <div className="wizard-impact-row">
+                  <span>تخصيص {selectedFromSub.name}</span>
+                  <strong>
+                    من {formatNumber(selectedFromSubAlloc)} إلى {formatNumber(0)} د.ج
+                  </strong>
+                </div>
+              )}
+              {kind !== "reallocate" && kind !== "return_to_parent" && selectedPart && (
+                <div className="wizard-impact-row">
+                  <span>نسبة {selectedPart.full_name} من المجمّع</span>
+                  <strong>
+                    من {oldPct.toFixed(2)}% إلى {newPct.toFixed(2)}%
+                  </strong>
+                </div>
+              )}
               <div className="wizard-impact-row">
                 <span>تاريخ السريان</span>
                 <strong>{formatDate(effDate)}</strong>
@@ -362,7 +757,7 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
                 type="button"
                 className="btn btn-secondary"
                 disabled={busy}
-                onClick={() => setStep(2)}
+                onClick={() => setStep(needsStep2 ? 2 : 1)}
               >
                 السابق
               </button>

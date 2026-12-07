@@ -25,6 +25,7 @@ export interface DataTableProps {
   testId?: string;
   exportable?: boolean;
   searchable?: boolean;
+  scrollRegionTabIndex?: number;
 }
 
 function extractNodeText(node: React.ReactNode): string {
@@ -75,6 +76,7 @@ export const DataTable: React.FC<DataTableProps> = ({
   testId,
   exportable = true,
   searchable,
+  scrollRegionTabIndex = 0,
 }) => {
   const tableRef = React.useRef<HTMLTableElement>(null);
   const [filterText, setFilterText] = React.useState("");
@@ -140,7 +142,7 @@ export const DataTable: React.FC<DataTableProps> = ({
         className="table-scroll"
         role="region"
         aria-label={caption}
-        tabIndex={0}
+        tabIndex={scrollRegionTabIndex}
         data-testid={testId}
       >
         <table ref={tableRef} className="data-table">

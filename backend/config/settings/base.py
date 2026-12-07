@@ -1,5 +1,6 @@
 """Base Django settings for GROUP KDS."""
 
+import os
 from datetime import timedelta
 from pathlib import Path
 
@@ -85,10 +86,20 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
+_postgres_db = env("POSTGRES_DB", default="kds_group")
+_legacy_db_name = os.environ.get("DB_NAME", "").strip()
+if _legacy_db_name and _legacy_db_name != _postgres_db:
+    from django.core.exceptions import ImproperlyConfigured
+
+    raise ImproperlyConfigured(
+        f"تعارض في اسم قاعدة البيانات: DB_NAME='{_legacy_db_name}' يختلف عن POSTGRES_DB='{_postgres_db}'. "
+        "استخدم متغير POSTGRES_DB فقط."
+    )
+
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": env("POSTGRES_DB", default="kds_group"),
+        "NAME": _postgres_db,
         "USER": env("POSTGRES_USER", default="kds_user"),
         "PASSWORD": env("POSTGRES_PASSWORD", default="kds_password"),
         "HOST": env("POSTGRES_HOST", default="127.0.0.1"),
@@ -149,4 +160,5 @@ REST_FRAMEWORK = {
         "django_filters.rest_framework.DjangoFilterBackend",
     ],
     "COERCE_DECIMAL_TO_STRING": True,
+    "EXCEPTION_HANDLER": "apps.core.api.custom_exception_handler",
 }

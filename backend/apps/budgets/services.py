@@ -238,15 +238,8 @@ def _apply_post_approval_budget_correction(
         )
 
 
-@transaction.atomic
-def refresh_derived_budget_lines(budget: Budget) -> CompanyResultCalculation:
-    """Recompute and update all derived BudgetLine rows for a non-locked budget."""
-    if budget.status in {Budget.Status.APPROVED, Budget.Status.SUPERSEDED}:
-        raise BudgetLockedError("لا يمكن تحديث البنود المشتقة لميزانية معتمدة أو مستبدَلة.")
-
-    sub = budget.subsidiary
-    fy = budget.fiscal_year
-
+def _compute_external_derived_lines(sub: Company, fy: FiscalYear) -> dict[str, Decimal]:
+    """Compute derived asset, intercompany, capital, and unpaid-entitlement lines without writing."""
     inv_by_cat = get_subsidiary_net_investments_by_category(
         subsidiary=sub,
         fiscal_year=fy,
@@ -261,11 +254,56 @@ def refresh_derived_budget_lines(budget: Budget) -> CompanyResultCalculation:
     )
     derived_amounts["rec_other_units"] = loan_balances.receivables_from_other_units
     derived_amounts["debts_other_units"] = loan_balances.debts_to_other_units
-
-    allocated_cap = get_subsidiary_allocation_balance(sub, as_of=fy.end_date)
-    derived_amounts["partners_capital"] = allocated_cap
-
+    derived_amounts["partners_capital"] = get_subsidiary_allocation_balance(sub, as_of=fy.end_date)
     derived_amounts["debts_misc_derived"] = get_derived_unpaid_entitlements(sub, fy)
+    return derived_amounts
+
+
+def _compute_totals_from_line_map(
+    *,
+    lines: list[BudgetLine],
+    amounts_by_code: dict[str, Decimal],
+    fy_end_date: Any,
+) -> tuple[CompanyResultCalculation, dict[str, Decimal]]:
+    """Run `compute_company_result` on an in-memory line amount map."""
+    total_assets = sum(
+        (amounts_by_code[l.item_id] for l in lines if l.item.section == BudgetItem.Section.ASSET),
+        ZERO,
+    )
+    total_capital = sum(
+        (amounts_by_code[l.item_id] for l in lines if l.item.group_code == "capital"),
+        ZERO,
+    )
+    total_debts = sum(
+        (amounts_by_code[l.item_id] for l in lines if l.item.group_code == "debts"),
+        ZERO,
+    )
+    grant_rates, _ = _resolve_grant_rates(fy_end_date)
+    calc = compute_company_result(
+        total_assets=total_assets,
+        total_capital=total_capital,
+        total_debts=total_debts,
+        grant_rates=grant_rates,
+    )
+    result_lines = {
+        "result_before_grants": calc.result_before_grants,
+        "grant_staff": calc.grants.get(GrantShare.Category.STAFF, ZERO),
+        "grant_charity": calc.grants.get(GrantShare.Category.CHARITY, ZERO),
+        "grant_sadaqa": calc.grants.get(GrantShare.Category.SADAQA, ZERO),
+        "net_result": calc.net_result,
+    }
+    return calc, result_lines
+
+
+@transaction.atomic
+def refresh_derived_budget_lines(budget: Budget) -> CompanyResultCalculation:
+    """Recompute and update all derived BudgetLine rows for a non-locked budget."""
+    if budget.status in {Budget.Status.APPROVED, Budget.Status.SUPERSEDED}:
+        raise BudgetLockedError("لا يمكن تحديث البنود المشتقة لميزانية معتمدة أو مستبدَلة.")
+
+    sub = budget.subsidiary
+    fy = budget.fiscal_year
+    derived_amounts = _compute_external_derived_lines(sub, fy)
 
     for code, amt in derived_amounts.items():
         BudgetLine.objects.filter(budget=budget, item_id=code).update(
@@ -274,34 +312,12 @@ def refresh_derived_budget_lines(budget: Budget) -> CompanyResultCalculation:
         )
 
     lines = list(budget.lines.select_related("item").all())
-    total_assets = sum(
-        (line.amount for line in lines if line.item.section == BudgetItem.Section.ASSET),
-        ZERO,
+    amounts_by_code = {line.item_id: line.amount for line in lines}
+    calc, result_lines = _compute_totals_from_line_map(
+        lines=lines,
+        amounts_by_code=amounts_by_code,
+        fy_end_date=fy.end_date,
     )
-    total_capital = sum(
-        (line.amount for line in lines if line.item.group_code == "capital"),
-        ZERO,
-    )
-    total_debts = sum(
-        (line.amount for line in lines if line.item.group_code == "debts"),
-        ZERO,
-    )
-
-    grant_rates, _ = _resolve_grant_rates(fy.end_date)
-    calc = compute_company_result(
-        total_assets=total_assets,
-        total_capital=total_capital,
-        total_debts=total_debts,
-        grant_rates=grant_rates,
-    )
-
-    result_lines = {
-        "result_before_grants": calc.result_before_grants,
-        "grant_staff": calc.grants.get(GrantShare.Category.STAFF, ZERO),
-        "grant_charity": calc.grants.get(GrantShare.Category.CHARITY, ZERO),
-        "grant_sadaqa": calc.grants.get(GrantShare.Category.SADAQA, ZERO),
-        "net_result": calc.net_result,
-    }
     for code, amt in result_lines.items():
         BudgetLine.objects.filter(budget=budget, item_id=code).update(
             amount=amt,
@@ -309,6 +325,59 @@ def refresh_derived_budget_lines(budget: Budget) -> CompanyResultCalculation:
         )
 
     return calc
+
+
+def preview_budget_totals(
+    *,
+    budget: Budget,
+    manual_overrides: dict[str, Decimal],
+) -> tuple[BudgetTotals, dict[str, Decimal]]:
+    """Read-only live preview of budget totals and derived lines without any DB writes."""
+    if budget.status in {Budget.Status.APPROVED, Budget.Status.SUPERSEDED}:
+        return compute_budget_totals(budget=budget), {
+            line.item_id: line.amount
+            for line in budget.lines.select_related("item").filter(item__is_derived=True)
+        }
+
+    lines = list(budget.lines.select_related("item").all())
+    lines_by_code = {line.item_id: line for line in lines}
+    external_derived = _compute_external_derived_lines(budget.subsidiary, budget.fiscal_year)
+
+    amounts_by_code: dict[str, Decimal] = {}
+    for line in lines:
+        if line.item_id in external_derived:
+            amounts_by_code[line.item_id] = external_derived[line.item_id]
+        else:
+            amounts_by_code[line.item_id] = line.amount
+
+    for code, raw_amt in manual_overrides.items():
+        line = lines_by_code.get(code)
+        if line is None:
+            raise BudgetValidationError(f"بند الميزانية '{code}' غير موجود.")
+        if line.item.is_derived:
+            continue
+        amt_dec = round_money(Decimal(str(raw_amt)))
+        if amt_dec < ZERO:
+            raise BudgetValidationError("قيمة بند الميزانية اليدوي لا يجوز أن تكون سالبة.")
+        amounts_by_code[code] = amt_dec
+
+    calc, result_lines = _compute_totals_from_line_map(
+        lines=lines,
+        amounts_by_code=amounts_by_code,
+        fy_end_date=budget.fiscal_year.end_date,
+    )
+    all_derived = {**external_derived, **result_lines}
+    totals = BudgetTotals(
+        total_assets=calc.total_assets,
+        total_capital=calc.total_capital,
+        total_debts=calc.total_debts,
+        result_before_grants=calc.result_before_grants,
+        grants=calc.grants,
+        grants_total=calc.grants_total,
+        net_result=calc.net_result,
+        result_type=calc.result_type,
+    )
+    return totals, all_derived
 
 
 def compute_budget_totals(*, budget: Budget) -> BudgetTotals:
@@ -378,6 +447,8 @@ def create_budget(
         raise BudgetValidationError(
             "الميزانيات تخص الشركات الفرعية فقط؛ الشركة الأم ليس لها ميزانية."
         )
+    if not subsidiary.is_active:
+        raise BudgetValidationError(f"الشركة '{subsidiary.name}' مؤرشفة ولا يمكن إنشاء ميزانية جديدة لها.")
 
     if kind == Budget.Kind.ORIGINAL:
         if (
@@ -462,6 +533,14 @@ def create_budget(
     return budget
 
 
+def _ensure_active_subsidiary_for_budget(budget: Budget, action_label: str) -> None:
+    sub = Company.objects.get(pk=budget.subsidiary_id)
+    if not sub.is_active:
+        raise BudgetValidationError(
+            f"الشركة '{sub.name}' مؤرشفة ولا يمكن {action_label}؛ يرجى إلغاء الأرشفة أولاً."
+        )
+
+
 @transaction.atomic
 def update_manual_budget_line(
     *,
@@ -471,6 +550,7 @@ def update_manual_budget_line(
     actor: Any = None,
 ) -> BudgetLine:
     """Update a manual budget line, record BudgetLineEdit 🔒, and refresh derived lines."""
+    _ensure_active_subsidiary_for_budget(budget, "تعديل بنود ميزانيتها")
     if budget.status in {Budget.Status.APPROVED, Budget.Status.SUPERSEDED}:
         raise BudgetLockedError("لا يجوز تعديل بنود ميزانية معتمدة أو مستبدَلة.")
 
@@ -527,6 +607,7 @@ def submit_budget(
     actor: Any = None,
 ) -> Budget:
     """Transition budget from draft to submitted and compute reconciliation with prior year."""
+    _ensure_active_subsidiary_for_budget(budget, "تقديم ميزانيتها")
     if budget.status != Budget.Status.DRAFT:
         raise BudgetValidationError("لا يمكن تقديم ميزانية ليست في حالة مسودة.")
 
@@ -607,6 +688,7 @@ def approve_budget(
 ) -> Budget:
     """Approve a submitted budget in a single transaction (WORKFLOWS.md W4)."""
     locked_budget = Budget.objects.select_for_update().get(pk=budget.pk)
+    _ensure_active_subsidiary_for_budget(locked_budget, "اعتماد ميزانيتها")
     if locked_budget.status != Budget.Status.SUBMITTED:
         raise BudgetValidationError("لا يمكن اعتماد ميزانية لم تُقدَّم للاعتماد بعد.")
 

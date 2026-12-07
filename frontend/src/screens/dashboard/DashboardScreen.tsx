@@ -16,8 +16,11 @@ import { GroupOrgMap } from "../../components/GroupOrgMap";
 export interface DashboardScreenProps {
   loading?: boolean;
   globalFyLabel: string;
+  globalSubId?: string;
   dashboard: any;
   subsidiaries: any[];
+  budgets?: any[];
+  openBudgetDetail?: (budgetId: number, keepMessages?: boolean) => Promise<void> | void;
   setNewBudgetSubId: React.Dispatch<React.SetStateAction<string>>;
   setScreen: React.Dispatch<React.SetStateAction<ScreenKey>>;
   showConsistencyDetails: boolean;
@@ -27,8 +30,11 @@ export interface DashboardScreenProps {
 export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   loading = false,
   globalFyLabel,
+  globalSubId = "",
   dashboard,
   subsidiaries,
+  budgets = [],
+  openBudgetDetail,
   setNewBudgetSubId,
   setScreen,
   showConsistencyDetails,
@@ -36,6 +42,25 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 }) => {
   const [activeSource, setActiveSource] = React.useState<SourceInfo | null>(null);
   const [showSimulator, setShowSimulator] = React.useState(false);
+  const [orgMapOpen, setOrgMapOpen] = React.useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 768 : true
+  );
+
+  const openSubsidiaryBudget = (subId: string) => {
+    setNewBudgetSubId(subId);
+    const matching = budgets
+      .filter(
+        (b) =>
+          String(b.subsidiary_id) === subId &&
+          (!globalFyLabel || b.fiscal_year === globalFyLabel) &&
+          b.status !== "superseded"
+      )
+      .sort((a, b) => Number(b.version ?? 0) - Number(a.version ?? 0))[0];
+    setScreen("S06");
+    if (matching && openBudgetDetail) {
+      void openBudgetDetail(matching.id);
+    }
+  };
 
   const poolNum = Number(dashboard?.cards?.pool_balance ?? 0);
   const allocNum = Number(dashboard?.cards?.allocated_balance ?? 0);
@@ -44,14 +69,28 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const totalEntNum = Number(dashboard?.cards?.total_entitled ?? 0);
   const totalPaidNum = Number(dashboard?.cards?.total_paid ?? 0);
 
-  const companyResults: any[] = dashboard?.company_results ?? [];
+  const allCompanyResults: any[] = dashboard?.company_results ?? [];
+  const isScopedSub = Boolean(globalSubId && globalSubId !== "all");
+  const selectedSub = isScopedSub
+    ? subsidiaries.find((s) => String(s.id) === globalSubId)
+    : undefined;
+  const companyResults = isScopedSub
+    ? allCompanyResults.filter(
+        (r) =>
+          String(r.subsidiary_id ?? "") === globalSubId ||
+          (selectedSub && r.subsidiary_name === selectedSub.name)
+      )
+    : allCompanyResults;
   const totalNetResult = companyResults.reduce(
     (sum, r) => sum + Number(r.net_result ?? 0),
     0,
   );
 
   // Merge subsidiaries with any approved/draft company_results for the selected year
-  const perfRows = subsidiaries.map((sub) => {
+  const scopedSubsidiaries = isScopedSub
+    ? subsidiaries.filter((s) => String(s.id) === globalSubId)
+    : subsidiaries;
+  const perfRows = scopedSubsidiaries.map((sub) => {
     const res = companyResults.find(
       (r) =>
         String(r.subsidiary_id ?? "") === String(sub.id) ||
@@ -93,6 +132,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     title: string;
     subtitle: string;
     targetScreen: ScreenKey;
+    onAction?: () => void;
   }[] = [];
 
   if (!globalFyLabel) {
@@ -108,13 +148,34 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
   for (let i = 0; i < pendingApprovals.length; i++) {
     const item = pendingApprovals[i];
+    const targetScreen = (item.screen as ScreenKey) || "S06";
+    const onAction =
+      item.kind === "budget"
+        ? () => {
+            const subName = String(item.title ?? "").split("—")[1]?.trim() ?? "";
+            const fyPart = String(item.subtitle ?? "").split("·")[1]?.trim() ?? "";
+            const matchedBudget = budgets
+              .filter(
+                (b) =>
+                  (!subName || b.subsidiary_name === subName) &&
+                  (!fyPart || b.fiscal_year === fyPart) &&
+                  b.status !== "superseded"
+              )
+              .sort((a, b) => Number(b.version ?? 0) - Number(a.version ?? 0))[0];
+            setScreen("S06");
+            if (matchedBudget && openBudgetDetail) {
+              void openBudgetDetail(matchedBudget.id);
+            }
+          }
+        : undefined;
     actionableTasks.push({
       id: `appr-${i}`,
       tag: "اعتماد",
       tagTone: "brass",
       title: item.title || "معاملة بانتظار الاعتماد",
       subtitle: item.subtitle || "مراجعة واعتماد المدير",
-      targetScreen: (item.screen as ScreenKey) || "S06",
+      targetScreen,
+      onAction,
     });
   }
 
@@ -126,6 +187,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       title: `إدخال واعتماد ميزانيات الفرعيات (${subsidiaries.length} شركات)`,
       subtitle: "لم تُعتمد نتائج ختامية للسنة المحددة بعد",
       targetScreen: "S06",
+      onAction: selectedSub ? () => openSubsidiaryBudget(String(selectedSub.id)) : undefined,
     });
   }
 
@@ -151,9 +213,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       {/* Executive Page Header */}
       <div className="page-header">
         <div>
-          <h2>لوحة المتابعة</h2>
+          <h2>الرئيسية والمهام</h2>
           <p className="page-subtitle">
-            صورة تنفيذية للسنة التجارية {globalFyLabel || "الحالية"} — كل رقم قابل للتتبع إلى سجله الأصلي.
+            صورة تنفيذية للسنة التجارية {globalFyLabel || "الحالية"} · النطاق:{" "}
+            {selectedSub ? selectedSub.name : "المجموعة كاملة"} — كل رقم قابل للتتبع إلى سجله الأصلي.
           </p>
         </div>
         <div className="exec-page-actions">
@@ -187,6 +250,32 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         </div>
       ))}
 
+      {/* Urgent Tasks / Next-Step Strip at top of N01 */}
+      {actionableTasks.length > 0 && (
+        <section className="urgent-tasks-strip" aria-label="المهام العاجلة">
+          <div className="urgent-tasks-strip-head">
+            <strong>مهام عاجلة تحتاج إجراءً ({actionableTasks.length})</strong>
+            <span style={{ fontSize: "0.78rem", color: "var(--color-on-surface-variant)" }}>
+              اضغط على أي مهمة للانتقال مباشرة إلى شاشتها
+            </span>
+          </div>
+          <div className="urgent-tasks-strip-items">
+            {actionableTasks.map((task) => (
+              <button
+                key={task.id}
+                type="button"
+                className="urgent-task-chip"
+                onClick={() => (task.onAction ? task.onAction() : setScreen(task.targetScreen))}
+              >
+                <span className={`exec-pill is-${task.tagTone}`}>{task.tag}</span>
+                <span>{task.title}</span>
+                <span aria-hidden="true">←</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* 4 Executive KPI Cards */}
       <div className="card-grid exec-kpi-grid">
         <div className="card exec-kpi-card">
@@ -213,8 +302,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   formula:
                     "مجموع حركات الإيداع المعتمدة مطروحاً منه السحوبات المعتمدة في صندوق الشركة الأم.",
                   tables: [
-                    "capital_capital_movement (amount, effective_on)",
-                    "capital_allocation_movement (amount, subsidiary_id)",
+                    "سجل حركات رأس المال المعتمدة",
+                    "سجل التخصيصات للفرعيات",
                   ],
                   note: "المخصّص للفرعيات + غير المخصّص في الأم يساوي دائماً رأس المال المجمّع بنسبة 100%.",
                 })
@@ -251,8 +340,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   formula:
                     "مجموع صافي النتائج المعتمدة للشركات الفرعية بعد خصم المنح المقررة.",
                   tables: [
-                    "budgets_budget (status, fiscal_year_id)",
-                    "budgets_grant_share (amount)",
+                    "سجل الميزانيات المعتمدة للسنة",
+                    "سجل المنح المقتطعة من الأرباح",
                   ],
                 })
               }
@@ -282,8 +371,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   formula:
                     `إجمالي المستحق (${formatDzd(totalEntNum)}) مطروحاً منه المدفوع والمعاد ضخه (${formatDzd(totalPaidNum)}).`,
                   tables: [
-                    "distributions_entitlement (amount, status)",
-                    "distributions_payment (amount, paid_on)",
+                    "سجل الاستحقاقات السنوية المعتمدة",
+                    "سجل المدفوعات وإعادة الضخ",
                   ],
                 })
               }
@@ -317,8 +406,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   formula:
                     "تجميع المعاملات بانتظار الاعتماد ومتطلبات تهيئة السنة التجارية والميزانيات.",
                   tables: [
-                    "companies_company (type, is_active)",
-                    "companies_participation (kind, ended_on)",
+                    "سجل الشركات التابعة النشطة",
+                    "سجل المشاركات الفعّالة",
                   ],
                 })
               }
@@ -367,10 +456,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               <tr
                 key={sub.id}
                 className="exec-clickable-row"
-                onClick={() => {
-                  setNewBudgetSubId(String(sub.id));
-                  setScreen("S06");
-                }}
+                onClick={() => openSubsidiaryBudget(String(sub.id))}
               >
                 <td>
                   <div className="exec-sub-name">{sub.name}</div>
@@ -571,7 +657,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   <button
                     type="button"
                     className="exec-task-action"
-                    onClick={() => setScreen(task.targetScreen)}
+                    onClick={() => (task.onAction ? task.onAction() : setScreen(task.targetScreen))}
                   >
                     معالجة
                   </button>
@@ -610,15 +696,26 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         </div>
       </div>
 
-      {/* Group Capital Flow Map */}
-      <GroupOrgMap
-        poolBalance={poolNum}
-        subsidiaries={subsidiaries}
-        onSelectSubsidiary={(subId) => {
-          setNewBudgetSubId(subId);
-          setScreen("S06");
-        }}
-      />
+      {/* Group Capital Flow Map (collapsible) */}
+      <div className="org-map-collapsible">
+        <div className="org-map-toggle-row">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            aria-expanded={orgMapOpen}
+            onClick={() => setOrgMapOpen((v) => !v)}
+          >
+            {orgMapOpen ? "إخفاء خريطة تدفق رأس المال" : "عرض خريطة تدفق رأس المال"}
+          </button>
+        </div>
+        {orgMapOpen && (
+          <GroupOrgMap
+            poolBalance={poolNum}
+            subsidiaries={subsidiaries}
+            onSelectSubsidiary={(subId) => openSubsidiaryBudget(subId)}
+          />
+        )}
+      </div>
 
       <SourceDrawer source={activeSource} onClose={() => setActiveSource(null)} />
       <ProfitSimulatorModal

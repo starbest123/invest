@@ -6,14 +6,25 @@ from typing import Any
 
 from django.conf import settings
 from django.db import transaction
+from django.http import Http404
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.views.decorators.csrf import csrf_protect
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import NotFound
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.views import exception_handler as drf_exception_handler
+
+
+def custom_exception_handler(exc: Exception, context: dict[str, Any]) -> Response | None:
+    """Translate default English 404 responses into clear Arabic messages."""
+    response = drf_exception_handler(exc, context)
+    if response is not None and (isinstance(exc, (Http404, NotFound)) or response.status_code == 404):
+        response.data = {"detail": "السجل المطلوب غير موجود."}
+    return response
 
 from apps.assets.models import Asset
 from apps.assets.services import approve_asset, create_asset
@@ -22,6 +33,7 @@ from apps.budgets.services import (
     approve_budget,
     compute_budget_totals,
     create_budget,
+    preview_budget_totals,
     submit_budget,
     update_manual_budget_line,
 )
@@ -29,6 +41,7 @@ from apps.capital.services import (
     add_capital,
     allocate_capital,
     reallocate,
+    return_subsidiary_capital_to_parent,
     withdraw_capital,
 )
 from apps.companies.models import Company, Participation, Person
@@ -52,6 +65,7 @@ from apps.distributions.models import Distribution, Entitlement, Payment
 from apps.distributions.services import (
     approve_distribution,
     prepare_distribution,
+    preview_distribution,
     record_entitlement_choice,
     record_payment,
     reverse_payment,
@@ -539,6 +553,24 @@ def capital_withdraw_view(request: Request) -> Response:
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsAdminRole])
+def capital_return_to_parent_view(request: Request) -> Response:
+    """Return all allocated capital of a subsidiary back to the parent unallocated pool (admin only)."""
+    try:
+        sub = get_object_or_404(Company, pk=int(request.data["subsidiary_id"]))
+        op = return_subsidiary_capital_to_parent(
+            subsidiary=sub,
+            effective_on=date.fromisoformat(str(request.data["effective_on"])),
+            decision_ref=str(request.data["decision_ref"]),
+            performed_by=request.user,
+            note=str(request.data.get("note", "")),
+        )
+        return Response({"operation_id": op.pk}, status=status.HTTP_201_CREATED)
+    except (CoreDomainError, KeyError, ValueError, InvalidOperation) as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsAdminRole])
 def capital_reallocate_view(request: Request) -> Response:
     """Reallocate capital between two subsidiaries (admin only)."""
     try:
@@ -549,6 +581,24 @@ def capital_reallocate_view(request: Request) -> Response:
             from_subsidiary=from_sub,
             to_subsidiary=to_sub,
             amount=amount,
+            effective_on=date.fromisoformat(str(request.data["effective_on"])),
+            decision_ref=str(request.data["decision_ref"]),
+            performed_by=request.user,
+            note=str(request.data.get("note", "")),
+        )
+        return Response({"operation_id": op.pk}, status=status.HTTP_201_CREATED)
+    except (CoreDomainError, KeyError, ValueError, InvalidOperation) as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def capital_return_to_parent_view(request: Request) -> Response:
+    """Return all allocated capital of a subsidiary back to the parent unallocated pool (admin only)."""
+    try:
+        sub = get_object_or_404(Company, pk=int(request.data["subsidiary_id"]))
+        op = return_subsidiary_capital_to_parent(
+            subsidiary=sub,
             effective_on=date.fromisoformat(str(request.data["effective_on"])),
             decision_ref=str(request.data["decision_ref"]),
             performed_by=request.user,
@@ -573,6 +623,7 @@ def budgets_view(request: Request) -> Response:
                     "id": b.pk,
                     "subsidiary_id": b.subsidiary_id,
                     "subsidiary_name": b.subsidiary.name,
+                    "subsidiary_is_active": b.subsidiary.is_active,
                     "fiscal_year": b.fiscal_year.label,
                     "version": b.version,
                     "kind": b.kind,
@@ -633,6 +684,7 @@ def budget_detail_view(request: Request, budget_id: int) -> Response:
                 "id": budget.pk,
                 "subsidiary_id": budget.subsidiary_id,
                 "subsidiary_name": budget.subsidiary.name,
+                "subsidiary_is_active": budget.subsidiary.is_active,
                 "fiscal_year": budget.fiscal_year.label,
                 "version": budget.version,
                 "kind": budget.kind,
@@ -705,6 +757,47 @@ def budget_detail_view(request: Request, budget_id: int) -> Response:
             actor=request.user,
         )
         return Response({"item_code": line.item_id, "amount": str(line.amount)})
+    except (CoreDomainError, KeyError, ValueError, InvalidOperation) as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def budget_preview_view(request: Request, budget_id: int) -> Response:
+    """Read-only live preview of budget totals and derived lines using server math."""
+    budget = get_object_or_404(
+        Budget.objects.select_related("subsidiary", "fiscal_year"), pk=budget_id
+    )
+    if not user_can_manage_subsidiary(request.user, budget.subsidiary_id):
+        return Response(
+            {"detail": "لا تملك صلاحية معاينة ميزانية شركة فرعية لست شريك جهد فيها."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    try:
+        overrides: dict[str, Decimal] = {}
+        raw_lines = request.data.get("lines", [])
+        if isinstance(raw_lines, list):
+            for entry in raw_lines:
+                code = str(entry["item_code"])
+                overrides[code] = _parse_decimal(entry.get("amount"), f"قيمة البند ({code})")
+        totals, derived_lines = preview_budget_totals(
+            budget=budget,
+            manual_overrides=overrides,
+        )
+        return Response(
+            {
+                "totals": {
+                    "total_assets": str(totals.total_assets),
+                    "total_capital": str(totals.total_capital),
+                    "total_debts": str(totals.total_debts),
+                    "result_before_grants": str(totals.result_before_grants),
+                    "grants_total": str(totals.grants_total),
+                    "net_result": str(totals.net_result),
+                    "result_type": totals.result_type,
+                },
+                "derived_lines": {k: str(v) for k, v in derived_lines.items()},
+            }
+        )
     except (CoreDomainError, KeyError, ValueError, InvalidOperation) as exc:
         return _domain_error_response(exc)
 
@@ -787,6 +880,7 @@ def assets_view(request: Request) -> Response:
                     "id": a.pk,
                     "subsidiary_id": a.subsidiary_id,
                     "subsidiary_name": a.subsidiary.name,
+                    "subsidiary_is_active": a.subsidiary.is_active,
                     "category": a.category,
                     "name": a.name,
                     "original_value": str(a.original_value),
@@ -838,8 +932,10 @@ def loans_view(request: Request) -> Response:
                     "id": loan.pk,
                     "lender_id": loan.lender_id,
                     "lender_name": loan.lender.name,
+                    "lender_is_active": loan.lender.is_active,
                     "borrower_id": loan.borrower_id,
                     "borrower_name": loan.borrower.name,
+                    "borrower_is_active": loan.borrower.is_active,
                     "loan_date": loan.loan_date.isoformat(),
                     "amount": str(loan.amount),
                     "remaining": str(get_loan_remaining_balance(loan)),
@@ -895,6 +991,22 @@ def loan_repay_view(request: Request, loan_id: int) -> Response:
         )
         return Response({"id": rep.pk}, status=status.HTTP_201_CREATED)
     except (CoreDomainError, KeyError, ValueError, InvalidOperation) as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def distribution_preview_view(request: Request) -> Response:
+    """Preview a distribution for an approved budget without writing any DB records (admin only)."""
+    try:
+        budget = get_object_or_404(Budget, pk=int(request.data["budget_id"]))
+        if not hasattr(budget, "company_result"):
+            return Response(
+                {"detail": "لا توجد نتيجة شركة معتمدة لهذه الميزانية بعد."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(preview_distribution(company_result=budget.company_result))
+    except (CoreDomainError, KeyError, ValueError) as exc:
         return _domain_error_response(exc)
 
 
@@ -1031,11 +1143,21 @@ def zakat_view(request: Request) -> Response:
         )
 
     try:
+        from apps.zakat.services import get_archived_companies_in_fiscal_year
+
         fy = get_object_or_404(FiscalYear, pk=int(request.data["fiscal_year_id"]))
         calcs = compute_fiscal_year_zakat(fiscal_year=fy, actor=request.user)
-        return Response(
-            {"calculation_ids": [c.pk for c in calcs], "status": calcs[0].status if calcs else ""}
-        )
+        archived_names = get_archived_companies_in_fiscal_year(fiscal_year=fy)
+        payload: dict[str, Any] = {
+            "calculation_ids": [c.pk for c in calcs],
+            "status": calcs[0].status if calcs else "",
+        }
+        if archived_names:
+            payload["warning"] = (
+                f"تنبيه: أُرشفت خلال السنة التجارية {fy.label} الشركات التالية: "
+                f"{'، '.join(archived_names)}؛ استثمارات وتسبيقات إيجار ميزانياتها غير مجمّعة في الوعاء."
+            )
+        return Response(payload)
     except (CoreDomainError, KeyError, ValueError) as exc:
         return _domain_error_response(exc)
 
@@ -1052,10 +1174,37 @@ def zakat_approve_view(request: Request) -> Response:
         return _domain_error_response(exc)
 
 
-@api_view(["POST"])
-@permission_classes([IsAuthenticated, IsAdminRole])
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
 def zakat_advance_view(request: Request) -> Response:
-    """Record a mid-year zakat advance (admin only)."""
+    """List zakat advances or record a mid-year zakat advance (POST admin only)."""
+    if request.method == "GET":
+        from apps.zakat.models import ZakatAdvance
+
+        advances = ZakatAdvance.objects.select_related(
+            "fiscal_year", "payer_subsidiary"
+        ).order_by("-paid_on", "-id")
+        return Response(
+            [
+                {
+                    "id": a.pk,
+                    "fiscal_year_id": a.fiscal_year_id,
+                    "fiscal_year": a.fiscal_year.label,
+                    "payer_subsidiary_id": a.payer_subsidiary_id,
+                    "payer_subsidiary_name": a.payer_subsidiary.name,
+                    "amount": str(a.amount),
+                    "paid_on": a.paid_on.isoformat(),
+                }
+                for a in advances
+            ]
+        )
+
+    if not is_admin_user(request.user):
+        return Response(
+            {"detail": "تسجيل تسبيق الزكاة محصور بمستخدم admin فقط."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
     try:
         fy = get_object_or_404(FiscalYear, pk=int(request.data["fiscal_year_id"]))
         sub = get_object_or_404(Company, pk=int(request.data["payer_subsidiary_id"]))
@@ -1659,7 +1808,11 @@ def entitlements_list_view(request: Request) -> Response:
     )
 
     ents = (
-        Entitlement.objects.select_related("participation__person", "fiscal_year")
+        Entitlement.objects.select_related(
+            "participation__person",
+            "fiscal_year",
+            "distribution_line__distribution__company_result__budget__subsidiary",
+        )
         .prefetch_related("payments")
         .order_by("-id")
     )
@@ -1672,6 +1825,31 @@ def entitlements_list_view(request: Request) -> Response:
                 "fiscal_year": e.fiscal_year.label,
                 "kind": e.kind,
                 "kind_display": e.get_kind_display(),
+                "distribution_id": (
+                    e.distribution_line.distribution_id
+                    if e.distribution_line_id is not None
+                    else None
+                ),
+                "component": (
+                    e.distribution_line.component
+                    if e.distribution_line_id is not None
+                    else ""
+                ),
+                "subsidiary_id": (
+                    e.distribution_line.distribution.company_result.budget.subsidiary.pk
+                    if e.distribution_line_id is not None
+                    else None
+                ),
+                "subsidiary_name": (
+                    e.distribution_line.distribution.company_result.budget.subsidiary.name
+                    if e.distribution_line_id is not None
+                    else ""
+                ),
+                "subsidiary_is_active": (
+                    e.distribution_line.distribution.company_result.budget.subsidiary.is_active
+                    if e.distribution_line_id is not None
+                    else True
+                ),
                 "amount": str(e.amount),
                 "paid": str(get_entitlement_paid_total(e)),
                 "reinvested": str(get_entitlement_reinvested_total(e)),
@@ -1806,10 +1984,21 @@ def reports_view(request: Request, report_type: str) -> Response:
     return Response(data)
 
 
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def company_archive_check_view(request: Request, company_id: int) -> Response:
+    """Return archive readiness blockers and assets summary for a company (admin only)."""
+    from apps.companies.services import get_company_archive_readiness
+
+    sub = get_object_or_404(Company, pk=company_id)
+    return Response(get_company_archive_readiness(company=sub))
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsAdminRole])
 def company_archive_view(request: Request, company_id: int) -> Response:
     """Archive/deactivate a company instead of deleting it (admin only)."""
+    from apps.companies.exceptions import CompanyArchiveBlockedError
     from apps.companies.services import archive_company
 
     sub = get_object_or_404(Company, pk=company_id)
@@ -1817,7 +2006,36 @@ def company_archive_view(request: Request, company_id: int) -> Response:
         comp = archive_company(
             company=sub,
             actor=request.user,
-            reason=str(request.data.get("reason", "أرشفة شركة فرعية")),
+            reason=str(request.data.get("reason", "")),
+            decision_ref=str(request.data.get("decision_ref", "")),
+            acknowledge_assets=bool(request.data.get("acknowledge_assets", False)),
+        )
+        return Response({"id": comp.pk, "is_active": comp.is_active})
+    except CompanyArchiveBlockedError as exc:
+        return Response(
+            {
+                "detail": str(exc),
+                "blockers": exc.blockers,
+                "assets": exc.assets,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except (CoreDomainError, KeyError, ValueError) as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def company_unarchive_view(request: Request, company_id: int) -> Response:
+    """Restore an archived company to active status (admin only, mandatory reason)."""
+    from apps.companies.services import unarchive_company
+
+    sub = get_object_or_404(Company, pk=company_id)
+    try:
+        comp = unarchive_company(
+            company=sub,
+            actor=request.user,
+            reason=str(request.data.get("reason", "")),
             decision_ref=str(request.data.get("decision_ref", "")),
         )
         return Response({"id": comp.pk, "is_active": comp.is_active})

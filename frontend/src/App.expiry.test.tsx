@@ -77,10 +77,8 @@ describe("D3 — حماية النموذج الطويل عند انتهاء ال
   });
 
   const openCapitalWithAmount = async (calls: { url: string; method: string }[]) => {
-    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S05" />);
-    const amount = (await screen.findByLabelText(
-      /مبلغ الإيداع في صندوق الشركة الأم/
-    )) as HTMLInputElement;
+    render(<App initialUser={adminUser} initialToken="tok" initialScreen="S11" />);
+    const amount = (await screen.findByLabelText(/مبلغ السلفة/)) as HTMLInputElement;
     fireEvent.change(amount, { target: { value: "100.00" } });
     const postsBefore = calls.filter((c) => c.method === "POST").length;
 
@@ -131,8 +129,8 @@ describe("D3 — حماية النموذج الطويل عند انتهاء ال
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(amount.value).toBe("100.00");
-    expect(screen.getByLabelText(/مبلغ الإيداع في صندوق الشركة الأم/)).toBe(amount);
-    expect(calls.some((c) => c.url === "/api/capital/add/")).toBe(false);
+    expect(screen.getByLabelText(/مبلغ السلفة/)).toBe(amount);
+    expect(calls.some((c) => c.url === "/api/loans/" && c.method === "POST")).toBe(false);
   });
 
   it("دخول مستخدم مختلف يمسح كل بيانات الصفحة", async () => {
@@ -149,17 +147,16 @@ describe("D3 — حماية النموذج الطويل عند انتهاء ال
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // قرار المالك: العودة إلى لوحة المتابعة، فلا يبقى مستخدم على شاشة قد لا يملك صلاحيتها.
-    expect(screen.getByRole("heading", { name: "لوحة المتابعة" })).toBeInTheDocument();
-    expect(screen.queryByLabelText(/مبلغ الإيداع في صندوق الشركة الأم/)).toBeNull();
+    expect(screen.getByRole("heading", { name: "الرئيسية والمهام" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/مبلغ السلفة/)).toBeNull();
     expect(
       screen.getByText("تم الدخول بمستخدم مختلف؛ بدأت الصفحة فارغة.")
     ).toBeInTheDocument();
 
-    // المسح حقيقي: عند الرجوع إلى رأس المال لا نجد أثراً لما كتبه المستخدم السابق.
-    fireEvent.click(screen.getByRole("button", { name: "رأس المال" }));
-    const clearedAmount = (await screen.findByLabelText(
-      /مبلغ الإيداع في صندوق الشركة الأم/
-    )) as HTMLInputElement;
+    // المسح حقيقي: عند الرجوع إلى السلف لا نجد أثراً لما كتبه المستخدم السابق.
+    fireEvent.click(screen.getByRole("button", { name: "الأصول والسلف" }));
+    fireEvent.click(await screen.findByRole("button", { name: "السلف بين الشركات" }));
+    const clearedAmount = (await screen.findByLabelText(/مبلغ السلفة/)) as HTMLInputElement;
     expect(clearedAmount.value).toBe("");
     expect(clearedAmount).not.toBe(amount);
   });

@@ -25,3 +25,18 @@ class ParticipationKindError(CompanyDomainError):
 
 class EffortRatioValidationError(CompanyDomainError):
     """Raised when effort ratios for a subsidiary do not sum to 100% on every day."""
+
+
+class CompanyArchiveBlockedError(CompanyDomainError):
+    """Raised when archiving a company is blocked by unsettled balances or missing asset ack."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        blockers: list[dict] | None = None,
+        assets: list[dict] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.blockers = blockers or []
+        self.assets = assets or []

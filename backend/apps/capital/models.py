@@ -40,6 +40,7 @@ class CapitalOperation(models.Model):
         PROFIT_REINVEST = "profit_reinvest", "إعادة ضخ أرباح"
         ALLOCATION = "allocation", "تخصيص رأس مال"
         REALLOCATION = "reallocation", "إعادة تخصيص رأس مال"
+        RETURN_TO_PARENT = "return_to_parent", "إرجاع رأس مال إلى الأم"
         OPENING_BALANCE = "opening_balance", "رصيد افتتاحي"
 
     kind = models.CharField(max_length=30, choices=Kind.choices, db_index=True)

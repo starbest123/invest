@@ -86,59 +86,82 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({
                 </div>
               </div>
 
-              {/* Side-by-Side Diff Viewer matching النموذج التفاعلي.html */}
+              {/* Side-by-Side Diff Viewer Modal */}
               {selectedAuditDiff && (
-                <div className="panel">
+                <div
+                  className="detail-modal-overlay"
+                  role="presentation"
+                  onClick={() => setSelectedAuditDiff(null)}
+                >
                   <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      borderBottom: "1px solid var(--color-outline-variant)",
-                      paddingBottom: "0.5rem",
-                      marginBottom: "0.85rem",
-                      flexWrap: "wrap",
-                    }}
+                    className="detail-modal-card"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="عارض مقارنة التغييرات"
+                    onClick={(ev) => ev.stopPropagation()}
                   >
-                    <h3 style={{ margin: 0 }}>
-                      عارض مقارنة التغييرات: {translateAction(selectedAuditDiff.action)} —{" "}
-                      {translateObjectType(selectedAuditDiff.object_type)} #{selectedAuditDiff.object_id}
-                    </h3>
-                    <span style={{ fontSize: "0.8rem", color: "var(--color-on-surface-variant)" }}>
-                      {formatDateTime(selectedAuditDiff.at)} · الفاعل: {selectedAuditDiff.actor}
-                    </span>
-                  </div>
-
-                  <div className="diff-grid">
-                    <div className="diff-box-old">
-                      <div
-                        style={{
-                          fontWeight: 700,
-                          borderBottom: "1px solid rgba(0,0,0,0.12)",
-                          paddingBottom: "0.35rem",
-                          marginBottom: "0.5rem",
-                        }}
-                      >
-                        البيانات السابقة (قبل العملية)
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        borderBottom: "1px solid var(--color-outline-variant)",
+                        paddingBottom: "0.5rem",
+                        marginBottom: "0.85rem",
+                        flexWrap: "wrap",
+                        gap: "0.5rem",
+                      }}
+                    >
+                      <div>
+                        <h3 style={{ margin: 0 }}>
+                          عارض مقارنة التغييرات: {translateAction(selectedAuditDiff.action)} —{" "}
+                          {translateObjectType(selectedAuditDiff.object_type)} #{selectedAuditDiff.object_id}
+                        </h3>
+                        <span style={{ fontSize: "0.8rem", color: "var(--color-on-surface-variant)" }}>
+                          {formatDateTime(selectedAuditDiff.at)} · الفاعل: {selectedAuditDiff.actor}
+                        </span>
                       </div>
-                      <AuditValueView
-                        value={selectedAuditDiff.old_value}
-                        emptyText="لا توجد بيانات سابقة (سجل جديد)"
-                      />
+                      <button
+                        type="button"
+                        className="filters-close-btn"
+                        aria-label="إغلاق مقارنة التغييرات"
+                        onClick={() => setSelectedAuditDiff(null)}
+                      >
+                        ✕
+                      </button>
                     </div>
 
-                    <div className="diff-box-new">
-                      <div
-                        style={{
-                          fontWeight: 700,
-                          borderBottom: "1px solid rgba(0,0,0,0.12)",
-                          paddingBottom: "0.35rem",
-                          marginBottom: "0.5rem",
-                        }}
-                      >
-                        البيانات الجديدة (بعد العملية)
+                    <div className="diff-grid">
+                      <div className="diff-box-old">
+                        <div
+                          style={{
+                            fontWeight: 700,
+                            borderBottom: "1px solid rgba(0,0,0,0.12)",
+                            paddingBottom: "0.35rem",
+                            marginBottom: "0.5rem",
+                          }}
+                        >
+                          البيانات السابقة (قبل العملية)
+                        </div>
+                        <AuditValueView
+                          value={selectedAuditDiff.old_value}
+                          emptyText="لا توجد بيانات سابقة (سجل جديد)"
+                        />
                       </div>
-                      <AuditValueView value={selectedAuditDiff.new_value} emptyText="—" />
+
+                      <div className="diff-box-new">
+                        <div
+                          style={{
+                            fontWeight: 700,
+                            borderBottom: "1px solid rgba(0,0,0,0.12)",
+                            paddingBottom: "0.35rem",
+                            marginBottom: "0.5rem",
+                          }}
+                        >
+                          البيانات الجديدة (بعد العملية)
+                        </div>
+                        <AuditValueView value={selectedAuditDiff.new_value} emptyText="—" />
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -146,9 +169,11 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({
 
               <div className="panel">
                 <h3>سجل العمليات الموثّقة</h3>
+                <div className="mobile-cards-panel">
                 <DataTable
                   caption="سجل العمليات الموثّقة"
                   colSpan={8}
+                  searchable={false}
                   isEmpty={visibleLogs.length === 0}
                   emptyMessage="لا توجد عمليات مطابقة للفلاتر المحددة."
                   head={
@@ -171,20 +196,20 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({
                       );
                       return paged.map((log) => (
                         <tr key={log.id}>
-                          <td>{log.at?.slice(0, 19)}</td>
-                          <td>
+                          <td data-label="التوقيت">{log.at?.slice(0, 19)}</td>
+                          <td data-label="الفاعل">
                             <strong>{log.actor}</strong>
                           </td>
-                          <td>
+                          <td data-label="العملية">
                             <span className="badge badge-draft">{translateAction(log.action)}</span>
                           </td>
-                          <td>
+                          <td data-label="الكائن">
                             {translateObjectType(log.object_type)} #{log.object_id}
                           </td>
-                          <td>{log.reason}</td>
-                          <td>{log.decision_ref || "—"}</td>
-                          <td>{formatDate(log.effective_on)}</td>
-                          <td>
+                          <td data-label="السبب">{log.reason}</td>
+                          <td data-label="مرجع القرار">{log.decision_ref || "—"}</td>
+                          <td data-label="تاريخ السريان">{formatDate(log.effective_on)}</td>
+                          <td data-label="المقارنة">
                             <button
                               type="button"
                               className="btn btn-secondary"
@@ -198,6 +223,7 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({
                       ));
                     })()}
                 </DataTable>
+                </div>
                 <div className="form-row" style={{ marginTop: "0.75rem", marginBottom: 0, justifyContent: "space-between", alignItems: "center" }}>
                   <button
                     type="button"
@@ -207,7 +233,10 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({
                   >
                     السابق
                   </button>
-                  <span style={{ fontSize: "0.85rem" }}>صفحة {auditPage}</span>
+                  <span style={{ fontSize: "0.85rem" }}>
+                    <span>صفحة {auditPage}</span>
+                    <span> · {visibleLogs.length} عملية</span>
+                  </span>
                   <button
                     type="button"
                     className="btn btn-secondary"
