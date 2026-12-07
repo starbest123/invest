@@ -234,4 +234,199 @@ describe("Excel Import — template download & 3-step mapping modal", () => {
     );
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it("supports multi-sheet tabs, auto-enabling non-empty sheets, cross-sheet temp linking, and sheets payload commit", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => ({
+        batch_id: 9,
+        target_type: "multi",
+        created_count: 3,
+        linked_count: 1,
+        ignored_count: 0,
+        row_count: 4,
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const multiParseData: ExcelParseResponse = {
+      file_name: "multi_4_sheets.xlsx",
+      sheets: ["الشركات", "المشاركون", "نسب الجهد", "رأس المال والتخصيص", "المرجع_الحالي"],
+      selected_sheet: "الشركات",
+      target_type: "companies",
+      target_fields: [
+        { key: "name", label: "اسم الشركة", required: true },
+        { key: "company_type", label: "النوع (أم/فرعية)", required: true },
+        { key: "founded_on", label: "تاريخ التأسيس", required: true },
+      ],
+      columns: ["اسم الشركة", "النوع", "تاريخ التأسيس"],
+      suggested_mapping: { name: "اسم الشركة", company_type: "النوع", founded_on: "تاريخ التأسيس" },
+      rows: [],
+      db_records: [],
+      reference_data: { subsidiaries: [], participants: [] },
+      parsed_sheets: [
+        {
+          sheet_name: "الشركات",
+          detected_target_type: "companies",
+          target_fields: [
+            { key: "name", label: "اسم الشركة", required: true },
+            { key: "company_type", label: "النوع (أم/فرعية)", required: true },
+            { key: "founded_on", label: "تاريخ التأسيس", required: true },
+          ],
+          columns: ["اسم الشركة", "النوع", "تاريخ التأسيس"],
+          suggested_column_mapping: {
+            name: "اسم الشركة",
+            company_type: "النوع",
+            founded_on: "تاريخ التأسيس",
+          },
+          rows: [
+            {
+              row_index: 2,
+              raw: { "اسم الشركة": "Phonist", النوع: "فرعية", "تاريخ التأسيس": "2023-01-01" },
+              suggested_action: "create_new",
+              suggested_target_id: null,
+              match_status: "new",
+              match_reason: "جديد",
+            },
+          ],
+          db_records: [],
+          has_data: true,
+        },
+        {
+          sheet_name: "المشاركون",
+          detected_target_type: "participants",
+          target_fields: [
+            { key: "full_name", label: "الاسم الكامل", required: true },
+            { key: "kind", label: "نوع المشاركة", required: true },
+            { key: "started_on", label: "تاريخ البدء", required: true },
+          ],
+          columns: ["الاسم الكامل", "نوع المشاركة", "تاريخ البدء"],
+          suggested_column_mapping: {
+            full_name: "الاسم الكامل",
+            kind: "نوع المشاركة",
+            started_on: "تاريخ البدء",
+          },
+          rows: [
+            {
+              row_index: 2,
+              raw: { "الاسم الكامل": "شريك جديد", "نوع المشاركة": "جهد ومال", "تاريخ البدء": "2026-01-01" },
+              suggested_action: "create_new",
+              suggested_target_id: null,
+              match_status: "new",
+              match_reason: "جديد",
+            },
+          ],
+          db_records: [],
+          has_data: true,
+        },
+        {
+          sheet_name: "نسب الجهد",
+          detected_target_type: "effort_assignments",
+          target_fields: [
+            { key: "subsidiary", label: "الشركة الفرعية", required: true },
+            { key: "participant", label: "المشارك", required: true },
+            { key: "effort_ratio", label: "نسبة الجهد", required: true },
+            { key: "effective_from", label: "تاريخ السريان", required: true },
+          ],
+          columns: ["الشركة", "الشريك", "النسبة", "التاريخ"],
+          suggested_column_mapping: {
+            subsidiary: "الشركة",
+            participant: "الشريك",
+            effort_ratio: "النسبة",
+            effective_from: "التاريخ",
+          },
+          rows: [],
+          db_records: [],
+          has_data: false, // empty sheet -> auto-excluded
+        },
+        {
+          sheet_name: "رأس المال والتخصيص",
+          detected_target_type: "capital_opening",
+          target_fields: [
+            { key: "participant", label: "المشارك", required: true },
+            { key: "subsidiary", label: "الشركة الفرعية (أو غير مخصّص)", required: false },
+            { key: "amount", label: "المبلغ (د.ج)", required: true },
+            { key: "effective_on", label: "تاريخ السريان", required: true },
+          ],
+          columns: ["المشارك", "الفرعية", "المبلغ", "التاريخ"],
+          suggested_column_mapping: {
+            participant: "المشارك",
+            subsidiary: "الفرعية",
+            amount: "المبلغ",
+            effective_on: "التاريخ",
+          },
+          rows: [
+            {
+              row_index: 2,
+              raw: { المشارك: "شريك جديد", الفرعية: "Phonist", المبلغ: "500000", التاريخ: "2026-01-01" },
+              suggested_action: "create_new",
+              suggested_target_id: null,
+              match_status: "new",
+              match_reason: "جديد",
+            },
+          ],
+          db_records: [],
+          has_data: true,
+        },
+      ],
+    };
+
+    const onCompleted = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+
+    render(
+      <ExcelImportModal
+        open={true}
+        onClose={onClose}
+        initialData={multiParseData}
+        file={new File(["x"], "multi_4_sheets.xlsx")}
+        token="admin-tok"
+        onCompleted={onCompleted}
+      />
+    );
+
+    // Non-empty sheets are auto-enabled; empty sheet ("نسب الجهد") is auto-excluded
+    expect((screen.getByLabelText("تفعيل ورقة الشركات") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("تفعيل ورقة المشاركون") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("تفعيل ورقة نسب الجهد") as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByLabelText("تفعيل ورقة رأس المال والتخصيص") as HTMLInputElement).checked).toBe(true);
+
+    // Switch tab to المشاركون in Step 1
+    fireEvent.click(screen.getByRole("tab", { name: /المشاركون/ }));
+    expect(screen.getByLabelText("الاسم الكامل")).toBeTruthy();
+
+    // Advance to Step 2
+    fireEvent.click(screen.getByRole("button", { name: "التالي: ربط الصفوف ←" }));
+
+    // Switch to رأس المال والتخصيص in Step 2 and verify cross-sheet temp options exist
+    fireEvent.click(screen.getByRole("tab", { name: /رأس المال والتخصيص/ }));
+    fireEvent.change(screen.getByLabelText("ربط الصف 2"), {
+      target: { value: "link:temp:المشاركون:2" },
+    });
+    fireEvent.change(screen.getByLabelText("الفرعية للصف 2"), {
+      target: { value: "temp:الشركات:2" },
+    });
+
+    // Advance to Step 3 and verify aggregated summary & commit payload
+    fireEvent.click(screen.getByRole("button", { name: "التالي: المعاينة والتأكيد ←" }));
+    expect(screen.getByText(/ورقة مفعّلة/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "تأكيد وتنفيذ الاستيراد الذري" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(Array.isArray(body.sheets)).toBe(true);
+    expect(body.sheets.map((s: any) => s.sheet_name)).toEqual([
+      "الشركات",
+      "المشاركون",
+      "رأس المال والتخصيص",
+    ]);
+    const capSheet = body.sheets.find((s: any) => s.target_type === "capital_opening");
+    expect(capSheet.row_mappings[0].target_id).toBe("temp:المشاركون:2");
+    expect(capSheet.row_mappings[0].subsidiary_id).toBe("temp:الشركات:2");
+
+    await waitFor(() => expect(onCompleted).toHaveBeenCalledTimes(1));
+  });
 });
