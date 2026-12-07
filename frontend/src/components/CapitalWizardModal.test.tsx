@@ -254,4 +254,94 @@ describe("CapitalWizardModal — atomic deposit & double-click guard", () => {
     resolveRealloc({ ok: true, status: 201, headers: new Headers({ "content-type": "application/json" }), json: async () => ({}) });
     await waitFor(() => expect(baseProps.onCompleted).toHaveBeenCalledTimes(3));
   });
+
+  it("supports return_to_parent with impact summary, double-click guard, and blocks approved fiscal year", async () => {
+    let resolveReturn!: (v: any) => void;
+    const returnFetch = vi.fn().mockImplementation(
+      () =>
+        new Promise((r) => {
+          resolveReturn = r;
+        }),
+    );
+    vi.stubGlobal("fetch", returnFetch);
+
+    const onCompleted = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+
+    const baseProps = {
+      open: true,
+      onClose,
+      participants: [{ id: 1, full_name: "مصباح كمال", kind: "effort_and_money" }],
+      subsidiaries: [
+        { id: 2, name: "KDS", allocated_capital: "600000.00" },
+        { id: 3, name: "5G", allocated_capital: "400000.00" },
+      ],
+      fiscalYears: [{ id: 10, label: "2026", start_date: "2026-01-01", end_date: "2026-12-31" }],
+      budgets: [{ id: 50, fiscal_year: "2026", status: "approved", subsidiary_name: "5G" }],
+      capitalOverview: {
+        pool_balance: "1000000.00",
+        allocated_balance: "1000000.00",
+        unallocated_balance: "0.00",
+        subsidiary_allocations: [
+          { subsidiary_id: 2, allocated: "600000.00" },
+          { subsidiary_id: 3, allocated: "400000.00" },
+        ],
+        investor_balances: [
+          {
+            participation_id: 1,
+            participant_name: "مصباح كمال",
+            total_capital: "1000000.00",
+            unallocated_balance: "0.00",
+          },
+        ],
+      },
+      globalFyLabel: "2026",
+      token: "tok",
+      onCompleted,
+    };
+
+    render(<CapitalWizardModal {...baseProps} initialKind="return_to_parent" />);
+
+    expect(screen.getByRole("note")).toHaveTextContent("قبل اعتماد أي ميزانية في تلك السنة");
+
+    // 1) Date inside approved fiscal year 2026 -> blocked pre-submit
+    const dInput = screen.getByLabelText("تاريخ السريان");
+    fireEvent.change(dInput, { target: { value: "30062026" } });
+    fireEvent.blur(dInput);
+    expect(screen.getByRole("alert")).toHaveTextContent("السنة التجارية المعتمدة (2026)");
+    expect(screen.getByRole("button", { name: "التالي: المراجعة والتأكيد ←" })).toBeDisabled();
+
+    // 2) Date outside approved fiscal year (2027-01-01) -> allowed, shows impact summary, double-click guarded
+    fireEvent.change(dInput, { target: { value: "01012027" } });
+    fireEvent.blur(dInput);
+    const nextBtn = screen.getByRole("button", { name: "التالي: المراجعة والتأكيد ←" });
+    expect(nextBtn).toBeEnabled();
+    fireEvent.click(nextBtn);
+
+    expect(screen.getByText("ملخص الأثر قبل التأكيد")).toBeInTheDocument();
+    expect(screen.getByText("تخصيص KDS")).toBeInTheDocument();
+
+    const confirmBtn = screen.getByRole("button", { name: "تأكيد واعتماد الحركة" });
+    fireEvent.click(confirmBtn);
+    fireEvent.click(confirmBtn);
+
+    expect(confirmBtn).toBeDisabled();
+    expect(returnFetch).toHaveBeenCalledTimes(1);
+    expect(returnFetch.mock.calls[0][0]).toContain("/api/capital/return-to-parent/");
+    expect(JSON.parse(returnFetch.mock.calls[0][1].body)).toEqual({
+      subsidiary_id: 2,
+      effective_on: "2027-01-01",
+      decision_ref: "قرار-إرجاع-إلى-الأم-2026",
+    });
+
+    resolveReturn({
+      ok: true,
+      status: 201,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => ({ operation_id: 202 }),
+    });
+
+    await waitFor(() => expect(onCompleted).toHaveBeenCalledTimes(1));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

@@ -425,6 +425,19 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
                   {archiveBlockers.map((b: any, idx: number) => (
                     <li key={idx} style={{ marginBottom: "0.35rem" }}>
                       <span>{b.label}</span>
+                      {b.kind === "capital" && (
+                        <span
+                          style={{
+                            display: "block",
+                            fontSize: "0.82rem",
+                            marginTop: "0.2rem",
+                            color: "var(--color-on-surface-variant)",
+                          }}
+                        >
+                          يمكنك إرجاع كامل رأس مال الفرعية إلى صندوق الأم عبر عملية «إرجاع إلى الأم»
+                          في شاشة رأس المال قبل الأرشفة.
+                        </span>
+                      )}
                       {b.screen && setScreen && (
                         <button
                           type="button"
