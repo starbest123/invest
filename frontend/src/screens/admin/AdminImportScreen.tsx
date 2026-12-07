@@ -1,10 +1,11 @@
 import React, { useState } from "react";
-import { apiFetch } from "../../api";
+import { apiFetch, getAccessToken } from "../../api";
 import { SubmitGuard } from "../../hooks/useSubmitGuard";
 import { formatDate } from "../../utils/format";
 import { DataTable } from "../../components/DataTable";
 import { FieldError } from "../../components/SharedComponents";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
+import { ExcelImportModal, ExcelParseResponse } from "./ExcelImportModal";
 
 export interface AdminImportScreenProps {
   mode?: "years" | "import" | "all";
@@ -39,6 +40,77 @@ export const AdminImportScreen: React.FC<AdminImportScreenProps> = ({
   const [fyError, setFyError] = useState("");
   const [confirmFyOpen, setConfirmFyOpen] = useState(false);
   const [pendingImportData, setPendingImportData] = useState<any | null>(null);
+  const [excelDownloading, setExcelDownloading] = useState(false);
+  const [excelParsing, setExcelParsing] = useState(false);
+  const [excelModalOpen, setExcelModalOpen] = useState(false);
+  const [excelParseData, setExcelParseData] = useState<ExcelParseResponse | null>(null);
+  const [excelFile, setExcelFile] = useState<File | null>(null);
+
+  const activeToken = token ?? getAccessToken();
+
+  const handleDownloadExcelTemplate = async () => {
+    clearMessages();
+    setExcelDownloading(true);
+    try {
+      const res = await fetch("/api/imports/excel/template/", {
+        method: "GET",
+        headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : {},
+        credentials: "same-origin",
+      });
+      if (!res.ok) {
+        let msg = "تعذر تحميل قالب Excel.";
+        try {
+          const errJson = await res.json();
+          if (errJson?.detail) msg = errJson.detail;
+        } catch {
+          // ignore non-json error body
+        }
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "kds_import_template.xlsx";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setErrorMsg(err.message || "تعذر تحميل قالب Excel.");
+    } finally {
+      setExcelDownloading(false);
+    }
+  };
+
+  const handleExcelFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    clearMessages();
+    setExcelParsing(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/imports/excel/parse/", {
+        method: "POST",
+        headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : {},
+        credentials: "same-origin",
+        body: fd,
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json?.detail || "تعذر تحليل ملف Excel.");
+      }
+      setExcelFile(file);
+      setExcelParseData(json);
+      setExcelModalOpen(true);
+    } catch (err: any) {
+      setErrorMsg(err.message || "تعذر قراءة ملف Excel.");
+    } finally {
+      setExcelParsing(false);
+    }
+  };
 
   const showYears = mode === "all" || mode === "years";
   const showImport = mode === "all" || mode === "import";
@@ -156,6 +228,34 @@ export const AdminImportScreen: React.FC<AdminImportScreenProps> = ({
               )}
 
               {showImport && (
+              <>
+              <div className="panel" style={{ marginBottom: "1rem" }}>
+                <h3>الاستيراد عبر Excel (.xlsx) للبيانات الأساسية</h3>
+                <p className="page-subtitle" style={{ marginTop: 0 }}>
+                  حمّل القالب الرسمي أو ارفع ملف Excel خارجياً لربط الأعمدة والصفوف بسجلات قاعدة البيانات بشكل ذري (للمدير فقط).
+                </p>
+                <div className="form-row" style={{ alignItems: "flex-end" }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={excelDownloading}
+                    onClick={() => void handleDownloadExcelTemplate()}
+                  >
+                    {excelDownloading ? "جاري التحميل..." : "تحميل قالب Excel (.xlsx)"}
+                  </button>
+                  <div className="form-field">
+                    <label htmlFor="excel-import-file">رفع ملف Excel (.xlsx)</label>
+                    <input
+                      id="excel-import-file"
+                      type="file"
+                      accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      disabled={excelParsing}
+                      onChange={(e) => void handleExcelFileSelected(e)}
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div className="panel">
                 <h3>استيراد دفعة الترحيل الافتتاحية (1 جانفي 2026)</h3>
                 <div className="form-field" style={{ marginBottom: "0.75rem" }}>
@@ -214,6 +314,7 @@ export const AdminImportScreen: React.FC<AdminImportScreenProps> = ({
                   تنفيذ الاستيراد المتوازن
                 </button>
               </div>
+              </>
               )}
 
               <ConfirmDialog
@@ -290,6 +391,20 @@ export const AdminImportScreen: React.FC<AdminImportScreenProps> = ({
                       setErrorMsg(err.message || "بيانات الاستيراد غير صالحة.");
                     }
                   });
+                }}
+              />
+
+              <ExcelImportModal
+                open={excelModalOpen}
+                onClose={() => setExcelModalOpen(false)}
+                initialData={excelParseData}
+                file={excelFile}
+                token={activeToken}
+                onCompleted={async (result) => {
+                  setSuccessMsg(
+                    `تم الاستيراد عبر Excel بنجاح (ربط: ${result.linked_count} · إنشاء: ${result.created_count} · تجاهل: ${result.ignored_count}).`
+                  );
+                  await loadCommonData(token);
                 }}
               />
             </div>
