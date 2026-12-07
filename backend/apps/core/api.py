@@ -1242,6 +1242,71 @@ def imports_view(request: Request) -> Response:
 
 
 @api_view(["GET"])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def imports_excel_template_view(request: Request) -> Response:
+    """Download the official RTL Arabic Excel (.xlsx) template (admin only)."""
+    from django.http import HttpResponse
+
+    from apps.imports.excel_services import generate_excel_template
+
+    xlsx_bytes = generate_excel_template()
+    resp = HttpResponse(
+        xlsx_bytes,
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    resp["Content-Disposition"] = 'attachment; filename="kds_import_template.xlsx"'
+    return resp  # type: ignore[return-value]
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def imports_excel_parse_view(request: Request) -> Response:
+    """Read-only parse of an uploaded .xlsx file returning column & row match suggestions (admin only)."""
+    from apps.imports.excel_services import parse_excel_workbook
+
+    uploaded = request.FILES.get("file")
+    if uploaded is None:
+        return Response(
+            {"detail": "يرجى إرفاق ملف Excel (.xlsx)."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    sheet_name = request.data.get("sheet_name") or None
+    target_type = request.data.get("target_type") or None
+    try:
+        parsed = parse_excel_workbook(
+            file_obj=uploaded,
+            sheet_name=str(sheet_name) if sheet_name else None,
+            target_type=str(target_type) if target_type else None,
+        )
+        parsed["file_name"] = getattr(uploaded, "name", "import.xlsx")
+        return Response(parsed, status=status.HTTP_200_OK)
+    except (CoreDomainError, KeyError, ValueError) as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def imports_excel_commit_view(request: Request) -> Response:
+    """Atomically commit confirmed Excel column & row mappings (admin only)."""
+    from apps.imports.excel_services import commit_excel_import
+
+    try:
+        result = commit_excel_import(
+            target_type=str(request.data.get("target_type", "")),
+            column_mapping=dict(request.data.get("column_mapping") or {}),
+            row_mappings=list(request.data.get("row_mappings") or []),
+            rows=list(request.data.get("rows") or []),
+            decision_ref=str(request.data.get("decision_ref", "")),
+            file_name=str(request.data.get("file_name", "excel_import.xlsx")),
+            imported_by=request.user,
+        )
+        return Response(result, status=status.HTTP_201_CREATED)
+    except (CoreDomainError, KeyError, ValueError, TypeError, InvalidOperation) as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def audit_logs_view(request: Request) -> Response:
     """List audit logs (read-only)."""

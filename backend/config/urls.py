@@ -124,5 +124,8 @@ urlpatterns = [
     path("api/zakat/advances/", api.zakat_advance_view, name="api-zakat-advances"),
     path("api/reports/<str:report_type>/", api.reports_view, name="api-reports"),
     path("api/imports/", api.imports_view, name="api-imports"),
+    path("api/imports/excel/template/", api.imports_excel_template_view, name="api-imports-excel-template"),
+    path("api/imports/excel/parse/", api.imports_excel_parse_view, name="api-imports-excel-parse"),
+    path("api/imports/excel/commit/", api.imports_excel_commit_view, name="api-imports-excel-commit"),
     path("api/audit-logs/", api.audit_logs_view, name="api-audit-logs"),
 ]
