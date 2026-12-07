@@ -24,3 +24,5 @@ skills-lock.json
 .freebuff/
 *.tsbuildinfo
 .vercel
+.neon
+.env.local
