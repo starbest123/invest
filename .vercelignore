@@ -1,0 +1,16 @@
+.git
+.env
+.env.local
+.neon
+node_modules
+frontend/node_modules
+frontend/dist
+frontend/test-results
+frontend/playwright-report
+backups
+.pytest_cache
+.ruff_cache
+**/__pycache__
+**/*.pyc
+.agents
+.freebuff
