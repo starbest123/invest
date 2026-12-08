@@ -196,6 +196,42 @@ function parseRefValue(rawVal: string): number | string | null {
   return Number.isFinite(num) ? num : null;
 }
 
+const ARABIC_DIGIT_MAP: Record<string, string> = {
+  "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4",
+  "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",
+  "۰": "0", "۱": "1", "۲": "2", "۳": "3", "۴": "4",
+  "۵": "5", "۶": "6", "۷": "7", "۸": "8", "۹": "9",
+};
+
+export function normalizeArabicText(value: string): string {
+  if (!value) return "";
+  let text = value.replace(/[٠-٩۰-۹]/g, (d) => ARABIC_DIGIT_MAP[d] ?? d);
+  text = text.replace(/\u0640/g, "");
+  text = text.replace(/[\u064B-\u065F\u0670]/g, "");
+  text = text.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
+  return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function parseRatioPercent(rawValue: string): number | null {
+  const cleaned = rawValue
+    .replace(/[٠-٩۰-۹]/g, (d) => ARABIC_DIGIT_MAP[d] ?? d)
+    .replace(/\u00a0/g, "")
+    .replace(/[,٬\s]/g, "")
+    .replace(/٫/g, ".")
+    .trim();
+  if (!cleaned) return null;
+  const isPercent = cleaned.endsWith("%") || cleaned.endsWith("٪");
+  const numStr = isPercent ? cleaned.slice(0, -1).trim() : cleaned;
+  const num = Number(numStr);
+  if (!Number.isFinite(num)) return null;
+  return isPercent || num > 1 ? num : num * 100;
+}
+
+function isParentCompanyType(rawType: string): boolean {
+  const norm = normalizeArabicText(rawType);
+  return norm === "ام" || norm === "الشركه الام" || norm === "شركه ام" || norm === "parent";
+}
+
 export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
   open,
   onClose,
@@ -217,6 +253,8 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
   const [errorMsg, setErrorMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [reparsing, setReparsing] = useState(false);
+  const [reviewedRows, setReviewedRows] = useState<Record<string, Record<number, boolean>>>({});
+  const [showNeedsReviewOnly, setShowNeedsReviewOnly] = useState(false);
   const submitLockRef = useRef(false);
 
   useEffect(() => {
@@ -230,6 +268,8 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
       setDecisionRef("");
       setErrorMsg("");
       setBusy(false);
+      setReviewedRows({});
+      setShowNeedsReviewOnly(false);
       submitLockRef.current = false;
     }
   }, [open, initialData]);
@@ -250,9 +290,9 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
         const rm = s.rowMappings[r.row_index];
         if (!rm || rm.action !== "create_new") continue;
         const cName = nameCol ? (r.raw[nameCol] ?? "").trim() : "";
-        const cType = typeCol ? (r.raw[typeCol] ?? "").trim().toLowerCase() : "";
+        const cType = typeCol ? (r.raw[typeCol] ?? "").trim() : "";
         if (!cName) continue;
-        if (cType === "أم" || cType === "ام" || cType === "parent" || cType === "شركة أم") continue;
+        if (isParentCompanyType(cType)) continue;
         items.push({
           tempId: `temp:${s.sheet_name}:${r.row_index}`,
           name: cName,
@@ -282,6 +322,227 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
     }
     return items;
   }, [enabledSheets]);
+
+  const validationSummary = useMemo(() => {
+    const rowIssuesBySheet: Record<string, Record<number, string[]>> = {};
+    const attentionCountBySheet: Record<string, number> = {};
+    const blockingMessages: string[] = [];
+    const effortTotalsBySub: Record<string, { label: string; totalPct: number }> = {};
+
+    const subsidiariesRef = parseData?.reference_data?.subsidiaries ?? [];
+    const participantsRef = parseData?.reference_data?.participants ?? [];
+
+    const addIssue = (sheetName: string, rowIndex: number, msg: string) => {
+      if (!rowIssuesBySheet[sheetName]) rowIssuesBySheet[sheetName] = {};
+      if (!rowIssuesBySheet[sheetName][rowIndex]) rowIssuesBySheet[sheetName][rowIndex] = [];
+      rowIssuesBySheet[sheetName][rowIndex].push(msg);
+      blockingMessages.push(msg);
+    };
+
+    const companyNamesGlobal = new Map<string, { sheet: string; row: number; rawName: string }>();
+    const parentRowsGlobal: Array<{ sheet: string; row: number }> = [];
+    const partNamesGlobal = new Map<string, { sheet: string; row: number; rawName: string }>();
+
+    for (const s of enabledSheets) {
+      const prefix = enabledSheets.length > 1 ? `في ورقة «${s.sheet_name}»: ` : "";
+      const activeEntries = s.rows.filter((r) => {
+        const rm = s.rowMappings[r.row_index];
+        return rm && rm.action !== "ignore";
+      });
+
+      if (activeEntries.length === 0) {
+        blockingMessages.push(`${prefix}يجب اختيار صف واحد على الأقل للاستيراد (أو ربطه بسجل موجود).`);
+      }
+
+      const effortPairsSeen = new Map<string, number>();
+
+      for (const row of activeEntries) {
+        const rm = s.rowMappings[row.row_index];
+        const isReviewed = Boolean(reviewedRows[s.sheet_name]?.[row.row_index]);
+
+        if (rm.action === "link" && !rm.target_id) {
+          addIssue(s.sheet_name, row.row_index, `${prefix}الصف ${row.row_index}: يرجى اختيار السجل المقابل في قاعدة البيانات.`);
+        } else if (row.match_status === "needs_review" && !isReviewed) {
+          addIssue(s.sheet_name, row.row_index, `${prefix}الصف ${row.row_index}: يحتاج مراجعة وتأكيد الربط.`);
+        }
+
+        if (s.target_type === "companies") {
+          const nameCol = s.columnMapping.name ?? "";
+          const typeCol = s.columnMapping.company_type ?? "";
+          const effCol = s.columnMapping.effort_share ?? "";
+          const monCol = s.columnMapping.money_share ?? "";
+
+          const rawName = nameCol ? (row.raw[nameCol] ?? "").trim() : "";
+          const normName = normalizeArabicText(rawName);
+          if (normName) {
+            const prev = companyNamesGlobal.get(normName);
+            if (prev) {
+              addIssue(
+                s.sheet_name,
+                row.row_index,
+                `${prefix}تكرار اسم الشركة «${rawName}» (الصف ${prev.row} والصف ${row.row_index}).`
+              );
+            } else {
+              companyNamesGlobal.set(normName, { sheet: s.sheet_name, row: row.row_index, rawName });
+            }
+          }
+
+          const rawType = typeCol ? (row.raw[typeCol] ?? "").trim() : "";
+          const isParent = isParentCompanyType(rawType);
+          if (isParent) {
+            parentRowsGlobal.push({ sheet: s.sheet_name, row: row.row_index });
+            if (parentRowsGlobal.length > 1) {
+              addIssue(
+                s.sheet_name,
+                row.row_index,
+                `${prefix}الصف ${row.row_index}: لا يمكن وجود أكثر من شركة أم واحدة في الملف.`
+              );
+            }
+            const dbHasParent = s.db_records.some((rec) => rec.company_type === "parent");
+            if (rm.action === "create_new" && dbHasParent) {
+              addIssue(
+                s.sheet_name,
+                row.row_index,
+                `${prefix}الصف ${row.row_index}: توجد شركة أم مسجلة مسبقاً في قاعدة البيانات؛ اختر ربطها بدلاً من إنشاء شركة أم جديدة.`
+              );
+            }
+          } else {
+            const effRaw = effCol ? (row.raw[effCol] ?? "").trim() : "";
+            const monRaw = monCol ? (row.raw[monCol] ?? "").trim() : "";
+            if (effRaw || monRaw) {
+              const effPct = parseRatioPercent(effRaw);
+              const monPct = parseRatioPercent(monRaw);
+              if (effPct === null || monPct === null) {
+                addIssue(
+                  s.sheet_name,
+                  row.row_index,
+                  `${prefix}الصف ${row.row_index}: يجب تحديد كل من حصة الجهد وحصة المال معاً للفرعية «${rawName || row.row_index}».`
+                );
+              } else if (Math.abs(effPct + monPct - 100) >= 0.01) {
+                addIssue(
+                  s.sheet_name,
+                  row.row_index,
+                  `${prefix}الصف ${row.row_index}: مجموع حصة الجهد وحصة المال للفرعية «${rawName || row.row_index}» يساوي ${(effPct + monPct).toFixed(2).replace(/\.00$/, "")}% ويجب أن يساوي 100%.`
+                );
+              }
+            }
+          }
+        } else if (s.target_type === "participants") {
+          const nameCol = s.columnMapping.full_name ?? "";
+          const rawName = nameCol ? (row.raw[nameCol] ?? "").trim() : "";
+          const normName = normalizeArabicText(rawName);
+          if (normName) {
+            const prev = partNamesGlobal.get(normName);
+            if (prev) {
+              addIssue(
+                s.sheet_name,
+                row.row_index,
+                `${prefix}تكرار اسم المشارك «${rawName}» (الصف ${prev.row} والصف ${row.row_index}).`
+              );
+            } else {
+              partNamesGlobal.set(normName, { sheet: s.sheet_name, row: row.row_index, rawName });
+            }
+          }
+        } else if (s.target_type === "effort_assignments") {
+          const subCol = s.columnMapping.subsidiary ?? "";
+          const partCol = s.columnMapping.participant ?? "";
+          const ratioCol = s.columnMapping.effort_ratio ?? "";
+
+          const linkedEa =
+            rm.action === "link" && rm.target_id
+              ? s.db_records.find((rec) => String(rec.id) === String(rm.target_id))
+              : undefined;
+
+          const resolvedSubId = rm.subsidiary_id ?? linkedEa?.subsidiary_id ?? null;
+          const resolvedPartId = rm.participation_id ?? linkedEa?.participation_id ?? null;
+
+          let subLabel = subCol ? (row.raw[subCol] ?? "").trim() : "";
+          if (resolvedSubId !== null && resolvedSubId !== undefined && String(resolvedSubId) !== "") {
+            const foundDb = subsidiariesRef.find((sub) => String(sub.id) === String(resolvedSubId));
+            const foundVirtual = virtualNewSubsidiaries.find((vs) => vs.tempId === String(resolvedSubId));
+            if (foundDb) subLabel = foundDb.name;
+            else if (foundVirtual) subLabel = foundVirtual.name;
+          }
+
+          const subKey =
+            resolvedSubId !== null && resolvedSubId !== undefined && String(resolvedSubId) !== ""
+              ? `id:${resolvedSubId}`
+              : `name:${normalizeArabicText(subLabel)}`;
+
+          const rawPart = partCol ? (row.raw[partCol] ?? "").trim() : "";
+          const partKey =
+            resolvedPartId !== null && resolvedPartId !== undefined && String(resolvedPartId) !== ""
+              ? `id:${resolvedPartId}`
+              : `name:${normalizeArabicText(rawPart)}`;
+
+          if (subKey !== "name:" && partKey !== "name:") {
+            const pairKey = `${subKey}::${partKey}`;
+            const prevRow = effortPairsSeen.get(pairKey);
+            if (prevRow !== undefined) {
+              const partDisplay =
+                participantsRef.find((p) => String(p.id) === String(resolvedPartId))?.full_name ??
+                virtualNewParticipants.find((vp) => vp.tempId === String(resolvedPartId))?.name ??
+                rawPart;
+              addIssue(
+                s.sheet_name,
+                row.row_index,
+                `${prefix}تكرار المشارك «${partDisplay}» مع الفرعية «${subLabel}» (الصف ${prevRow} والصف ${row.row_index}).`
+              );
+            } else {
+              effortPairsSeen.set(pairKey, row.row_index);
+            }
+          }
+
+          const ratioPct = parseRatioPercent(ratioCol ? (row.raw[ratioCol] ?? "") : "");
+          if (subLabel && ratioPct !== null) {
+            const groupKey = normalizeArabicText(subLabel) || subKey;
+            if (!effortTotalsBySub[groupKey]) {
+              effortTotalsBySub[groupKey] = { label: subLabel, totalPct: 0 };
+            }
+            effortTotalsBySub[groupKey].totalPct += ratioPct;
+          }
+        }
+      }
+
+      let count = 0;
+      for (const row of s.rows) {
+        const rm = s.rowMappings[row.row_index];
+        if (!rm || rm.action === "ignore") continue;
+        const hasIssues = Boolean(rowIssuesBySheet[s.sheet_name]?.[row.row_index]?.length);
+        const isReviewed = Boolean(reviewedRows[s.sheet_name]?.[row.row_index]);
+        if (hasIssues || (row.match_status === "needs_review" && !isReviewed) || (rm.action === "link" && !rm.target_id)) {
+          count += 1;
+        }
+      }
+      attentionCountBySheet[s.sheet_name] = count;
+    }
+
+    const effortSummaryBySub = Object.values(effortTotalsBySub).map((item) => {
+      const rounded = Math.round(item.totalPct * 100) / 100;
+      return {
+        name: item.label,
+        totalPct: rounded,
+        isValid: Math.abs(item.totalPct - 100) < 0.01,
+      };
+    });
+
+    for (const item of effortSummaryBySub) {
+      if (!item.isValid) {
+        blockingMessages.push(`مجموع نسب الجهد للفرعية «${item.name}» يساوي ${item.totalPct}% ويجب أن يساوي 100%.`);
+      }
+    }
+
+    const totalAttentionCount = Object.values(attentionCountBySheet).reduce((a, b) => a + b, 0);
+
+    return {
+      rowIssuesBySheet,
+      attentionCountBySheet,
+      totalAttentionCount,
+      effortSummaryBySub,
+      blockingMessages,
+      hasBlockingIssues: blockingMessages.length > 0,
+    };
+  }, [enabledSheets, parseData, reviewedRows, virtualNewSubsidiaries, virtualNewParticipants]);
 
   if (!open || !parseData) return null;
 
@@ -377,29 +638,100 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
     setStep(2);
   };
 
+  const markRowReviewed = (sheetName: string, rowIndex: number) => {
+    setReviewedRows((prev) => ({
+      ...prev,
+      [sheetName]: { ...(prev[sheetName] ?? {}), [rowIndex]: true },
+    }));
+  };
+
+  const handleBulkCreateNewUnlinked = () => {
+    setErrorMsg("");
+    const targetSheet = activeSheet.sheet_name;
+    const updatedRowIndices: number[] = [];
+    for (const row of activeSheet.rows) {
+      const cur = activeSheet.rowMappings[row.row_index];
+      if (!cur || cur.action === "ignore") continue;
+      if (!cur.target_id || row.match_status === "needs_review") {
+        updatedRowIndices.push(row.row_index);
+      }
+    }
+    if (updatedRowIndices.length === 0) return;
+
+    updateActiveSheet((prev) => {
+      const nextMappings = { ...prev.rowMappings };
+      for (const rIdx of updatedRowIndices) {
+        const cur = nextMappings[rIdx];
+        if (!cur) continue;
+        nextMappings[rIdx] = {
+          ...cur,
+          row_index: rIdx,
+          action: "create_new",
+          target_id: null,
+        };
+      }
+      return { ...prev, rowMappings: nextMappings };
+    });
+    setReviewedRows((prev) => {
+      const sheetRev = { ...(prev[targetSheet] ?? {}) };
+      for (const rIdx of updatedRowIndices) sheetRev[rIdx] = true;
+      return { ...prev, [targetSheet]: sheetRev };
+    });
+  };
+
+  const handleBulkIgnoreIncomplete = () => {
+    setErrorMsg("");
+    const targetSheet = activeSheet.sheet_name;
+    const sheetIssues = validationSummary.rowIssuesBySheet[targetSheet] ?? {};
+    const updatedRowIndices: number[] = [];
+    for (const row of activeSheet.rows) {
+      const cur = activeSheet.rowMappings[row.row_index];
+      if (!cur || cur.action === "ignore") continue;
+      const isUnreviewed = row.match_status === "needs_review" && !reviewedRows[targetSheet]?.[row.row_index];
+      const missingLink = cur.action === "link" && !cur.target_id;
+      const hasIssue = Boolean(sheetIssues[row.row_index]?.length);
+      if (isUnreviewed || missingLink || hasIssue) {
+        updatedRowIndices.push(row.row_index);
+      }
+    }
+    if (updatedRowIndices.length === 0) return;
+
+    updateActiveSheet((prev) => {
+      const nextMappings = { ...prev.rowMappings };
+      for (const rIdx of updatedRowIndices) {
+        const cur = nextMappings[rIdx];
+        if (!cur) continue;
+        nextMappings[rIdx] = {
+          ...cur,
+          row_index: rIdx,
+          action: "ignore",
+          target_id: null,
+        };
+      }
+      return { ...prev, rowMappings: nextMappings };
+    });
+    setReviewedRows((prev) => {
+      const sheetRev = { ...(prev[targetSheet] ?? {}) };
+      for (const rIdx of updatedRowIndices) sheetRev[rIdx] = true;
+      return { ...prev, [targetSheet]: sheetRev };
+    });
+  };
+
   const handleNextFromStep2 = () => {
     setErrorMsg("");
     if (enabledSheets.length === 0) {
       setErrorMsg("يرجى تفعيل ورقة عمل واحدة على الأقل للاستيراد.");
       return;
     }
-    for (const s of enabledSheets) {
-      const activeEntries = s.rows
-        .map((r) => s.rowMappings[r.row_index])
-        .filter((m) => m && m.action !== "ignore");
-      const prefix = enabledSheets.length > 1 ? `في ورقة «${s.sheet_name}»: ` : "";
-      if (activeEntries.length === 0) {
-        setActiveSheetName(s.sheet_name);
-        setErrorMsg(`${prefix}يجب اختيار صف واحد على الأقل للاستيراد (أو ربطه بسجل موجود).`);
-        return;
-      }
-      for (const entry of activeEntries) {
-        if (entry.action === "link" && !entry.target_id) {
+    if (validationSummary.hasBlockingIssues) {
+      for (const s of enabledSheets) {
+        if ((validationSummary.attentionCountBySheet[s.sheet_name] ?? 0) > 0) {
           setActiveSheetName(s.sheet_name);
-          setErrorMsg(`${prefix}الصف ${entry.row_index}: يرجى اختيار السجل المقابل في قاعدة البيانات.`);
-          return;
+          break;
         }
       }
+      setErrorMsg(validationSummary.blockingMessages[0]);
+      return;
     }
     setStep(3);
   };
@@ -474,6 +806,38 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
 
   const subsidiariesList = parseData.reference_data?.subsidiaries ?? [];
   const participantsList = parseData.reference_data?.participants ?? [];
+
+  const renderEffortSummaryBanner = () => {
+    if (validationSummary.effortSummaryBySub.length === 0) return null;
+    const hasInvalidEffort = validationSummary.effortSummaryBySub.some((item) => !item.isValid);
+    return (
+      <div
+        className={hasInvalidEffort ? "alert-error" : "alert-info"}
+        role="status"
+        aria-label="ملخص نسب الجهد لكل فرعية"
+        style={{ marginBottom: "0.75rem" }}
+      >
+        <div style={{ fontWeight: 700, marginBottom: "0.35rem" }}>
+          ملخص نسب الجهد لكل فرعية:
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+          {validationSummary.effortSummaryBySub.map((item) => (
+            <span
+              key={item.name}
+              className={`badge ${item.isValid ? "badge-approved" : "badge-pending"}`}
+            >
+              {item.name}: {item.totalPct}% {item.isValid ? "✓" : "✗"}
+            </span>
+          ))}
+        </div>
+        {hasInvalidEffort && (
+          <div style={{ marginTop: "0.35rem", fontSize: "0.9em" }}>
+            تنبيه: مجموع نسب الجهد لكل فرعية نشطة يجب أن يساوي 100% قبل الحفظ.
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const renderSheetTabs = (onlyEnabled: boolean) => {
     const list = sheetOrder
@@ -705,9 +1069,65 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
           <div>
             {renderSheetTabs(true)}
 
+            {renderEffortSummaryBanner()}
+
+            {validationSummary.hasBlockingIssues && (
+              <div className="alert-error" role="status" style={{ marginBottom: "0.75rem" }}>
+                <strong>تنبيهات قبل المتابعة ({validationSummary.blockingMessages.length}):</strong>{" "}
+                {validationSummary.blockingMessages[0]}
+              </div>
+            )}
+
             <p style={{ marginTop: 0, color: "var(--color-on-surface-variant)" }}>
               راجع كل صف في ورقة <strong>«{activeSheet.sheet_name}»</strong> واربطه بسجله المطابق في قاعدة البيانات أو بأحد السجلات الجديدة من الأوراق السابقة، أو اختر «إنشاء سجل جديد» أو «تجاهل الصف».
             </p>
+
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: "0.5rem",
+                marginBottom: "0.75rem",
+              }}
+            >
+              {activeSheet.target_type !== "effort_assignments" && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleBulkCreateNewUnlinked}
+                >
+                  تعيين غير المربوطة ← إنشاء جديد
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleBulkIgnoreIncomplete}
+              >
+                تجاهل غير المكتمل
+              </button>
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.35rem",
+                  marginInlineStart: "auto",
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={showNeedsReviewOnly}
+                  onChange={(e) => setShowNeedsReviewOnly(e.target.checked)}
+                />
+                <span>عرض التي تحتاج مراجعة فقط</span>
+                <span className="badge badge-pending">
+                  {validationSummary.attentionCountBySheet[activeSheet.sheet_name] ?? 0}
+                </span>
+              </label>
+            </div>
+
             <div className="table-scroll" style={{ maxHeight: "380px", overflowY: "auto" }}>
               <table className="data-table">
                 <thead>
@@ -719,24 +1139,54 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {activeSheet.rows.map((row) => {
+                  {(() => {
+                    const sheetIssues = validationSummary.rowIssuesBySheet[activeSheet.sheet_name] ?? {};
+                    const visibleRows = showNeedsReviewOnly
+                      ? activeSheet.rows.filter((row) => {
+                          const cur = activeSheet.rowMappings[row.row_index];
+                          if (!cur || cur.action === "ignore") return false;
+                          const isReviewed = Boolean(reviewedRows[activeSheet.sheet_name]?.[row.row_index]);
+                          return (
+                            Boolean(sheetIssues[row.row_index]?.length) ||
+                            (row.match_status === "needs_review" && !isReviewed) ||
+                            (cur.action === "link" && !cur.target_id)
+                          );
+                        })
+                      : activeSheet.rows;
+
+                    if (visibleRows.length === 0) {
+                      return (
+                        <tr>
+                          <td colSpan={4} style={{ textAlign: "center", padding: "1rem" }}>
+                            لا توجد صفوف تحتاج مراجعة في هذه الورقة.
+                          </td>
+                        </tr>
+                      );
+                    }
+
+                    return visibleRows.map((row) => {
                     const current = activeSheet.rowMappings[row.row_index] ?? {
                       row_index: row.row_index,
                       action: "create_new",
                       target_id: null,
                     };
+                    const rowIssues = sheetIssues[row.row_index] ?? [];
                     const selectVal =
                       current.action === "link" && current.target_id !== null && current.target_id !== undefined
                         ? `link:${current.target_id}`
                         : current.action;
                     const badgeClass =
-                      row.match_status === "auto_matched"
+                      rowIssues.length > 0
+                        ? "badge-pending"
+                        : row.match_status === "auto_matched"
                         ? "badge-approved"
                         : row.match_status === "needs_review"
                         ? "badge-pending"
                         : "badge-draft";
                     const badgeText =
-                      row.match_status === "auto_matched"
+                      rowIssues.length > 0
+                        ? "تضارب / مراجعة"
+                        : row.match_status === "auto_matched"
                         ? "مطابقة تلقائية"
                         : row.match_status === "needs_review"
                         ? "يحتاج مراجعة"
@@ -760,6 +1210,14 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
                           <small style={{ color: "var(--color-on-surface-variant)" }}>
                             {row.match_reason}
                           </small>
+                          {rowIssues.map((iss, i) => (
+                            <div
+                              key={i}
+                              style={{ color: "var(--color-error, #b91c1c)", fontSize: "0.82rem", marginTop: "0.2rem" }}
+                            >
+                              {iss}
+                            </div>
+                          ))}
                         </td>
                         <td>
                           <span className={`badge ${badgeClass}`}>{badgeText}</span>
@@ -770,6 +1228,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
                             value={selectVal}
                             onChange={(e) => {
                               const val = e.target.value;
+                              markRowReviewed(activeSheet.sheet_name, row.row_index);
                               if (val.startsWith("link:")) {
                                 const tid = parseRefValue(val.slice(5));
                                 updateActiveSheet((prev) => ({
@@ -824,6 +1283,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
                                   value={current.subsidiary_id ?? ""}
                                   onChange={(e) => {
                                     const nextSub = parseRefValue(e.target.value);
+                                    markRowReviewed(activeSheet.sheet_name, row.row_index);
                                     updateActiveSheet((prev) => ({
                                       ...prev,
                                       rowMappings: {
@@ -858,6 +1318,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
                                     value={current.participation_id ?? ""}
                                     onChange={(e) => {
                                       const nextPart = parseRefValue(e.target.value);
+                                      markRowReviewed(activeSheet.sheet_name, row.row_index);
                                       updateActiveSheet((prev) => ({
                                         ...prev,
                                         rowMappings: {
@@ -888,7 +1349,8 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
                         </td>
                       </tr>
                     );
-                  })}
+                  });
+                  })()}
                 </tbody>
               </table>
             </div>
@@ -897,6 +1359,8 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
 
         {step === 3 && (
           <div>
+            {renderEffortSummaryBanner()}
+
             <div className="alert-info" style={{ marginBottom: "1rem" }}>
               <strong>ملخص الاستيراد الذري:</strong>{" "}
               عبر <strong>{enabledSheets.length}</strong> ورقة مفعّلة: سيتم ربط{" "}
@@ -993,7 +1457,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
             <button
               type="button"
               className="btn"
-              disabled={busy}
+              disabled={busy || validationSummary.hasBlockingIssues}
               onClick={() => void handleCommit()}
             >
               {busy ? "جاري التنفيذ الذري..." : "تأكيد وتنفيذ الاستيراد الذري"}

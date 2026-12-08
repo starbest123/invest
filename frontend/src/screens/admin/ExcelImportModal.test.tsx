@@ -429,4 +429,243 @@ describe("Excel Import — template download & 3-step mapping modal", () => {
 
     await waitFor(() => expect(onCompleted).toHaveBeenCalledTimes(1));
   });
+
+  it("validates live effort ratios, company split sum, and blocks Step 3 when needs_review or invalid (#1)", () => {
+    const parseData: ExcelParseResponse = {
+      file_name: "validation.xlsx",
+      sheets: ["الشركات", "نسب الجهد"],
+      selected_sheet: "الشركات",
+      target_type: "companies",
+      target_fields: [],
+      columns: [],
+      suggested_mapping: {},
+      rows: [],
+      db_records: [],
+      reference_data: {
+        subsidiaries: [
+          { id: 1, name: "KDS", is_active: true },
+          { id: 2, name: "TIRGET", is_active: true },
+        ],
+        participants: [
+          { id: 10, full_name: "أحمد", kind: "effort_only" },
+          { id: 11, full_name: "سارة", kind: "effort_only" },
+        ],
+      },
+      parsed_sheets: [
+        {
+          sheet_name: "الشركات",
+          detected_target_type: "companies",
+          target_fields: [
+            { key: "name", label: "اسم الشركة", required: true },
+            { key: "company_type", label: "النوع", required: true },
+            { key: "founded_on", label: "تاريخ التأسيس", required: true },
+            { key: "effort_share", label: "حصة الجهد", required: false },
+            { key: "money_share", label: "حصة المال", required: false },
+          ],
+          columns: ["الاسم", "النوع", "التاريخ", "جهد", "مال"],
+          suggested_column_mapping: {
+            name: "الاسم",
+            company_type: "النوع",
+            founded_on: "التاريخ",
+            effort_share: "جهد",
+            money_share: "مال",
+          },
+          rows: [
+            {
+              row_index: 2,
+              raw: { الاسم: "5G", النوع: "فرعية", التاريخ: "2024-01-01", جهد: "60%", مال: "30%" },
+              suggested_action: "create_new",
+              suggested_target_id: null,
+              match_status: "new",
+              match_reason: "جديد",
+            },
+          ],
+          db_records: [],
+          has_data: true,
+        },
+        {
+          sheet_name: "نسب الجهد",
+          detected_target_type: "effort_assignments",
+          target_fields: [
+            { key: "subsidiary", label: "الشركة الفرعية", required: true },
+            { key: "participant", label: "المشارك", required: true },
+            { key: "effort_ratio", label: "نسبة الجهد", required: true },
+            { key: "effective_from", label: "تاريخ السريان", required: true },
+          ],
+          columns: ["الفرعية", "المشارك", "النسبة", "التاريخ"],
+          suggested_column_mapping: {
+            subsidiary: "الفرعية",
+            participant: "المشارك",
+            effort_ratio: "النسبة",
+            effective_from: "التاريخ",
+          },
+          rows: [
+            {
+              row_index: 2,
+              raw: { الفرعية: "KDS", المشارك: "أحمد", النسبة: "100%", التاريخ: "2026-01-01" },
+              suggested_action: "create_new",
+              suggested_target_id: null,
+              match_status: "auto_matched",
+              match_reason: "مطابقة تلقائية",
+              suggested_subsidiary_id: 1,
+              suggested_participation_id: 10,
+            },
+            {
+              row_index: 3,
+              raw: { الفرعية: "TIRGET", المشارك: "سارة", النسبة: "75%", التاريخ: "2026-01-01" },
+              suggested_action: "create_new",
+              suggested_target_id: null,
+              match_status: "needs_review",
+              match_reason: "مطابقة جزئية",
+              suggested_subsidiary_id: 2,
+              suggested_participation_id: 11,
+            },
+          ],
+          db_records: [],
+          has_data: true,
+        },
+      ],
+    };
+
+    render(
+      <ExcelImportModal
+        open={true}
+        onClose={vi.fn()}
+        initialData={parseData}
+        file={new File(["x"], "validation.xlsx")}
+        token="admin-tok"
+        onCompleted={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "التالي: ربط الصفوف ←" }));
+
+    // Live effort summary banner shows KDS: 100% ✓ and TIRGET: 75% ✗
+    const effortBanner = screen.getByRole("status", { name: "ملخص نسب الجهد لكل فرعية" });
+    expect(effortBanner.textContent).toContain("KDS: 100% ✓");
+    expect(effortBanner.textContent).toContain("TIRGET: 75% ✗");
+
+    // Trying to advance to Step 3 is blocked with clear message
+    fireEvent.click(screen.getByRole("button", { name: "التالي: المعاينة والتأكيد ←" }));
+    expect(screen.getByRole("alert").textContent).toContain("100%");
+    expect(screen.queryByLabelText("مرجع القرار (اختياري)")).toBeNull();
+  });
+
+  it("supports bulk actions and needs-review-only filter in Step 2 (#2) and detects in-file duplicates (#6)", () => {
+    const parseData: ExcelParseResponse = {
+      file_name: "bulk_dup.xlsx",
+      sheets: ["الشركات"],
+      selected_sheet: "الشركات",
+      target_type: "companies",
+      target_fields: [
+        { key: "name", label: "اسم الشركة", required: true },
+        { key: "company_type", label: "النوع", required: true },
+        { key: "founded_on", label: "تاريخ التأسيس", required: true },
+      ],
+      columns: ["الاسم", "النوع", "التاريخ"],
+      suggested_mapping: { name: "الاسم", company_type: "النوع", founded_on: "التاريخ" },
+      rows: [
+        {
+          row_index: 2,
+          raw: { الاسم: "شركة النجاح", النوع: "فرعية", التاريخ: "2024-01-01" },
+          suggested_action: "link",
+          suggested_target_id: null,
+          match_status: "needs_review",
+          match_reason: "يحتاج مراجعة",
+        },
+        {
+          row_index: 3,
+          raw: { الاسم: "شركـة النجـاح", النوع: "فرعية", التاريخ: "2024-01-01" },
+          suggested_action: "create_new",
+          suggested_target_id: null,
+          match_status: "new",
+          match_reason: "جديد",
+        },
+        {
+          row_index: 4,
+          raw: { الاسم: "5G", النوع: "فرعية", التاريخ: "2022-01-01" },
+          suggested_action: "link",
+          suggested_target_id: 10,
+          match_status: "auto_matched",
+          match_reason: "مطابقة تلقائية",
+        },
+      ],
+      db_records: [{ id: 10, label: "5G (فرعية)" }],
+    };
+
+    render(
+      <ExcelImportModal
+        open={true}
+        onClose={vi.fn()}
+        initialData={parseData}
+        file={new File(["x"], "bulk_dup.xlsx")}
+        token="admin-tok"
+        onCompleted={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "التالي: ربط الصفوف ←" }));
+
+    // Duplicate company name detected via Arabic normalization (tatweel stripped)
+    expect(screen.getByText(/تكرار اسم الشركة «شركـة النجـاح»/)).toBeTruthy();
+
+    // Filter to needs-review/conflict rows only -> hides row 4 (5G)
+    const filterCheckbox = screen.getByLabelText(/عرض التي تحتاج مراجعة فقط/);
+    fireEvent.click(filterCheckbox);
+    expect(screen.queryByLabelText("ربط الصف 4")).toBeNull();
+    expect(screen.getByLabelText("ربط الصف 2")).toBeTruthy();
+
+    // Uncheck filter, then use bulk action "تجاهل غير المكتمل" -> ignores row 2 & 3 (both had issues), leaving row 4 active
+    fireEvent.click(filterCheckbox);
+    fireEvent.click(screen.getByRole("button", { name: "تجاهل غير المكتمل" }));
+
+    // Now no blocking issues remain -> can advance to Step 3!
+    fireEvent.click(screen.getByRole("button", { name: "التالي: المعاينة والتأكيد ←" }));
+    expect(screen.getByLabelText("مرجع القرار (اختياري)")).toBeTruthy();
+  });
+
+  it("bulk creates new for unlinked rows in Step 2 (#2)", () => {
+    const parseData: ExcelParseResponse = {
+      file_name: "bulk_create.xlsx",
+      sheets: ["المشاركون"],
+      selected_sheet: "المشاركون",
+      target_type: "participants",
+      target_fields: [
+        { key: "full_name", label: "الاسم الكامل", required: true },
+        { key: "kind", label: "نوع المشاركة", required: true },
+        { key: "started_on", label: "تاريخ البدء", required: true },
+      ],
+      columns: ["الاسم", "النوع", "التاريخ"],
+      suggested_mapping: { full_name: "الاسم", kind: "النوع", started_on: "التاريخ" },
+      rows: [
+        {
+          row_index: 2,
+          raw: { الاسم: "مشارك غير مربوط", النوع: "جهد فقط", التاريخ: "2026-01-01" },
+          suggested_action: "link",
+          suggested_target_id: null,
+          match_status: "needs_review",
+          match_reason: "يحتاج مراجعة",
+        },
+      ],
+      db_records: [],
+    };
+
+    render(
+      <ExcelImportModal
+        open={true}
+        onClose={vi.fn()}
+        initialData={parseData}
+        file={new File(["x"], "bulk_create.xlsx")}
+        token="admin-tok"
+        onCompleted={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "التالي: ربط الصفوف ←" }));
+    fireEvent.click(screen.getByRole("button", { name: "تعيين غير المربوطة ← إنشاء جديد" }));
+
+    expect((screen.getByLabelText("ربط الصف 2") as HTMLSelectElement).value).toBe("create_new");
+    fireEvent.click(screen.getByRole("button", { name: "التالي: المعاينة والتأكيد ←" }));
+    expect(screen.getByLabelText("مرجع القرار (اختياري)")).toBeTruthy();
+  });
 });
