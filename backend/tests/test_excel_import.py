@@ -682,3 +682,148 @@ def test_excel_commit_multi_sheet_atomic_rollback_on_last_capital_row_failure():
     assert EffortAssignment.objects.count() == 0
     assert CapitalMovement.objects.count() == 0
     assert AllocationMovement.objects.count() == 0
+
+
+def test_excel_smart_arabic_normalization_dates_and_numbers():
+    from apps.imports.excel_services import (
+        _normalize_text,
+        _parse_date,
+        _parse_decimal,
+        _parse_ratio,
+    )
+
+    # Arabic normalization: tatweel, diacritics, hamza, ta marbuta, alif maqsura, Arabic/Persian digits
+    assert _normalize_text("شَرِكـَةُ النَّجَاحِ ١٢") == "شركه النجاح 12"
+    assert _normalize_text("أحمد مصطفى ۰۵") == "احمد مصطفي 05"
+
+    # Dates: Excel serial number, Arabic digits, YYYY/MM/DD, DD/MM/YYYY
+    assert _parse_date("45658", "تاريخ", 2) == date(2025, 1, 1)
+    assert _parse_date(45658, "تاريخ", 2) == date(2025, 1, 1)
+    assert _parse_date("٢٠٢٦/٠٣/٠٢", "تاريخ", 2) == date(2026, 3, 2)
+    assert _parse_date("02/03/2026", "تاريخ", 2) == date(2026, 3, 2)
+
+    # Decimals & Ratios: Arabic/Persian digits, thousands separators, non-breaking spaces
+    assert _parse_decimal("١٬٢٥٠\u00a0٠٠٠.50", "المبلغ", 2) == Decimal("1250000.50")
+    assert _parse_ratio("٦٥٪", "النسبة", 2) == Decimal("0.65000000")
+    assert _parse_ratio("۰٫۳۵", "النسبة", 2) == Decimal("0.35000000")
+
+
+@pytest.mark.django_db
+def test_excel_template_contains_smart_data_validations():
+    admin = _make_admin("admin_dv")
+    create_company(
+        name="KDS الأم",
+        founded_on=date(2020, 1, 1),
+        company_type=Company.CompanyType.PARENT,
+        actor=admin,
+    )
+    create_company(
+        name="5G",
+        founded_on=date(2022, 1, 1),
+        company_type=Company.CompanyType.SUBSIDIARY,
+        actor=admin,
+    )
+    p = create_person(full_name="سارة محمد", actor=admin)
+    create_participation(person=p, kind=Participation.Kind.EFFORT_ONLY, started_on=date(2025, 1, 1), actor=admin)
+
+    client = APIClient()
+    client.force_authenticate(user=admin)
+    resp = client.get("/api/imports/excel/template/")
+    assert resp.status_code == 200
+
+    wb = load_workbook(BytesIO(resp.content))
+    co_dvs = wb["الشركات"].data_validations.dataValidation
+    assert any(dv.formula1 == '"أم,فرعية"' and dv.allow_blank and dv.showDropDown is False for dv in co_dvs)
+
+    part_dvs = wb["المشاركون"].data_validations.dataValidation
+    assert any(dv.formula1 == '"مال فقط,جهد فقط,جهد ومال"' and dv.allow_blank for dv in part_dvs)
+
+    eff_dvs = wb["نسب الجهد"].data_validations.dataValidation
+    assert any("المرجع_الحالي" in (dv.formula1 or "") and dv.errorStyle == "warning" for dv in eff_dvs)
+    assert len(eff_dvs) >= 2
+
+    cap_dvs = wb["رأس المال والتخصيص"].data_validations.dataValidation
+    assert any("المرجع_الحالي" in (dv.formula1 or "") and dv.errorStyle == "warning" for dv in cap_dvs)
+    assert len(cap_dvs) >= 2
+
+
+@pytest.mark.django_db
+def test_excel_commit_rejects_duplicates_and_parent_conflicts():
+    admin = _make_admin("admin_dup")
+    create_company(
+        name="KDS الأم",
+        founded_on=date(2020, 1, 1),
+        company_type=Company.CompanyType.PARENT,
+        actor=admin,
+    )
+    sub = create_company(
+        name="5G",
+        founded_on=date(2022, 1, 1),
+        company_type=Company.CompanyType.SUBSIDIARY,
+        actor=admin,
+    )
+    p = create_person(full_name="خالد عمر", actor=admin)
+    part = create_participation(person=p, kind=Participation.Kind.EFFORT_ONLY, started_on=date(2025, 1, 1), actor=admin)
+
+    client = APIClient()
+    client.force_authenticate(user=admin)
+
+    # 1. Duplicate company name (normalized Arabic)
+    resp_dup_co = client.post(
+        "/api/imports/excel/commit/",
+        {
+            "target_type": "companies",
+            "column_mapping": {
+                "name": "الاسم",
+                "company_type": "النوع",
+                "founded_on": "التاريخ",
+            },
+            "row_mappings": [
+                {"row_index": 2, "action": "create_new", "target_id": None},
+                {"row_index": 3, "action": "create_new", "target_id": None},
+            ],
+            "rows": [
+                {"row_index": 2, "raw": {"الاسم": "شركة النجاح", "النوع": "فرعية", "التاريخ": "2025-01-01"}},
+                {"row_index": 3, "raw": {"الاسم": "شركـة النجـاح", "النوع": "فرعية", "التاريخ": "2025-01-01"}},
+            ],
+        },
+        format="json",
+    )
+    assert resp_dup_co.status_code == 400
+
+    # 2. Creating a new parent when parent already exists in DB
+    resp_parent = client.post(
+        "/api/imports/excel/commit/",
+        {
+            "target_type": "companies",
+            "column_mapping": {"name": "الاسم", "company_type": "النوع", "founded_on": "التاريخ"},
+            "row_mappings": [{"row_index": 2, "action": "create_new", "target_id": None}],
+            "rows": [{"row_index": 2, "raw": {"الاسم": "أم ثانية", "النوع": "أم", "التاريخ": "2025-01-01"}}],
+        },
+        format="json",
+    )
+    assert resp_parent.status_code == 400
+
+    # 3. Duplicate (subsidiary, participant) in effort_assignments
+    resp_dup_eff = client.post(
+        "/api/imports/excel/commit/",
+        {
+            "target_type": "effort_assignments",
+            "column_mapping": {
+                "subsidiary": "الفرعية",
+                "participant": "المشارك",
+                "effort_ratio": "النسبة",
+                "effective_from": "التاريخ",
+            },
+            "row_mappings": [
+                {"row_index": 2, "action": "create_new", "target_id": None, "subsidiary_id": sub.pk, "participation_id": part.pk},
+                {"row_index": 3, "action": "create_new", "target_id": None, "subsidiary_id": sub.pk, "participation_id": part.pk},
+            ],
+            "rows": [
+                {"row_index": 2, "raw": {"الفرعية": "5G", "المشارك": "خالد عمر", "النسبة": "50%", "التاريخ": "2026-01-01"}},
+                {"row_index": 3, "raw": {"الفرعية": "5G", "المشارك": "خالد عمر", "النسبة": "50%", "التاريخ": "2026-01-01"}},
+            ],
+        },
+        format="json",
+    )
+    assert resp_dup_eff.status_code == 400

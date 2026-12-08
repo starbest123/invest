@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from io import BytesIO
 from typing import Any
@@ -12,6 +12,7 @@ from typing import Any
 from django.db import transaction
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.worksheet.datavalidation import DataValidation
 
 from apps.capital.services import add_capital, verify_capital_balance
 from apps.companies.models import Company, EffortAssignment, Participation
@@ -107,10 +108,19 @@ FIELD_ALIASES: dict[str, set[str]] = {
 }
 
 
+_DIGIT_TRANS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+_EXCEL_SERIAL_EPOCH = date(1899, 12, 30)
+
+
+def _normalize_digits(text: str) -> str:
+    return text.translate(_DIGIT_TRANS)
+
+
 def _normalize_text(value: Any) -> str:
     if value is None:
         return ""
-    text = str(value).strip().lower()
+    text = _normalize_digits(str(value)).strip().lower()
+    text = text.replace("\u0640", "")
     text = re.sub(r"[\u064B-\u065F\u0670]", "", text)
     text = text.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
     text = text.replace("ة", "ه").replace("ى", "ي")
@@ -139,7 +149,7 @@ def _parse_date(value: Any, field_label: str, row_index: int) -> date:
         return value.date()
     if isinstance(value, date):
         return value
-    raw = _cell_to_str(value).strip()
+    raw = _normalize_digits(_cell_to_str(value)).replace("\u00a0", " ").strip()
     if not raw:
         raise ImportValidationError(f"الصف {row_index}: حقل '{field_label}' مطلوب.")
     # Support YYYYMMDD or DDMMYYYY (8 consecutive digits)
@@ -149,6 +159,13 @@ def _parse_date(value: Any, field_label: str, row_index: int) -> date:
             raw = f"{raw[:4]}-{raw[4:6]}-{raw[6:8]}"
         else:
             raw = f"{raw[4:8]}-{raw[2:4]}-{raw[0:2]}"
+    elif re.fullmatch(r"\d{1,6}(?:\.\d+)?", raw):
+        try:
+            serial_days = int(Decimal(raw))
+        except (InvalidOperation, ValueError):
+            serial_days = 0
+        if 1 <= serial_days <= 2958465:
+            return _EXCEL_SERIAL_EPOCH + timedelta(days=serial_days)
     normalized = raw.replace("/", "-")
     for fmt in ("%Y-%m-%d", "%d-%m-%Y"):
         try:
@@ -160,8 +177,20 @@ def _parse_date(value: Any, field_label: str, row_index: int) -> date:
     )
 
 
+def _clean_number_str(value: Any) -> str:
+    raw = _normalize_digits(_cell_to_str(value))
+    return (
+        raw.replace("\u00a0", "")
+        .replace(",", "")
+        .replace("\u066c", "")
+        .replace("\u066b", ".")
+        .replace(" ", "")
+        .strip()
+    )
+
+
 def _parse_decimal(value: Any, field_label: str, row_index: int) -> Decimal:
-    raw = _cell_to_str(value).replace(",", "").replace(" ", "").strip()
+    raw = _clean_number_str(value)
     if not raw:
         raise ImportValidationError(f"الصف {row_index}: حقل '{field_label}' مطلوب.")
     try:
@@ -173,7 +202,7 @@ def _parse_decimal(value: Any, field_label: str, row_index: int) -> Decimal:
 
 
 def _parse_ratio(value: Any, field_label: str, row_index: int) -> Decimal:
-    raw = _cell_to_str(value).replace(",", "").replace(" ", "").strip()
+    raw = _clean_number_str(value)
     if not raw:
         raise ImportValidationError(f"الصف {row_index}: حقل '{field_label}' مطلوب.")
     is_percent = raw.endswith("%") or raw.endswith("٪")
@@ -226,6 +255,7 @@ def generate_excel_template() -> bytes:
     header_font = Font(bold=True, size=11, color="FFFFFF")
     rtl_align = Alignment(horizontal="right", vertical="center")
 
+    sheets_by_type: dict[str, Any] = {}
     first = True
     for target_type, fields in TARGET_FIELDS.items():
         ws = wb.active if first else wb.create_sheet()
@@ -233,6 +263,7 @@ def generate_excel_template() -> bytes:
         assert ws is not None
         ws.title = SHEET_TITLES[target_type]
         ws.sheet_view.rightToLeft = True
+        sheets_by_type[target_type] = ws
 
         headers = [f["label"] for f in fields]
         ws.append(headers)
@@ -246,22 +277,96 @@ def generate_excel_template() -> bytes:
     # Reference sheet with existing companies & participants
     ref_ws = wb.create_sheet(title="المرجع_الحالي")
     ref_ws.sheet_view.rightToLeft = True
-    ref_ws.append(["النوع", "المعرف", "الاسم", "التصنيف / الحالة"])
+    ref_ws.append(["النوع", "المعرف", "الاسم", "التصنيف / الحالة", "قائمة الفرعيات", "قائمة المشاركين"])
     for cell in ref_ws[1]:
         cell.fill = header_fill
         cell.font = header_font
         cell.alignment = rtl_align
 
+    sub_names: list[str] = []
     for company in Company.objects.order_by("type", "id"):
         type_label = "شركة أم" if company.type == Company.CompanyType.PARENT else "شركة فرعية"
         state_label = "نشطة" if company.is_active else "مؤرشفة"
         ref_ws.append(["شركة", company.pk, company.name, f"{type_label} ({state_label})"])
+        if company.type == Company.CompanyType.SUBSIDIARY:
+            sub_names.append(company.name)
 
+    part_names: list[str] = []
     for part in Participation.objects.select_related("person").order_by("id"):
         ref_ws.append(["مشارك", part.pk, part.person.full_name, part.get_kind_display()])
+        part_names.append(part.person.full_name)
 
-    for col in ("A", "B", "C", "D"):
+    for idx, s_name in enumerate(sub_names, start=2):
+        ref_ws.cell(row=idx, column=5, value=s_name)
+    for idx, p_name in enumerate(part_names, start=2):
+        ref_ws.cell(row=idx, column=6, value=p_name)
+
+    for col in ("A", "B", "C", "D", "E", "F"):
         ref_ws.column_dimensions[col].width = 24
+
+    # Smart dropdown validations (rows 2..200; showDropDown=False shows the arrow in OOXML)
+    dv_company_type = DataValidation(
+        type="list",
+        formula1='"أم,فرعية"',
+        allow_blank=True,
+        showDropDown=False,
+    )
+    sheets_by_type["companies"].add_data_validation(dv_company_type)
+    dv_company_type.add("B2:B200")
+
+    dv_part_kind = DataValidation(
+        type="list",
+        formula1='"مال فقط,جهد فقط,جهد ومال"',
+        allow_blank=True,
+        showDropDown=False,
+    )
+    sheets_by_type["participants"].add_data_validation(dv_part_kind)
+    dv_part_kind.add("B2:B200")
+
+    sub_end_row = max(2, 1 + len(sub_names))
+    part_end_row = max(2, 1 + len(part_names))
+    sub_range = f"='المرجع_الحالي'!$E$2:$E${sub_end_row}"
+    part_range = f"='المرجع_الحالي'!$F$2:$F${part_end_row}"
+
+    dv_eff_sub = DataValidation(
+        type="list",
+        formula1=sub_range,
+        allow_blank=True,
+        showDropDown=False,
+        errorStyle="warning",
+    )
+    sheets_by_type["effort_assignments"].add_data_validation(dv_eff_sub)
+    dv_eff_sub.add("A2:A200")
+
+    dv_eff_part = DataValidation(
+        type="list",
+        formula1=part_range,
+        allow_blank=True,
+        showDropDown=False,
+        errorStyle="warning",
+    )
+    sheets_by_type["effort_assignments"].add_data_validation(dv_eff_part)
+    dv_eff_part.add("B2:B200")
+
+    dv_cap_part = DataValidation(
+        type="list",
+        formula1=part_range,
+        allow_blank=True,
+        showDropDown=False,
+        errorStyle="warning",
+    )
+    sheets_by_type["capital_opening"].add_data_validation(dv_cap_part)
+    dv_cap_part.add("A2:A200")
+
+    dv_cap_sub = DataValidation(
+        type="list",
+        formula1=sub_range,
+        allow_blank=True,
+        showDropDown=False,
+        errorStyle="warning",
+    )
+    sheets_by_type["capital_opening"].add_data_validation(dv_cap_sub)
+    dv_cap_sub.add("B2:B200")
 
     buf = BytesIO()
     wb.save(buf)
@@ -742,12 +847,30 @@ def _execute_sheet_import(
 
     if target_type == "companies":
         seen_targets: set[int] = set()
+        seen_company_names: dict[str, int] = {}
+        seen_parent_rows: list[int] = []
         for r_idx, raw, rm in active_rows:
             action = rm["action"]
             name = val(raw, "name")
             if not name:
                 raise ImportValidationError(f"{sheet_prefix}الصف {r_idx}: اسم الشركة مطلوب.")
+            norm_name = _normalize_text(name)
+            if norm_name in seen_company_names:
+                raise ImportValidationError(
+                    f"{sheet_prefix}تكرار اسم الشركة '{name}' أكثر من مرة في الملف (الصفوف {seen_company_names[norm_name]} و{r_idx})."
+                )
+            seen_company_names[norm_name] = r_idx
             ctype = _parse_company_type(val(raw, "company_type"), r_idx)
+            if ctype == Company.CompanyType.PARENT:
+                seen_parent_rows.append(r_idx)
+                if len(seen_parent_rows) > 1:
+                    raise ImportValidationError(
+                        f"{sheet_prefix}لا يمكن وجود أكثر من شركة أم واحدة في الملف (الصفوف {', '.join(map(str, seen_parent_rows))})."
+                    )
+                if action == "create_new" and Company.objects.filter(type=Company.CompanyType.PARENT).exists():
+                    raise ImportValidationError(
+                        f"{sheet_prefix}الصف {r_idx}: توجد شركة أم مسجلة مسبقاً في قاعدة البيانات؛ اختر ربطها بدلاً من إنشاء شركة أم جديدة."
+                    )
             sector = val(raw, "sector")
             founded_on = _parse_date(val(raw, "founded_on"), "تاريخ التأسيس", r_idx)
             eff_raw = val(raw, "effort_share")
@@ -817,11 +940,18 @@ def _execute_sheet_import(
 
     elif target_type == "participants":
         seen_targets = set()
+        seen_part_names: dict[str, int] = {}
         for r_idx, raw, rm in active_rows:
             action = rm["action"]
             full_name = val(raw, "full_name")
             if not full_name:
                 raise ImportValidationError(f"{sheet_prefix}الصف {r_idx}: الاسم الكامل مطلوب.")
+            norm_full_name = _normalize_text(full_name)
+            if norm_full_name in seen_part_names:
+                raise ImportValidationError(
+                    f"{sheet_prefix}تكرار اسم المشارك '{full_name}' أكثر من مرة في الملف (الصفوف {seen_part_names[norm_full_name]} و{r_idx})."
+                )
+            seen_part_names[norm_full_name] = r_idx
             kind = _parse_participation_kind(val(raw, "kind"), r_idx)
             started_on = _parse_date(val(raw, "started_on"), "تاريخ البدء", r_idx)
             phone = val(raw, "phone")
@@ -875,6 +1005,7 @@ def _execute_sheet_import(
     elif target_type == "effort_assignments":
         grouped: dict[tuple[int, date], list[tuple[Participation, Decimal, str]]] = defaultdict(list)
         subs_cache: dict[int, Company] = {}
+        seen_effort_pairs: dict[tuple[int, int], int] = {}
 
         for r_idx, raw, rm in active_rows:
             action = rm["action"]
@@ -919,6 +1050,13 @@ def _execute_sheet_import(
                 raise ImportValidationError(
                     f"{sheet_prefix}الصف {r_idx}: المشارك '{val(raw, 'participant')}' غير موجود."
                 )
+
+            pair_key = (sub.pk, part.pk)
+            if pair_key in seen_effort_pairs:
+                raise ImportValidationError(
+                    f"{sheet_prefix}تكرار نفس المشارك '{part.person.full_name}' مع نفس الفرعية '{sub.name}' أكثر من مرة في ورقة نسب الجهد (الصفوف {seen_effort_pairs[pair_key]} و{r_idx})."
+                )
+            seen_effort_pairs[pair_key] = r_idx
 
             ratio = _parse_ratio(val(raw, "effort_ratio"), "نسبة الجهد", r_idx)
             eff_from = _parse_date(val(raw, "effective_from"), "تاريخ السريان", r_idx)
