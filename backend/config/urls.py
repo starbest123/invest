@@ -128,4 +128,7 @@ urlpatterns = [
     path("api/imports/excel/parse/", api.imports_excel_parse_view, name="api-imports-excel-parse"),
     path("api/imports/excel/commit/", api.imports_excel_commit_view, name="api-imports-excel-commit"),
     path("api/audit-logs/", api.audit_logs_view, name="api-audit-logs"),
+    path("api/admin/reset/preview/", api.system_reset_preview_view, name="api-admin-reset-preview"),
+    path("api/admin/reset/backup/", api.system_backup_export_view, name="api-admin-reset-backup"),
+    path("api/admin/reset/", api.system_reset_execute_view, name="api-admin-reset"),
 ]

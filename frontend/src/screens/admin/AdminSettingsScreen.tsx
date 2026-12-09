@@ -16,6 +16,54 @@ const RATE_KEYS = new Set([
 ]);
 const MONTH_DAY_KEYS = new Set(["withdraw_deadline", "fiscal_year_start"]);
 
+const RESET_CONFIRMATION_TEXT = "إعادة ضبط النظام";
+
+const RESET_RECORD_LABELS: Record<string, string> = {
+  capital_operations: "عمليات رأس المال",
+  capital_movements: "حركات رأس المال",
+  allocation_movements: "حركات التخصيص",
+  assets: "الأصول",
+  depreciation_entries: "قيود الاهتلاك",
+  loans: "السلف بين الشركات",
+  loan_repayments: "سدادات السلف",
+  budgets: "الميزانيات",
+  company_results: "نتائج الشركات",
+  distributions: "التوزيعات",
+  entitlements: "الاستحقاقات",
+  payments: "المدفوعات",
+  zakat_calculations: "حسابات الزكاة",
+  zakat_advances: "تسبيقات الزكاة",
+  import_batches: "دفعات الاستيراد",
+  audit_logs: "سجلات التدقيق",
+  subsidiaries: "الشركات الفرعية",
+  company_splits: "حصص الشركات",
+  persons: "الأشخاص",
+  participations: "المشاركات",
+  effort_assignments: "نسب الجهد",
+  fiscal_years: "السنوات المالية",
+  rules: "إصدارات القواعد",
+  effort_partner_users: "حسابات شركاء الجهد",
+  parent_company: "الشركة الأم",
+  budget_items: "بنود الميزانية المرجعية",
+  admin_users: "حساب المدير",
+  default_rules_restored: "الإعدادات الافتراضية المستعادة",
+};
+
+function downloadJsonFile(payload: unknown, filename: string): void {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: "application/json;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 export interface AdminSettingsScreenProps {
   guard: SubmitGuard;
   token: string | null;
@@ -30,6 +78,7 @@ export interface AdminSettingsScreenProps {
   clearMessages: () => void;
   setSuccessMsg: React.Dispatch<React.SetStateAction<string>>;
   setErrorMsg: React.Dispatch<React.SetStateAction<string>>;
+  onSystemReset?: () => Promise<void> | void;
 }
 
 export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
@@ -46,10 +95,40 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
   clearMessages,
   setSuccessMsg,
   setErrorMsg,
+  onSystemReset,
 }) => {
   const [pctInput, setPctInput] = useState("");
   const [mdMonth, setMdMonth] = useState("1");
   const [mdDay, setMdDay] = useState("1");
+
+  const [resetMode, setResetMode] = useState<"operational" | "factory">("operational");
+  const [resetPreview, setResetPreview] = useState<any | null>(null);
+  const [resetPreviewLoading, setResetPreviewLoading] = useState(false);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetConfirmText, setResetConfirmText] = useState("");
+  const [resetReason, setResetReason] = useState("");
+
+  const loadResetPreview = async (mode: "operational" | "factory") => {
+    if (!token) return;
+    setResetPreviewLoading(true);
+    try {
+      const data = await apiFetch(
+        `/api/admin/reset/preview/?mode=${mode}`,
+        {},
+        token
+      );
+      setResetPreview(data);
+    } catch {
+      setResetPreview(null);
+    } finally {
+      setResetPreviewLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadResetPreview(resetMode);
+  }, [resetMode, token]);
 
   const activeRule = settingsList.find((s) => s.key === ruleKey);
   const isRate = RATE_KEYS.has(ruleKey);
@@ -273,6 +352,235 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
             </tr>
           ))}
         </DataTable>
+      </div>
+
+      <div
+        className="panel"
+        style={{
+          marginTop: "1.5rem",
+          borderColor: "var(--danger, #dc2626)",
+          borderWidth: "1px",
+          borderStyle: "solid",
+        }}
+      >
+        <h3 style={{ color: "var(--danger, #dc2626)" }}>
+          منطقة الخطر — إعادة ضبط بيانات النظام
+        </h3>
+        <p className="page-subtitle">
+          تتيح هذه الأداة تصفير البيانات التشغيلية أو إعادة ضبط المصنع مع أخذ نسخة
+          احتياطية JSON تلقائياً قبل التنفيذ.
+        </p>
+
+        {resetPreview && resetPreview.allowed === false && (
+          <div className="alert error" role="alert" style={{ marginBottom: "1rem" }}>
+            إعادة ضبط البيانات معطّلة في هذه البيئة (ALLOW_SYSTEM_RESET=false).
+          </div>
+        )}
+
+        <div className="form-row">
+          <div className="field">
+            <label htmlFor="reset-mode">نمط إعادة الضبط</label>
+            <select
+              id="reset-mode"
+              value={resetMode}
+              onChange={(e) => {
+                setResetMode(e.target.value as "operational" | "factory");
+                setShowResetConfirm(false);
+              }}
+            >
+              <option value="operational">
+                تصفير العمليات المالية فقط (مع الإبقاء على الشركات والشركاء والمستخدمين)
+              </option>
+              <option value="factory">
+                إعادة ضبط المصنع (مع الإبقاء على الشركة الأم وحساب المدير وبنود الميزانية)
+              </option>
+            </select>
+          </div>
+
+          <button
+            type="button"
+            className="btn secondary"
+            disabled={guard.isBusy("system-backup")}
+            onClick={() =>
+              guard.run("system-backup", async () => {
+                clearMessages();
+                try {
+                  const payload = await apiFetch("/api/admin/reset/backup/", {}, token);
+                  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+                  downloadJsonFile(payload, `kds-backup-${stamp}.json`);
+                  setSuccessMsg("تم تحميل النسخة الاحتياطية (JSON) بنجاح.");
+                } catch (err: any) {
+                  setErrorMsg(err.message);
+                }
+              })
+            }
+          >
+            تحميل نسخة احتياطية JSON
+          </button>
+
+          <button
+            type="button"
+            className="btn"
+            style={{ backgroundColor: "var(--danger, #dc2626)", color: "#fff" }}
+            disabled={
+              resetPreview?.allowed === false ||
+              resetPreviewLoading ||
+              guard.isBusy("system-reset")
+            }
+            onClick={() => {
+              clearMessages();
+              setShowResetConfirm((prev) => !prev);
+            }}
+          >
+            {showResetConfirm ? "إلغاء إعادة الضبط" : "بدء إعادة الضبط"}
+          </button>
+        </div>
+
+        {resetPreview && (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+              gap: "1rem",
+              marginTop: "1rem",
+            }}
+          >
+            <div className="card" style={{ padding: "0.85rem" }}>
+              <strong>سيتم حذفه ({resetPreview.total_records_to_delete} سجل):</strong>
+              <ul style={{ marginTop: "0.5rem", paddingInlineStart: "1.2rem" }}>
+                {Object.entries(resetPreview.will_delete || {}).map(([k, v]) => (
+                  <li key={k}>
+                    {RESET_RECORD_LABELS[k] || k}: <strong>{String(v)}</strong>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="card" style={{ padding: "0.85rem" }}>
+              <strong>سيبقى محفوظاً:</strong>
+              <ul style={{ marginTop: "0.5rem", paddingInlineStart: "1.2rem" }}>
+                {Object.entries(resetPreview.will_preserve || {}).map(([k, v]) => (
+                  <li key={k}>
+                    {RESET_RECORD_LABELS[k] || k}: <strong>{String(v)}</strong>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+
+        {showResetConfirm && resetPreview?.allowed !== false && (
+          <div
+            style={{
+              marginTop: "1rem",
+              padding: "1rem",
+              borderRadius: "8px",
+              background: "rgba(220, 38, 38, 0.06)",
+              border: "1px solid rgba(220, 38, 38, 0.3)",
+            }}
+          >
+            <p style={{ marginBottom: "0.75rem", fontWeight: 600 }}>
+              تحذير: هذه العملية غير قابلة للتراجع. سيتم تنزيل نسخة احتياطية JSON تلقائياً
+              قبل تنفيذ المسح.
+            </p>
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="reset-reason">سبب إعادة الضبط (للتوثيق)</label>
+                <input
+                  id="reset-reason"
+                  type="text"
+                  value={resetReason}
+                  onChange={(e) => setResetReason(e.target.value)}
+                  placeholder="مثال: تصفير بيانات التجربة"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="reset-password">كلمة مرور المدير</label>
+                <input
+                  id="reset-password"
+                  type="password"
+                  value={resetPassword}
+                  onChange={(e) => setResetPassword(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="reset-confirm-text">
+                  اكتب عبارة التأكيد: <strong>{RESET_CONFIRMATION_TEXT}</strong>
+                </label>
+                <input
+                  id="reset-confirm-text"
+                  type="text"
+                  value={resetConfirmText}
+                  onChange={(e) => setResetConfirmText(e.target.value)}
+                  placeholder={RESET_CONFIRMATION_TEXT}
+                />
+              </div>
+              <button
+                type="button"
+                className="btn"
+                style={{ backgroundColor: "var(--danger, #dc2626)", color: "#fff" }}
+                disabled={
+                  !resetReason.trim() ||
+                  !resetPassword ||
+                  resetConfirmText.trim() !== RESET_CONFIRMATION_TEXT ||
+                  guard.isBusy("system-reset")
+                }
+                onClick={() =>
+                  guard.run("system-reset", async () => {
+                    clearMessages();
+                    try {
+                      const backupPayload = await apiFetch(
+                        "/api/admin/reset/backup/",
+                        {},
+                        token
+                      );
+                      const stamp = new Date()
+                        .toISOString()
+                        .slice(0, 19)
+                        .replace(/[:T]/g, "-");
+                      downloadJsonFile(
+                        backupPayload,
+                        `kds-pre-reset-${resetMode}-${stamp}.json`
+                      );
+
+                      await apiFetch(
+                        "/api/admin/reset/",
+                        {
+                          method: "POST",
+                          body: JSON.stringify({
+                            mode: resetMode,
+                            password: resetPassword,
+                            confirmation_text: resetConfirmText,
+                            reason: resetReason,
+                          }),
+                        },
+                        token
+                      );
+
+                      setShowResetConfirm(false);
+                      setResetPassword("");
+                      setResetConfirmText("");
+                      setResetReason("");
+                      setSettingsList(await apiFetch("/api/settings/", {}, token));
+                      await loadResetPreview(resetMode);
+                      if (onSystemReset) {
+                        await onSystemReset();
+                      }
+                      setSuccessMsg(
+                        resetMode === "factory"
+                          ? "تمت إعادة ضبط المصنع بنجاح مع الإبقاء على الشركة الأم والمدير."
+                          : "تم تصفير العمليات المالية بنجاح مع الإبقاء على الشركات والشركاء."
+                      );
+                    } catch (err: any) {
+                      setErrorMsg(err.message);
+                    }
+                  })
+                }
+              >
+                تأكيد وتنفيذ إعادة الضبط
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

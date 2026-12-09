@@ -6,6 +6,7 @@ from typing import Any
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Sum
 from django.http import Http404
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
@@ -61,6 +62,12 @@ from apps.core.permissions import (
     user_can_manage_subsidiary,
 )
 from apps.core.services import create_app_user, set_rule
+from apps.core.reset_service import (
+    RESET_MODE_OPERATIONAL,
+    execute_system_reset,
+    export_system_backup_payload,
+    get_reset_preview,
+)
 from apps.distributions.models import Distribution, Entitlement, Payment
 from apps.distributions.services import (
     approve_distribution,
@@ -177,38 +184,48 @@ def settings_view(request: Request) -> Response:
 def companies_view(request: Request) -> Response:
     """List companies (all authenticated) or create a company (admin only)."""
     if request.method == "GET":
-        from apps.capital.services import get_pool_balance, get_subsidiary_allocation_balance
+        from apps.capital.models import AllocationMovement
+        from apps.capital.services import get_pool_balance
         from apps.companies.models import CompanySplit, EffortAssignment
+        from calc.rounding import round_money
 
-        companies = Company.objects.all().order_by("type", "id")
+        companies = list(Company.objects.all().order_by("type", "id"))
+        splits_by_sub: dict[int, list[CompanySplit]] = {}
+        latest_budget_by_sub: dict[int, Budget] = {}
+        effort_sum_by_sub: dict[int, Decimal] = {}
+        alloc_by_sub: dict[int, Decimal] = {}
+        pool_bal = Decimal("0.00")
+
+        if companies:
+            for sp in CompanySplit.objects.order_by("subsidiary_id", "-effective_from", "-id"):
+                splits_by_sub.setdefault(sp.subsidiary_id, []).append(sp)
+            for b in Budget.objects.select_related("company_result", "fiscal_year").order_by(
+                "subsidiary_id", "-fiscal_year__start_date", "-version"
+            ):
+                latest_budget_by_sub.setdefault(b.subsidiary_id, b)
+            effort_sum_by_sub = {
+                row["subsidiary_id"]: (row["s"] or Decimal("0.00"))
+                for row in EffortAssignment.objects.filter(effective_to__isnull=True)
+                .values("subsidiary_id")
+                .annotate(s=Sum("effort_ratio"))
+            }
+            alloc_by_sub = {
+                row["subsidiary_id"]: round_money(row["s"] or Decimal("0.00"))
+                for row in AllocationMovement.objects.values("subsidiary_id").annotate(
+                    s=Sum("amount")
+                )
+            }
+            if any(c.type != Company.CompanyType.SUBSIDIARY for c in companies):
+                pool_bal = get_pool_balance()
+
         result_rows = []
         for c in companies:
-            latest_split = (
-                CompanySplit.objects.filter(subsidiary=c)
-                .order_by("-effective_from", "-id")
-                .first()
-                if c.type == Company.CompanyType.SUBSIDIARY
-                else None
-            )
-            latest_budget = (
-                Budget.objects.select_related("company_result", "fiscal_year")
-                .filter(subsidiary=c)
-                .order_by("-fiscal_year__start_date", "-version")
-                .first()
-                if c.type == Company.CompanyType.SUBSIDIARY
-                else None
-            )
-            active_efforts = (
-                EffortAssignment.objects.filter(subsidiary=c, effective_to__isnull=True)
-                if c.type == Company.CompanyType.SUBSIDIARY
-                else []
-            )
-            effort_sum = sum((e.effort_ratio for e in active_efforts), Decimal("0.00"))
-            alloc = (
-                get_subsidiary_allocation_balance(c)
-                if c.type == Company.CompanyType.SUBSIDIARY
-                else get_pool_balance()
-            )
+            is_sub = c.type == Company.CompanyType.SUBSIDIARY
+            sub_splits = splits_by_sub.get(c.pk, []) if is_sub else []
+            latest_split = sub_splits[0] if sub_splits else None
+            latest_budget = latest_budget_by_sub.get(c.pk) if is_sub else None
+            effort_sum = effort_sum_by_sub.get(c.pk, Decimal("0.00")) if is_sub else Decimal("0.00")
+            alloc = alloc_by_sub.get(c.pk, Decimal("0.00")) if is_sub else pool_bal
             net_res = "0.00"
             if latest_budget is not None and hasattr(latest_budget, "company_result"):
                 net_res = str(latest_budget.company_result.net_result)
@@ -223,11 +240,9 @@ def companies_view(request: Request) -> Response:
                         "money_share": str(sp.money_share),
                         "decision_ref": sp.decision_ref,
                     }
-                    for sp in CompanySplit.objects.filter(subsidiary=c).order_by(
-                        "-effective_from", "-id"
-                    )
+                    for sp in sub_splits
                 ]
-                if c.type == Company.CompanyType.SUBSIDIARY
+                if is_sub
                 else []
             )
 
@@ -308,28 +323,37 @@ def company_split_view(request: Request, company_id: int) -> Response:
 def participants_view(request: Request) -> Response:
     """List participations or create person + participation (admin only)."""
     if request.method == "GET":
-        from apps.capital.services import (
-            get_participant_allocated_balance,
-            get_participant_balance,
-            get_participant_unallocated_balance,
-            get_pool_balance,
-            get_total_allocated_balance,
-        )
+        from apps.capital.models import AllocationMovement, CapitalMovement
         from apps.companies.models import EffortAssignment
         from calc.rounding import round_money
 
-        pool_bal = get_pool_balance()
-        alloc_total_bal = get_total_allocated_balance()
-        parts = Participation.objects.select_related("person").order_by("id")
+        parts = list(Participation.objects.select_related("person").order_by("id"))
+        cap_by_part = {
+            row["participation_id"]: round_money(row["s"] or Decimal("0.00"))
+            for row in CapitalMovement.objects.values("participation_id").annotate(s=Sum("amount"))
+        }
+        alloc_by_part: dict[int | None, Decimal] = {}
+        for row in AllocationMovement.objects.values("participation_id").annotate(s=Sum("amount")):
+            alloc_by_part[row["participation_id"]] = round_money(row["s"] or Decimal("0.00"))
+
+        pool_bal = round_money(sum(cap_by_part.values(), Decimal("0.00")))
+        alloc_total_bal = round_money(sum(alloc_by_part.values(), Decimal("0.00")))
+
+        eff_by_part: dict[int, list[EffortAssignment]] = {}
+        for ea in EffortAssignment.objects.select_related("subsidiary").filter(
+            effective_to__isnull=True
+        ):
+            eff_by_part.setdefault(ea.participation_id, []).append(ea)
+
         rows = []
         for p in parts:
             is_money = p.kind in {
                 Participation.Kind.MONEY_ONLY,
                 Participation.Kind.EFFORT_AND_MONEY,
             }
-            cap_bal = get_participant_balance(p) if is_money else Decimal("0.00")
-            alloc_bal = get_participant_allocated_balance(p) if is_money else Decimal("0.00")
-            unalloc_bal = get_participant_unallocated_balance(p) if is_money else Decimal("0.00")
+            cap_bal = cap_by_part.get(p.pk, Decimal("0.00")) if is_money else Decimal("0.00")
+            alloc_bal = alloc_by_part.get(p.pk, Decimal("0.00")) if is_money else Decimal("0.00")
+            unalloc_bal = round_money(cap_bal - alloc_bal) if is_money else Decimal("0.00")
             pool_pct = (
                 round_money((alloc_bal * Decimal("100")) / alloc_total_bal)
                 if alloc_total_bal > Decimal("0.00") and alloc_bal > Decimal("0.00")
@@ -341,9 +365,7 @@ def participants_view(request: Request) -> Response:
                     else Decimal("0.00")
                 )
             )
-            eff_assigns = EffortAssignment.objects.select_related("subsidiary").filter(
-                participation=p, effective_to__isnull=True
-            )
+            eff_assigns = eff_by_part.get(p.pk, [])
             rows.append(
                 {
                     "id": p.pk,
@@ -2145,6 +2167,51 @@ def loan_approve_view(request: Request, loan_id: int) -> Response:
         )
         return Response({"id": loan.pk, "status": loan.status})
     except (CoreDomainError, KeyError, ValueError) as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def system_reset_preview_view(request: Request) -> Response:
+    """Preview counts of records affected by a system reset (admin only)."""
+    mode = str(request.query_params.get("mode", RESET_MODE_OPERATIONAL)).strip()
+    try:
+        return Response(get_reset_preview(mode))
+    except CoreDomainError as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def system_backup_export_view(request: Request) -> Response:
+    """Download a JSON snapshot of all system domain data before reset (admin only)."""
+    try:
+        payload = export_system_backup_payload(request.user)
+        return Response(payload)
+    except CoreDomainError as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def system_reset_execute_view(request: Request) -> Response:
+    """Execute system data reset in operational or factory mode (admin only)."""
+    mode = str(request.data.get("mode", "")).strip()
+    password = str(request.data.get("password", ""))
+    confirmation_text = str(request.data.get("confirmation_text", ""))
+    reason = str(request.data.get("reason", ""))
+    session_key = getattr(getattr(request, "session", None), "session_key", None)
+    try:
+        result = execute_system_reset(
+            mode=mode,
+            actor=request.user,
+            password=password,
+            confirmation_text=confirmation_text,
+            reason=reason,
+            current_session_key=session_key,
+        )
+        return Response(result, status=status.HTTP_200_OK)
+    except CoreDomainError as exc:
         return _domain_error_response(exc)
 
 

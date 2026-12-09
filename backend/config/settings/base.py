@@ -20,7 +20,9 @@ SECRET_KEY = env(
 )
 
 DEBUG = env.bool("DJANGO_DEBUG", default=False)
-if env.bool("DJANGO_PRODUCTION", default=False) and SECRET_KEY.startswith("dev-insecure-"):
+IS_PRODUCTION = env.bool("DJANGO_PRODUCTION", default=False)
+ALLOW_SYSTEM_RESET = env.bool("ALLOW_SYSTEM_RESET", default=not IS_PRODUCTION)
+if IS_PRODUCTION and SECRET_KEY.startswith("dev-insecure-"):
     from django.core.exceptions import ImproperlyConfigured
 
     raise ImproperlyConfigured("DJANGO_SECRET_KEY must be set in production.")
