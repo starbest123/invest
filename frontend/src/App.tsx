@@ -7,6 +7,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   apiFetch,
   AuthUser,
+  getAccessToken,
   logoutSession,
   restoreSession,
   setAccessToken,
@@ -98,6 +99,7 @@ export const App: React.FC<{
   const [errorMsg, setErrorMsg] = useState<string>("");
   // A4 — one loading flag for the data screen currently being fetched.
   const [screenLoading, setScreenLoading] = useState<boolean>(false);
+  const [commonDataReady, setCommonDataReady] = useState<boolean>(false);
   const [successMsg, setSuccessMsg] = useState<string>("");
   const submitGuard = useSubmitGuard();
 
@@ -430,13 +432,15 @@ export const App: React.FC<{
     setSuccessMsg("");
   };
 
-  const loadCommonData = async (activeToken: string | null) => {
+  const loadCommonData = async (activeToken: string | null, signal?: AbortSignal) => {
     try {
+      const opts: RequestInit = signal ? { signal } : {};
       const [comps, parts, fys] = await Promise.all([
-        apiFetch<any[]>("/api/companies/", {}, activeToken),
-        apiFetch<any[]>("/api/participants/", {}, activeToken),
-        apiFetch<any[]>("/api/fiscal-years/", {}, activeToken),
+        apiFetch<any[]>("/api/companies/", opts, activeToken),
+        apiFetch<any[]>("/api/participants/", opts, activeToken),
+        apiFetch<any[]>("/api/fiscal-years/", opts, activeToken),
       ]);
+      if (signal?.aborted) return;
       setCompanies(comps);
       setParticipants(parts);
       setFiscalYears(fys);
@@ -468,17 +472,22 @@ export const App: React.FC<{
       }
     } catch {
       // Ignore initial load errors when unauthenticated
+    } finally {
+      if (!signal?.aborted) {
+        setCommonDataReady(true);
+      }
     }
   };
 
   useEffect(() => {
+    let cancelled = false;
     setAccessToken(initialToken);
     const unsubscribe = subscribeAccessToken((nextToken) => setToken(nextToken));
 
     const boot = async () => {
       if (!initialUser && !initialToken) {
         const restored = await restoreSession();
-        if (restored) {
+        if (!cancelled && restored) {
           setUser(restored);
           setScreen("S02");
         }
@@ -486,7 +495,10 @@ export const App: React.FC<{
     };
     void boot();
 
-    return unsubscribe;
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
 
   const clearWorkspace = () => {
@@ -676,9 +688,15 @@ export const App: React.FC<{
   };
 
   useEffect(() => {
-    if (!user) return;
-    void loadCommonData(token);
-  }, [user, token]);
+    if (!user) {
+      setCommonDataReady(false);
+      return;
+    }
+    const controller = new AbortController();
+    setCommonDataReady(false);
+    void loadCommonData(token ?? getAccessToken(), controller.signal);
+    return () => controller.abort();
+  }, [user?.id]);
 
   const buildReportQuery = (reportKey: string, exportFmt?: string) => {
     const params = new URLSearchParams();
@@ -693,8 +711,12 @@ export const App: React.FC<{
     return `/api/reports/${reportKey}/${qs ? `?${qs}` : ""}`;
   };
 
+  const waitingForCommonData = screen === "S02" && !commonDataReady;
+
   useEffect(() => {
-    if (!user || sessionExpired) return;
+    if (!user || sessionExpired || waitingForCommonData) return;
+    const controller = new AbortController();
+    const fetchOpts: RequestInit = { signal: controller.signal };
     const fetchScreenData = async () => {
       setScreenLoading(true);
       try {
@@ -703,17 +725,18 @@ export const App: React.FC<{
           if (globalFyLabel) params.set("fiscal_year", globalFyLabel);
           if (globalSubId && globalSubId !== "all") params.set("company_id", globalSubId);
           const qs = params.toString();
-          setDashboard(await apiFetch(`/api/dashboard/${qs ? `?${qs}` : ""}`, {}, token));
+          setDashboard(await apiFetch(`/api/dashboard/${qs ? `?${qs}` : ""}`, fetchOpts, token));
         } else if (screen === "S05") {
           const capQs = globalFyLabel ? `?fiscal_year=${encodeURIComponent(globalFyLabel)}` : "";
-          setCapitalOverview(await apiFetch(`/api/capital/${capQs}`, {}, token));
-          setBudgets(await apiFetch("/api/budgets/", {}, token));
+          setCapitalOverview(await apiFetch(`/api/capital/${capQs}`, fetchOpts, token));
+          setBudgets(await apiFetch("/api/budgets/", fetchOpts, token));
         } else if (screen === "S06") {
-          setBudgets(await apiFetch("/api/budgets/", {}, token));
+          setBudgets(await apiFetch("/api/budgets/", fetchOpts, token));
         } else if (screen === "S09" || screen === "S10") {
-          setDistributions(await apiFetch("/api/distributions/", {}, token));
-          setBudgets(await apiFetch("/api/budgets/", {}, token));
-          const ents = await apiFetch<any[]>("/api/entitlements/", {}, token);
+          setDistributions(await apiFetch("/api/distributions/", fetchOpts, token));
+          setBudgets(await apiFetch("/api/budgets/", fetchOpts, token));
+          const ents = await apiFetch<any[]>("/api/entitlements/", fetchOpts, token);
+          if (controller.signal.aborted) return;
           setEntitlements(ents);
           if (ents.length > 0) {
             setPayEntId((prev) => prev || String(ents[0].id));
@@ -721,48 +744,56 @@ export const App: React.FC<{
           }
           if (screen === "S10") setProfitsSectionTab("entitlements");
         } else if (screen === "S11") {
-          const lns = await apiFetch<any[]>("/api/loans/", {}, token);
+          const lns = await apiFetch<any[]>("/api/loans/", fetchOpts, token);
+          if (controller.signal.aborted) return;
           setLoans(lns);
           if (lns.length > 0) {
             setRepayLoanId((prev) => prev || String(lns[0].id));
           }
         } else if (screen === "S12") {
-          setAssets(await apiFetch("/api/assets/", {}, token));
+          setAssets(await apiFetch("/api/assets/", fetchOpts, token));
         } else if (screen === "S13") {
-          const zList = await apiFetch<any[]>("/api/zakat/", {}, token);
+          const zList = await apiFetch<any[]>("/api/zakat/", fetchOpts, token);
+          if (controller.signal.aborted) return;
           setZakatList(zList);
           if (zList.length > 0) {
             setSelectedZakatCard(zList[0]);
           }
         } else if (screen === "S14") {
           setReportData(
-            await apiFetch(buildReportQuery(selectedReportType), {}, token)
+            await apiFetch(buildReportQuery(selectedReportType), fetchOpts, token)
           );
         } else if (screen === "S15") {
-          const logs = await apiFetch<any[]>("/api/audit-logs/", {}, token);
+          const logs = await apiFetch<any[]>("/api/audit-logs/", fetchOpts, token);
+          if (controller.signal.aborted) return;
           setAuditLogs(logs);
           if (logs.length > 0) {
             setSelectedAuditDiff(logs[0]);
           }
         } else if (screen === "S16" || screen === "S17") {
-          setSettingsList(await apiFetch("/api/settings/", {}, token));
+          setSettingsList(await apiFetch("/api/settings/", fetchOpts, token));
           if (isAdmin) {
-            setAppUsers(await apiFetch("/api/users/", {}, token));
+            setAppUsers(await apiFetch("/api/users/", fetchOpts, token));
           }
           if (screen === "S17") setAdminSectionTab("import");
         }
       } catch (err: any) {
+        if (controller.signal.aborted) return;
         setErrorMsg(err.message || "تعذر تحميل بيانات الشاشة.");
       } finally {
-        setScreenLoading(false);
+        if (!controller.signal.aborted) {
+          setScreenLoading(false);
+        }
       }
     };
     void fetchScreenData();
+    return () => controller.abort();
   }, [
     screen,
     user,
     token,
     sessionExpired,
+    waitingForCommonData,
     globalFyLabel,
     globalSubId,
     selectedReportType,

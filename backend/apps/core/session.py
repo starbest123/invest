@@ -100,7 +100,15 @@ def touch_session(session: Any) -> None:
     """Record activity: the idle window counts from the last request."""
     if session is None or not session.get(REFRESH_JTI_KEY):
         return
-    session[LAST_SEEN_AT_KEY] = timezone.now().isoformat()
+    now = timezone.now()
+    # Avoid rewriting django_session on bursts of parallel requests within a few
+    # seconds, while still updating immediately when idle timeouts are short (tests).
+    throttle_seconds = min(30, max(0, int(_idle_timeout().total_seconds()) // 4))
+    if throttle_seconds > 0:
+        last_seen = _parse_instant(session.get(LAST_SEEN_AT_KEY))
+        if last_seen is not None and (now - last_seen).total_seconds() < throttle_seconds:
+            return
+    session[LAST_SEEN_AT_KEY] = now.isoformat()
     session.set_expiry(settings.SESSION_COOKIE_AGE)
 
 

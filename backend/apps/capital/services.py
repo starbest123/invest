@@ -330,6 +330,66 @@ def get_pool_weights_for_year(
     )
 
 
+def verify_operation_balance(
+    operation: CapitalOperation,
+    *,
+    op_cap: Decimal | None = None,
+    op_alloc: Decimal | None = None,
+) -> None:
+    """Verify per-operation movement invariants for a single `CapitalOperation`."""
+    if op_cap is None:
+        op_cap = round_money(
+            operation.capital_movements.aggregate(s=Sum("amount"))["s"] or ZERO
+        )
+    if op_alloc is None:
+        op_alloc = round_money(
+            operation.allocation_movements.aggregate(s=Sum("amount"))["s"] or ZERO
+        )
+    if operation.kind in {
+        CapitalOperation.Kind.OPENING_BALANCE,
+        CapitalOperation.Kind.PROFIT_REINVEST,
+        CapitalOperation.Kind.LOSS_REDUCTION,
+    }:
+        if op_cap != op_alloc:
+            raise CapitalBalanceViolationError(
+                f"العملية الرأسمالية #{operation.pk} ({operation.kind}) غير متوازنة: "
+                f"حركات الأم ({op_cap}) ≠ تخصيصات الفرعيات ({op_alloc})."
+            )
+    elif operation.kind == CapitalOperation.Kind.REALLOCATION:
+        if op_cap != ZERO or op_alloc != ZERO:
+            raise CapitalBalanceViolationError(
+                f"عملية إعادة التخصيص #{operation.pk} غير متوازنة: "
+                f"صافي حركات الأم ({op_cap}) وصافي التخصيصات ({op_alloc}) يجب أن يساويا صفراً."
+            )
+    elif operation.kind in {
+        CapitalOperation.Kind.INITIAL,
+        CapitalOperation.Kind.ADDITION,
+    }:
+        if op_cap <= ZERO or op_alloc < ZERO or op_alloc > op_cap:
+            raise CapitalBalanceViolationError(
+                f"عملية الإيداع #{operation.pk} غير صالحة: المخصص ({op_alloc}) يتجاوز المودع ({op_cap})."
+            )
+    elif operation.kind == CapitalOperation.Kind.ALLOCATION:
+        if op_cap != ZERO or op_alloc <= ZERO:
+            raise CapitalBalanceViolationError(
+                f"عملية التخصيص #{operation.pk} غير صالحة: حركات الأم ({op_cap}) والتخصيص ({op_alloc})."
+            )
+    elif operation.kind in {
+        CapitalOperation.Kind.WITHDRAWAL,
+        CapitalOperation.Kind.REDUCTION,
+    }:
+        if op_cap >= ZERO or op_alloc not in {ZERO, op_cap}:
+            raise CapitalBalanceViolationError(
+                f"عملية السحب #{operation.pk} غير متوازنة: حركات الأم ({op_cap}) والتخصيص ({op_alloc})."
+            )
+    elif operation.kind == CapitalOperation.Kind.RETURN_TO_PARENT:
+        if op_cap != ZERO or op_alloc >= ZERO:
+            raise CapitalBalanceViolationError(
+                f"عملية الإرجاع إلى الأم #{operation.pk} غير صالحة: "
+                f"حركات الأم ({op_cap}) والتخصيصات ({op_alloc})."
+            )
+
+
 def verify_capital_balance(*, operation: CapitalOperation | None = None) -> None:
     """Verify capital invariants globally and for `operation`:
 
@@ -338,58 +398,18 @@ def verify_capital_balance(*, operation: CapitalOperation | None = None) -> None
     3. For every subsidiary: Subsidiary Allocated >= 0, and if participant-tagged allocations exist, every participant's balance in that subsidiary >= 0.
     """
     if operation is not None:
-        op_cap = round_money(
-            operation.capital_movements.aggregate(s=Sum("amount"))["s"] or ZERO
-        )
-        op_alloc = round_money(
-            operation.allocation_movements.aggregate(s=Sum("amount"))["s"] or ZERO
-        )
-        if operation.kind in {
-            CapitalOperation.Kind.OPENING_BALANCE,
-            CapitalOperation.Kind.PROFIT_REINVEST,
-            CapitalOperation.Kind.LOSS_REDUCTION,
-        }:
-            if op_cap != op_alloc:
-                raise CapitalBalanceViolationError(
-                    f"العملية الرأسمالية #{operation.pk} ({operation.kind}) غير متوازنة: "
-                    f"حركات الأم ({op_cap}) ≠ تخصيصات الفرعيات ({op_alloc})."
-                )
-        elif operation.kind == CapitalOperation.Kind.REALLOCATION:
-            if op_cap != ZERO or op_alloc != ZERO:
-                raise CapitalBalanceViolationError(
-                    f"عملية إعادة التخصيص #{operation.pk} غير متوازنة: "
-                    f"صافي حركات الأم ({op_cap}) وصافي التخصيصات ({op_alloc}) يجب أن يساويا صفراً."
-                )
-        elif operation.kind in {
-            CapitalOperation.Kind.INITIAL,
-            CapitalOperation.Kind.ADDITION,
-        }:
-            if op_cap <= ZERO or op_alloc < ZERO or op_alloc > op_cap:
-                raise CapitalBalanceViolationError(
-                    f"عملية الإيداع #{operation.pk} غير صالحة: المخصص ({op_alloc}) يتجاوز المودع ({op_cap})."
-                )
-        elif operation.kind == CapitalOperation.Kind.ALLOCATION:
-            if op_cap != ZERO or op_alloc <= ZERO:
-                raise CapitalBalanceViolationError(
-                    f"عملية التخصيص #{operation.pk} غير صالحة: حركات الأم ({op_cap}) والتخصيص ({op_alloc})."
-                )
-        elif operation.kind in {
-            CapitalOperation.Kind.WITHDRAWAL,
-            CapitalOperation.Kind.REDUCTION,
-        }:
-            if op_cap >= ZERO or op_alloc not in {ZERO, op_cap}:
-                raise CapitalBalanceViolationError(
-                    f"عملية السحب #{operation.pk} غير متوازنة: حركات الأم ({op_cap}) والتخصيص ({op_alloc})."
-                )
-        elif operation.kind == CapitalOperation.Kind.RETURN_TO_PARENT:
-            if op_cap != ZERO or op_alloc >= ZERO:
-                raise CapitalBalanceViolationError(
-                    f"عملية الإرجاع إلى الأم #{operation.pk} غير صالحة: "
-                    f"حركات الأم ({op_cap}) والتخصيصات ({op_alloc})."
-                )
+        verify_operation_balance(operation)
 
-    pool_total = get_pool_balance()
-    alloc_total = get_total_allocated_balance()
+    cap_by_part = {
+        row["participation_id"]: round_money(row["s"] or ZERO)
+        for row in CapitalMovement.objects.values("participation_id").annotate(s=Sum("amount"))
+    }
+    alloc_by_part: dict[int | None, Decimal] = {}
+    for row in AllocationMovement.objects.values("participation_id").annotate(s=Sum("amount")):
+        alloc_by_part[row["participation_id"]] = round_money(row["s"] or ZERO)
+
+    pool_total = round_money(sum(cap_by_part.values(), ZERO))
+    alloc_total = round_money(sum(alloc_by_part.values(), ZERO))
     unalloc_total = round_money(pool_total - alloc_total)
     if unalloc_total < ZERO:
         raise CapitalBalanceViolationError(
@@ -397,41 +417,49 @@ def verify_capital_balance(*, operation: CapitalOperation | None = None) -> None
             f"يتجاوز إجمالي رأس المال في الشركة الأم ({pool_total})؛ غير المخصص = ({unalloc_total})."
         )
 
-    for part in Participation.objects.all().order_by("id"):
-        p_cap = get_participant_balance(part)
-        p_alloc = get_participant_allocated_balance(part)
+    part_ids = sorted(set(cap_by_part.keys()) | {pid for pid in alloc_by_part.keys() if pid is not None})
+    for pid in part_ids:
+        p_cap = cap_by_part.get(pid, ZERO)
+        p_alloc = alloc_by_part.get(pid, ZERO)
         p_unalloc = round_money(p_cap - p_alloc)
         if p_cap < ZERO:
             raise CapitalBalanceViolationError(
-                f"رصيد رأس مال المشارك #{part.pk} سالب ({p_cap})."
+                f"رصيد رأس مال المشارك #{pid} سالب ({p_cap})."
             )
         if p_unalloc < ZERO:
             raise CapitalBalanceViolationError(
-                f"الرصيد غير المخصص للمشارك #{part.pk} سالب ({p_unalloc}): "
+                f"الرصيد غير المخصص للمشارك #{pid} سالب ({p_unalloc}): "
                 f"رأس المال ({p_cap}) < المخصص للفرعيات ({p_alloc})."
             )
 
-    subs = list(Company.objects.filter(type=Company.CompanyType.SUBSIDIARY).order_by("id"))
-    for sub in subs:
-        sub_bal = get_subsidiary_allocation_balance(sub)
+    subs_by_id = {
+        sub.pk: sub
+        for sub in Company.objects.filter(type=Company.CompanyType.SUBSIDIARY).order_by("id")
+    }
+    alloc_by_sub = {
+        row["subsidiary_id"]: round_money(row["s"] or ZERO)
+        for row in AllocationMovement.objects.values("subsidiary_id").annotate(s=Sum("amount"))
+    }
+    for sub_id, sub in subs_by_id.items():
+        sub_bal = alloc_by_sub.get(sub_id, ZERO)
         if sub_bal < ZERO:
             raise CapitalBalanceViolationError(
                 f"رأس المال المخصص للفرعية '{sub.name}' سالب ({sub_bal})."
             )
-        part_sums = (
-            AllocationMovement.objects.filter(
-                subsidiary=sub,
-                participation__isnull=False,
+
+    sub_part_sums = (
+        AllocationMovement.objects.filter(participation__isnull=False)
+        .values("subsidiary_id", "participation_id")
+        .annotate(s=Sum("amount"))
+    )
+    for row in sub_part_sums:
+        bal = round_money(row["s"] or ZERO)
+        if bal < ZERO:
+            sub = subs_by_id.get(row["subsidiary_id"])
+            sub_name = sub.name if sub is not None else str(row["subsidiary_id"])
+            raise CapitalBalanceViolationError(
+                f"رصيد المشارك #{row['participation_id']} في الفرعية '{sub_name}' سالب ({bal})."
             )
-            .values("participation_id")
-            .annotate(s=Sum("amount"))
-        )
-        for row in part_sums:
-            bal = round_money(row["s"] or ZERO)
-            if bal < ZERO:
-                raise CapitalBalanceViolationError(
-                    f"رصيد المشارك #{row['participation_id']} في الفرعية '{sub.name}' سالب ({bal})."
-                )
 
 
 def _normalize_allocation_tuple(

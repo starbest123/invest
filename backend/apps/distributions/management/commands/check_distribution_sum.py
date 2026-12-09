@@ -19,12 +19,13 @@ class Command(BaseCommand):
         distributions = list(
             Distribution.objects.filter(status=Distribution.Status.APPROVED)
             .select_related("company_result")
+            .annotate(lines_sum=Sum("lines__share_amount"))
             .order_by("id")
         )
         errors: list[str] = []
 
         for dist in distributions:
-            lines_sum = round_money(dist.lines.aggregate(s=Sum("share_amount"))["s"] or ZERO)
+            lines_sum = round_money(dist.lines_sum or ZERO)
             net_res = round_money(dist.company_result.net_result)
             if lines_sum != net_res:
                 errors.append(

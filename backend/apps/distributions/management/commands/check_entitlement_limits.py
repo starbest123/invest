@@ -4,12 +4,9 @@ from decimal import Decimal
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db.models import Sum
 
-from apps.distributions.models import Entitlement
-from apps.distributions.services import (
-    get_entitlement_paid_total,
-    get_entitlement_reinvested_total,
-)
+from apps.distributions.models import Entitlement, EntitlementChoice, Payment
 from calc.rounding import round_money
 
 ZERO = Decimal("0.00")
@@ -22,9 +19,27 @@ class Command(BaseCommand):
         entitlements = list(Entitlement.objects.filter(amount__gt=ZERO).order_by("id"))
         errors: list[str] = []
 
+        if entitlements:
+            ent_ids = [ent.pk for ent in entitlements]
+            paid_by_ent = {
+                row["entitlement_id"]: round_money(row["s"] or ZERO)
+                for row in Payment.objects.filter(entitlement_id__in=ent_ids)
+                .values("entitlement_id")
+                .annotate(s=Sum("amount"))
+            }
+            reinv_by_ent = {
+                row["entitlement_id"]: round_money(row["s"] or ZERO)
+                for row in EntitlementChoice.objects.filter(entitlement_id__in=ent_ids)
+                .values("entitlement_id")
+                .annotate(s=Sum("reinvest_amount"))
+            }
+        else:
+            paid_by_ent = {}
+            reinv_by_ent = {}
+
         for ent in entitlements:
-            paid = get_entitlement_paid_total(ent)
-            reinvested = get_entitlement_reinvested_total(ent)
+            paid = paid_by_ent.get(ent.pk, ZERO)
+            reinvested = reinv_by_ent.get(ent.pk, ZERO)
             used = round_money(paid + reinvested)
             if used > round_money(ent.amount):
                 errors.append(

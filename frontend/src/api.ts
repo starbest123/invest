@@ -19,7 +19,9 @@ const REFRESH_PATH = "/api/auth/refresh/";
 const LOGOUT_PATH = "/api/auth/logout/";
 
 let accessToken: string | null = null;
+let lastRefreshedUser: AuthUser | null = null;
 let refreshInFlight: Promise<boolean> | null = null;
+let restoreInFlight: Promise<AuthUser | null> | null = null;
 
 const tokenListeners = new Set<(token: string | null) => void>();
 
@@ -57,8 +59,9 @@ export async function refreshAccessToken(): Promise<boolean> {
           headers: { "X-CSRFToken": readCookie("csrftoken") },
         });
         if (!response.ok) return false;
-        const data = (await response.json()) as { access?: string };
+        const data = (await response.json()) as { access?: string; user?: AuthUser };
         if (!data?.access) return false;
+        lastRefreshedUser = data.user ?? null;
         setAccessToken(data.access);
         return true;
       } catch {
@@ -73,13 +76,21 @@ export async function refreshAccessToken(): Promise<boolean> {
 
 /** Restores the signed-in user after a page reload, if the session is alive. */
 export async function restoreSession(): Promise<AuthUser | null> {
-  const renewed = await refreshAccessToken();
-  if (!renewed) return null;
-  try {
-    return await apiFetch<AuthUser>("/api/auth/me/");
-  } catch {
-    return null;
+  if (!restoreInFlight) {
+    restoreInFlight = (async () => {
+      try {
+        const renewed = await refreshAccessToken();
+        if (!renewed) return null;
+        if (lastRefreshedUser) return lastRefreshedUser;
+        return await apiFetch<AuthUser>("/api/auth/me/");
+      } catch {
+        return null;
+      } finally {
+        restoreInFlight = null;
+      }
+    })();
   }
+  return restoreInFlight;
 }
 
 /** Ends the session on the server (revokes the refresh token) and locally. */

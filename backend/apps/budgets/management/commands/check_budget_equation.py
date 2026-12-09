@@ -15,11 +15,15 @@ class Command(BaseCommand):
     help = "Verify that Assets == Capital + Debts + ResultBeforeGrants for all budgets."
 
     def handle(self, *args: Any, **options: Any) -> None:
-        budgets = list(Budget.objects.select_related("subsidiary", "fiscal_year").order_by("id"))
+        budgets = list(
+            Budget.objects.select_related("subsidiary", "fiscal_year")
+            .prefetch_related("lines__item")
+            .order_by("id")
+        )
         errors: list[str] = []
 
         for b in budgets:
-            lines = list(b.lines.select_related("item").all())
+            lines = list(b.lines.all())
             by_code = {line.item_id: line.amount for line in lines}
             assets = round_money(
                 sum(

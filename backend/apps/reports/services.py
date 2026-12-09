@@ -5,19 +5,9 @@ from io import BytesIO, StringIO
 from pathlib import Path
 from typing import Any
 
-import arabic_reshaper
-from bidi.algorithm import get_display
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db.models import Q, Sum
-from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4, landscape
-from reportlab.lib.styles import ParagraphStyle
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from apps.assets.models import Asset, DepreciationEntry
 from apps.budgets.models import Budget, CompanyResult
@@ -35,14 +25,14 @@ from apps.companies.models import Company, Participation
 from apps.core.exceptions import RuleNotFoundError
 from apps.core.models import FiscalYear
 from apps.core.services import get_rule
-from apps.distributions.models import DistributionLine, Entitlement, Payment
+from apps.distributions.models import DistributionLine, Entitlement, EntitlementChoice, Payment
 from apps.distributions.services import (
     compute_withdraw_deadline_for_entitlement,
     get_entitlement_paid_total,
     get_entitlement_reinvested_total,
     get_entitlement_remaining_balance,
 )
-from apps.loans.models import IntercompanyLoan
+from apps.loans.models import IntercompanyLoan, LoanRepayment
 from apps.loans.services import get_loan_remaining_balance
 from apps.zakat.models import ZakatCalculation
 from calc.rounding import round_money
@@ -144,10 +134,22 @@ def get_dashboard_summary(
         )
     pos_entitlements = list(ent_qs)
     total_entitled = round_money(sum((e.amount for e in pos_entitlements), ZERO))
-    total_paid = round_money(sum((get_entitlement_paid_total(e) for e in pos_entitlements), ZERO))
-    total_pending_entitlements = round_money(
-        sum((get_entitlement_remaining_balance(e) for e in pos_entitlements), ZERO)
-    )
+    if pos_entitlements:
+        ent_ids = [e.pk for e in pos_entitlements]
+        total_paid = round_money(
+            Payment.objects.filter(entitlement_id__in=ent_ids).aggregate(s=Sum("amount"))["s"]
+            or ZERO
+        )
+        total_reinvested = round_money(
+            EntitlementChoice.objects.filter(entitlement_id__in=ent_ids).aggregate(
+                s=Sum("reinvest_amount")
+            )["s"]
+            or ZERO
+        )
+        total_pending_entitlements = round_money(total_entitled - total_paid - total_reinvested)
+    else:
+        total_paid = ZERO
+        total_pending_entitlements = ZERO
 
     cr_qs = CompanyResult.objects.select_related(
         "budget__subsidiary", "budget__fiscal_year"
@@ -183,6 +185,14 @@ def get_dashboard_summary(
     if selected_sub is not None:
         loan_qs = loan_qs.filter(Q(lender=selected_sub) | Q(borrower=selected_sub))
     active_loans = list(loan_qs.order_by("-loan_date", "-id"))
+    repaid_by_loan: dict[int, Decimal] = {}
+    if active_loans:
+        repaid_by_loan = {
+            row["loan_id"]: round_money(row["s"] or ZERO)
+            for row in LoanRepayment.objects.filter(loan_id__in=[l.pk for l in active_loans])
+            .values("loan_id")
+            .annotate(s=Sum("amount"))
+        }
 
     checks = run_all_consistency_checks()
 
@@ -310,7 +320,9 @@ def get_dashboard_summary(
                 "borrower_id": loan.borrower_id,
                 "borrower_name": loan.borrower.name,
                 "amount": str(loan.amount),
-                "remaining": str(get_loan_remaining_balance(loan)),
+                "remaining": str(
+                    round_money(loan.amount - repaid_by_loan.get(loan.pk, ZERO))
+                ),
                 "loan_date": loan.loan_date.isoformat(),
             }
             for loan in active_loans
@@ -1003,6 +1015,9 @@ def generate_report_data(
 
 def export_report_to_excel(report_data: dict[str, Any]) -> bytes:
     """Export structured report data to an RTL Excel (.xlsx) workbook in memory."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font
+
     wb = Workbook()
     ws = wb.active
     assert ws is not None
@@ -1044,12 +1059,18 @@ def _shape_arabic(text: str) -> str:
     """Reshape and apply BiDi algorithm so Arabic text renders properly in ReportLab PDF."""
     if not text:
         return ""
+    import arabic_reshaper
+    from bidi.algorithm import get_display
+
     reshaped = arabic_reshaper.reshape(str(text))
     return str(get_display(reshaped))
 
 
 def _register_arabic_font() -> str:
     """Register a system TrueType font that supports Arabic glyphs or fallback."""
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
     font_name = "ArabicFont"
     if font_name in pdfmetrics.getRegisteredFontNames():
         return font_name
@@ -1068,6 +1089,11 @@ def _register_arabic_font() -> str:
 
 def export_report_to_pdf(report_data: dict[str, Any]) -> bytes:
     """Export structured report data to an Arabic RTL PDF document in memory."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
     font_name = _register_arabic_font()
     buf = BytesIO()
     doc = SimpleDocTemplate(
