@@ -1625,18 +1625,8 @@ def fiscal_years_view(request: Request) -> Response:
 @permission_classes([IsAuthenticated])
 def capital_overview_view(request: Request) -> Response:
     """Return pool balance, allocated/unallocated balances, investor unallocated list, and movements."""
-    from django.db.models import Min, Sum
+    from django.db.models import Sum
     from apps.capital.models import AllocationMovement, CapitalMovement, CapitalOperation
-    from apps.capital.services import (
-        get_participant_allocated_balance,
-        get_participant_balance,
-        get_participant_subsidiary_balance,
-        get_participant_unallocated_balance,
-        get_pool_balance,
-        get_subsidiary_allocation_balance,
-        get_total_allocated_balance,
-        get_total_unallocated_balance,
-    )
     from calc.rounding import round_money
     from calc.time_weight import compute_movement_days_and_weight
 
@@ -1663,10 +1653,20 @@ def capital_overview_view(request: Request) -> Response:
             "operation", "participation__person"
         ).order_by("-effective_on", "-id")[:100]
     )
+    movement_op_ids = {m.operation_id for m in movements}
+    ops_with_alloc: set[int] = (
+        set(
+            AllocationMovement.objects.filter(operation_id__in=movement_op_ids)
+            .values_list("operation_id", flat=True)
+            .distinct()
+        )
+        if movement_op_ids
+        else set()
+    )
 
     movement_rows = []
     for m in movements:
-        has_alloc = m.operation.allocation_movements.exists()
+        has_alloc = m.operation_id in ops_with_alloc
         if m.operation.kind in {
             CapitalOperation.Kind.INITIAL,
             CapitalOperation.Kind.ADDITION,
@@ -1720,15 +1720,14 @@ def capital_overview_view(request: Request) -> Response:
         if am.operation.kind == CapitalOperation.Kind.LOSS_REDUCTION
     }
     loss_sub_by_op: dict[int, int] = {}
-    for op_id in loss_op_ids:
-        op_allocs = list(
-            AllocationMovement.objects.filter(operation_id=op_id)
-            .values("subsidiary_id")
+    if loss_op_ids:
+        for oa in (
+            AllocationMovement.objects.filter(operation_id__in=loss_op_ids)
+            .values("operation_id", "subsidiary_id")
             .annotate(s=Sum("amount"))
-        )
-        for oa in op_allocs:
+        ):
             if round_money(oa["s"] or Decimal("0.00")) < Decimal("0.00"):
-                loss_sub_by_op[op_id] = int(oa["subsidiary_id"])
+                loss_sub_by_op[int(oa["operation_id"])] = int(oa["subsidiary_id"])
 
     allocation_rows = []
     for am in alloc_movements:
@@ -1789,30 +1788,68 @@ def capital_overview_view(request: Request) -> Response:
             }
         )
 
+    zero = Decimal("0.00")
+    cap_by_part: dict[int, Decimal] = {
+        int(row["participation_id"]): round_money(row["s"] or zero)
+        for row in CapitalMovement.objects.values("participation_id").annotate(s=Sum("amount"))
+    }
+    pool_balance = round_money(sum(cap_by_part.values(), zero))
+
+    alloc_by_part_sub: dict[tuple[int, int], Decimal] = {}
+    alloc_by_part: dict[int, Decimal] = {}
+    alloc_by_sub: dict[int, Decimal] = {}
+    allocated_balance = zero
+    for row in (
+        AllocationMovement.objects.values("participation_id", "subsidiary_id")
+        .annotate(s=Sum("amount"))
+    ):
+        amt = round_money(row["s"] or zero)
+        sid = int(row["subsidiary_id"])
+        pid = row["participation_id"]
+        allocated_balance = round_money(allocated_balance + amt)
+        alloc_by_sub[sid] = round_money(alloc_by_sub.get(sid, zero) + amt)
+        if pid is not None:
+            pid_int = int(pid)
+            alloc_by_part[pid_int] = round_money(alloc_by_part.get(pid_int, zero) + amt)
+            alloc_by_part_sub[(pid_int, sid)] = amt
+
+    unallocated_balance = round_money(pool_balance - allocated_balance)
+
     money_parts = list(
         Participation.objects.select_related("person")
         .exclude(kind=Participation.Kind.EFFORT_ONLY)
         .order_by("id")
     )
+    earliest_dep_by_part: dict[int, date] = {}
+    latest_dep_by_part: dict[int, tuple[date, int]] = {}
+    if money_parts:
+        money_part_ids = [p.pk for p in money_parts]
+        for row in (
+            CapitalMovement.objects.filter(
+                participation_id__in=money_part_ids,
+                amount__gt=zero,
+            )
+            .values("participation_id", "effective_on", "id")
+            .order_by("participation_id", "-effective_on", "-id")
+        ):
+            pid_int = int(row["participation_id"])
+            eff = row["effective_on"]
+            if pid_int not in latest_dep_by_part:
+                latest_dep_by_part[pid_int] = (eff, int(row["id"]))
+            earliest_dep_by_part[pid_int] = eff
+
     investor_balances = []
     for p in money_parts:
-        tot_c = get_participant_balance(p)
-        alloc_c = get_participant_allocated_balance(p)
-        unalloc_c = get_participant_unallocated_balance(p)
-        earliest_dep = (
-            CapitalMovement.objects.filter(participation=p, amount__gt=Decimal("0.00"))
-            .aggregate(d=Min("effective_on"))["d"]
-        )
-        latest_dep_cm = (
-            CapitalMovement.objects.filter(participation=p, amount__gt=Decimal("0.00"))
-            .order_by("-effective_on", "-id")
-            .first()
-        )
+        tot_c = cap_by_part.get(p.pk, zero)
+        alloc_c = alloc_by_part.get(p.pk, zero)
+        unalloc_c = round_money(tot_c - alloc_c)
+        earliest_dep = earliest_dep_by_part.get(p.pk)
+        latest_dep = latest_dep_by_part.get(p.pk)
         sub_breakdown = [
             {
                 "subsidiary_id": sub.pk,
                 "subsidiary_name": sub.name,
-                "allocated": str(get_participant_subsidiary_balance(p, sub)),
+                "allocated": str(alloc_by_part_sub.get((p.pk, sub.pk), zero)),
             }
             for sub in subs
         ]
@@ -1824,24 +1861,22 @@ def capital_overview_view(request: Request) -> Response:
                 "allocated_capital": str(alloc_c),
                 "unallocated_capital": str(unalloc_c),
                 "min_deposit_date": earliest_dep.isoformat() if earliest_dep else None,
-                "latest_deposit_date": (
-                    latest_dep_cm.effective_on.isoformat() if latest_dep_cm else None
-                ),
-                "latest_capital_movement_id": latest_dep_cm.pk if latest_dep_cm else None,
+                "latest_deposit_date": latest_dep[0].isoformat() if latest_dep else None,
+                "latest_capital_movement_id": latest_dep[1] if latest_dep else None,
                 "subsidiary_balances": sub_breakdown,
             }
         )
 
     return Response(
         {
-            "pool_balance": str(get_pool_balance()),
-            "allocated_balance": str(get_total_allocated_balance()),
-            "unallocated_balance": str(get_total_unallocated_balance()),
+            "pool_balance": str(pool_balance),
+            "allocated_balance": str(allocated_balance),
+            "unallocated_balance": str(unallocated_balance),
             "subsidiary_allocations": [
                 {
                     "subsidiary_id": sub.pk,
                     "subsidiary_name": sub.name,
-                    "allocated": str(get_subsidiary_allocation_balance(sub)),
+                    "allocated": str(alloc_by_sub.get(sub.pk, zero)),
                 }
                 for sub in subs
             ],
