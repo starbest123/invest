@@ -13,7 +13,8 @@ from apps.budgets.services import register_unpaid_entitlements_provider
 from apps.capital.models import AllocationMovement, CapitalOperation
 from apps.capital.services import get_pool_weights_for_year, record_profit_reinvest
 from apps.companies.models import Company, CompanySplit, EffortAssignment, Participation
-from apps.core.models import FiscalYear
+from apps.core.exceptions import RuleNotFoundError
+from apps.core.models import FiscalYear, RuleSet
 from apps.core.services import audit, get_rule
 from calc.daily_split import (
     DailyEffortRatioSegment,
@@ -457,10 +458,34 @@ def get_entitlement_remaining_balance(
     return round_money(entitlement.amount - paid - reinvested)
 
 
+def prefetch_withdraw_deadline_rules() -> dict[str, list[RuleSet]]:
+    """Load withdraw_deadline and withdraw_grace_days rule versions in a single query."""
+    rules_by_key: dict[str, list[RuleSet]] = {}
+    for rule in RuleSet.objects.filter(
+        key__in=["withdraw_deadline", "withdraw_grace_days"]
+    ).order_by("-effective_from", "-version", "-id"):
+        rules_by_key.setdefault(rule.key, []).append(rule)
+    return rules_by_key
+
+
+def _resolve_prefetched_rule(
+    prefetched_rules: dict[str, list[RuleSet]],
+    key: str,
+    on_date: date,
+) -> RuleSet:
+    for rule in prefetched_rules.get(key, ()):
+        if rule.effective_from <= on_date:
+            return rule
+    raise RuleNotFoundError(
+        f"الإعداد '{key}' غير مُعرَّف لتاريخ {on_date.isoformat()} أو ما قبله."
+    )
+
+
 def compute_withdraw_deadline_for_entitlement(
     entitlement: Entitlement,
     *,
     approved_at_override: datetime | None = None,
+    prefetched_rules: dict[str, list[RuleSet]] | None = None,
 ) -> date:
     """Compute the withdrawal deadline for an entitlement (CALCULATIONS.md Examples 1.4 & 1.5)."""
     fy = entitlement.fiscal_year
@@ -469,12 +494,16 @@ def compute_withdraw_deadline_for_entitlement(
     )
     probe_date = fy.end_date + timedelta(days=1)
 
-    deadline_rule = get_rule("withdraw_deadline", probe_date)
+    if prefetched_rules is not None:
+        deadline_rule = _resolve_prefetched_rule(prefetched_rules, "withdraw_deadline", probe_date)
+        grace_rule = _resolve_prefetched_rule(prefetched_rules, "withdraw_grace_days", probe_date)
+    else:
+        deadline_rule = get_rule("withdraw_deadline", probe_date)
+        grace_rule = get_rule("withdraw_grace_days", probe_date)
     month = int(deadline_rule.value["month"])
     day = int(deadline_rule.value["day"])
     base_deadline = date(next_year, month, day)
 
-    grace_rule = get_rule("withdraw_grace_days", probe_date)
     grace_days = int(grace_rule.value)
 
     approved_dt = approved_at_override

@@ -28,9 +28,7 @@ from apps.core.services import get_rule
 from apps.distributions.models import DistributionLine, Entitlement, EntitlementChoice, Payment
 from apps.distributions.services import (
     compute_withdraw_deadline_for_entitlement,
-    get_entitlement_paid_total,
-    get_entitlement_reinvested_total,
-    get_entitlement_remaining_balance,
+    prefetch_withdraw_deadline_rules,
 )
 from apps.loans.models import IntercompanyLoan, LoanRepayment
 from apps.loans.services import get_loan_remaining_balance
@@ -613,28 +611,53 @@ def generate_report_data(
         }
 
     if report_type == "entitlements_payments":
-        qs = Entitlement.objects.select_related("participation__person", "fiscal_year").order_by(
-            "id"
-        )
+        qs = Entitlement.objects.select_related(
+            "participation__person",
+            "fiscal_year",
+            "distribution_line__distribution",
+        ).order_by("id")
         if participation_id:
             qs = qs.filter(participation_id=participation_id)
         if fiscal_year_id:
             qs = qs.filter(fiscal_year_id=fiscal_year_id)
+
+        ents = list(qs)
+        paid_by_ent: dict[int, Decimal] = {}
+        reinv_by_ent: dict[int, Decimal] = {}
+        prefetched_rules = None
+        if ents:
+            ent_ids = [ent.pk for ent in ents]
+            paid_by_ent = {
+                int(row["entitlement_id"]): round_money(row["s"] or ZERO)
+                for row in Payment.objects.filter(entitlement_id__in=ent_ids)
+                .values("entitlement_id")
+                .annotate(s=Sum("amount"))
+            }
+            reinv_by_ent = {
+                int(row["entitlement_id"]): round_money(row["s"] or ZERO)
+                for row in EntitlementChoice.objects.filter(entitlement_id__in=ent_ids)
+                .values("entitlement_id")
+                .annotate(s=Sum("reinvest_amount"))
+            }
+            prefetched_rules = prefetch_withdraw_deadline_rules()
 
         rows = []
         total_ent = ZERO
         total_paid = ZERO
         total_reinv = ZERO
         total_rem = ZERO
-        for ent in qs:
-            paid = get_entitlement_paid_total(ent)
-            reinv = get_entitlement_reinvested_total(ent)
-            rem = get_entitlement_remaining_balance(ent)
+        for ent in ents:
+            paid = paid_by_ent.get(ent.pk, ZERO)
+            reinv = reinv_by_ent.get(ent.pk, ZERO)
+            rem = ZERO if ent.amount <= ZERO else round_money(ent.amount - paid - reinv)
             total_ent = round_money(total_ent + ent.amount)
             total_paid = round_money(total_paid + paid)
             total_reinv = round_money(total_reinv + reinv)
             total_rem = round_money(total_rem + rem)
-            deadline = compute_withdraw_deadline_for_entitlement(ent)
+            deadline = compute_withdraw_deadline_for_entitlement(
+                ent,
+                prefetched_rules=prefetched_rules,
+            )
             rows.append(
                 {
                     "id": ent.pk,

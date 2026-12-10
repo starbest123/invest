@@ -1976,24 +1976,63 @@ def distributions_list_view(request: Request) -> Response:
 @permission_classes([IsAuthenticated])
 def entitlements_list_view(request: Request) -> Response:
     """List entitlements with paid, reinvested, remaining balances, and withdraw deadline."""
+    from django.db.models import Prefetch
+
+    from apps.distributions.models import EntitlementChoice
     from apps.distributions.services import (
         compute_withdraw_deadline_for_entitlement,
-        get_entitlement_paid_total,
-        get_entitlement_reinvested_total,
-        get_entitlement_remaining_balance,
+        prefetch_withdraw_deadline_rules,
     )
+    from calc.rounding import round_money
 
-    ents = (
+    zero = Decimal("0.00")
+    ents = list(
         Entitlement.objects.select_related(
             "participation__person",
             "fiscal_year",
             "distribution_line__distribution__company_result__budget__subsidiary",
         )
-        .prefetch_related("payments")
+        .prefetch_related(
+            Prefetch(
+                "payments",
+                queryset=Payment.objects.order_by("-paid_on", "-id"),
+            )
+        )
         .order_by("-id")
     )
-    return Response(
-        [
+
+    reinv_by_ent: dict[int, Decimal] = {}
+    prefetched_rules = None
+    payments_by_ent: dict[int, list[Payment]] = {}
+    reversed_payment_ids: set[int] = set()
+
+    if ents:
+        ent_ids = [e.pk for e in ents]
+        reinv_by_ent = {
+            int(row["entitlement_id"]): round_money(row["s"] or zero)
+            for row in EntitlementChoice.objects.filter(entitlement_id__in=ent_ids)
+            .values("entitlement_id")
+            .annotate(s=Sum("reinvest_amount"))
+        }
+        prefetched_rules = prefetch_withdraw_deadline_rules()
+        for e in ents:
+            ent_payments = list(e.payments.all())
+            payments_by_ent[e.pk] = ent_payments
+            for p in ent_payments:
+                if p.reverses_id is not None:
+                    reversed_payment_ids.add(p.reverses_id)
+
+    rows = []
+    for e in ents:
+        ent_payments = payments_by_ent.get(e.pk, [])
+        paid = round_money(sum((p.amount for p in ent_payments), zero))
+        reinvested = reinv_by_ent.get(e.pk, zero)
+        remaining = zero if e.amount <= zero else round_money(e.amount - paid - reinvested)
+        deadline = compute_withdraw_deadline_for_entitlement(
+            e,
+            prefetched_rules=prefetched_rules,
+        )
+        rows.append(
             {
                 "id": e.pk,
                 "participation_id": e.participation_id,
@@ -2027,10 +2066,10 @@ def entitlements_list_view(request: Request) -> Response:
                     else True
                 ),
                 "amount": str(e.amount),
-                "paid": str(get_entitlement_paid_total(e)),
-                "reinvested": str(get_entitlement_reinvested_total(e)),
-                "remaining": str(get_entitlement_remaining_balance(e)),
-                "deadline": compute_withdraw_deadline_for_entitlement(e).isoformat(),
+                "paid": str(paid),
+                "reinvested": str(reinvested),
+                "remaining": str(remaining),
+                "deadline": deadline.isoformat(),
                 "payments": [
                     {
                         "id": p.pk,
@@ -2040,14 +2079,13 @@ def entitlements_list_view(request: Request) -> Response:
                         "note": p.note,
                         "reverses_id": p.reverses_id,
                         "is_reversed": p.reverses_id is not None
-                        or Payment.objects.filter(reverses_id=p.pk).exists(),
+                        or p.pk in reversed_payment_ids,
                     }
-                    for p in e.payments.all().order_by("-paid_on", "-id")
+                    for p in ent_payments
                 ],
             }
-            for e in ents
-        ]
-    )
+        )
+    return Response(rows)
 
 
 @api_view(["GET", "POST"])
