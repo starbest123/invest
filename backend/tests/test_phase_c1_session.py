@@ -269,3 +269,49 @@ def test_two_tabs_refreshing_with_the_same_cookie_both_stay_signed_in(
 
     assert _refresh(first).status_code == 200
     assert _refresh(second).status_code == 200
+
+
+def test_must_change_password_persists_across_refresh_without_check_password_and_clears_after_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from django.contrib.auth import get_user_model
+
+    User = get_user_model()
+    person = create_person(full_name="Default Password Admin")
+    create_app_user(
+        username="default_pw_admin",
+        password="admin123",
+        role=AppUser.Role.ADMIN,
+        person=person,
+    )
+
+    client = APIClient(enforce_csrf_checks=True)
+    login = _login(client, {"username": "default_pw_admin", "password": "admin123"})
+    assert login.data["user"]["must_change_password"] is True
+    access = login.data["access"]
+
+    def _forbid_check_password(self, raw_password: str) -> bool:
+        raise AssertionError("check_password must not be called during auth/refresh")
+
+    # Reload / silent refresh must keep must_change_password=True without hashing
+    monkeypatch.setattr(User, "check_password", _forbid_check_password)
+    refreshed = _refresh(client)
+    assert refreshed.status_code == 200
+    assert refreshed.data["user"]["must_change_password"] is True
+
+    # Restore check_password for the password-change verification step
+    monkeypatch.undo()
+    chg = client.post(
+        "/api/auth/change-password/",
+        {"current_password": "admin123", "new_password": "StrongPassword!2026"},
+        format="json",
+        HTTP_AUTHORIZATION=f"Bearer {access}",
+        HTTP_X_CSRFTOKEN=_csrf(client),
+    )
+    assert chg.status_code == 200
+
+    # Subsequent refresh must return must_change_password=False without hashing
+    monkeypatch.setattr(User, "check_password", _forbid_check_password)
+    refreshed_after = _refresh(client)
+    assert refreshed_after.status_code == 200
+    assert refreshed_after.data["user"]["must_change_password"] is False

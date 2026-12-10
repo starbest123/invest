@@ -27,6 +27,7 @@ LAST_SEEN_AT_KEY = "last_seen_at"
 REFRESH_JTI_KEY = "refresh_jti"
 PREVIOUS_REFRESH_JTI_KEY = "previous_refresh_jti"
 ROTATED_AT_KEY = "rotated_at"
+MUST_CHANGE_PASSWORD_KEY = "must_change_password"
 SESSION_CLAIM = "sid"
 
 SESSION_EXPIRED_DETAIL = "انتهت صلاحية الجلسة، يرجى تسجيل الدخول مجدداً."
@@ -84,12 +85,18 @@ def load_session(session_key: str) -> Any:
     return store
 
 
-def start_session(session: Any, *, refresh_token: Any) -> None:
+def start_session(
+    session: Any,
+    *,
+    refresh_token: Any,
+    must_change_password: bool = False,
+) -> None:
     """Bind the session to a freshly issued refresh token."""
     now = timezone.now().isoformat()
     session[LOGIN_AT_KEY] = now
     session[LAST_SEEN_AT_KEY] = now
     session[REFRESH_JTI_KEY] = str(refresh_token["jti"])
+    session[MUST_CHANGE_PASSWORD_KEY] = bool(must_change_password)
     session.pop(PREVIOUS_REFRESH_JTI_KEY, None)
     session.pop(ROTATED_AT_KEY, None)
     session.set_expiry(settings.SESSION_COOKIE_AGE)

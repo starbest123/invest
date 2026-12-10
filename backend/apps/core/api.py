@@ -1362,7 +1362,11 @@ def audit_logs_view(request: Request) -> Response:
     )
 
 
-def _auth_user_payload(user: Any) -> dict[str, Any]:
+def _auth_user_payload(
+    user: Any,
+    *,
+    must_change_password: bool | None = None,
+) -> dict[str, Any]:
     """User role and subsidiary scope returned by the authentication endpoints."""
     from apps.core.permissions import get_effort_partner_subsidiary_ids
 
@@ -1372,12 +1376,17 @@ def _auth_user_payload(user: Any) -> dict[str, Any]:
         if app_user is not None
         else ("admin" if is_admin_user(user) else "effort_partner")
     )
+    must_change = (
+        bool(must_change_password)
+        if must_change_password is not None
+        else bool(user.check_password("admin123"))
+    )
     return {
         "id": user.pk,
         "username": user.username,
         "role": role,
         "is_admin": is_admin_user(user),
-        "must_change_password": user.check_password("admin123"),
+        "must_change_password": must_change,
         "subsidiary_ids": sorted(get_effort_partner_subsidiary_ids(user)),
     }
 
@@ -1442,13 +1451,21 @@ def auth_login_view(request: Request) -> Response:
 
     cache.delete(throttle_key)
 
+    must_change = password == "admin123"
     refresh = RefreshToken.for_user(user)
-    start_session(request.session, refresh_token=refresh)
+    start_session(
+        request.session,
+        refresh_token=refresh,
+        must_change_password=must_change,
+    )
     # The access token is bound to this session, so logout and the idle/absolute
     # timeouts revoke it before its own 15 minute lifetime is over.
     refresh[SESSION_CLAIM] = request.session.session_key
     response = Response(
-        {"access": str(refresh.access_token), "user": _auth_user_payload(user)}
+        {
+            "access": str(refresh.access_token),
+            "user": _auth_user_payload(user, must_change_password=must_change),
+        }
     )
     set_refresh_cookie(response, refresh)
     _set_csrf_cookie(response, request)
@@ -1477,6 +1494,23 @@ def auth_change_password_view(request: Request) -> Response:
         )
     request.user.set_password(new_password)
     request.user.save(update_fields=["password"])
+
+    from apps.core.session import MUST_CHANGE_PASSWORD_KEY, load_session
+
+    must_change = new_password == "admin123"
+    updated_keys: set[str] = set()
+    session = getattr(request, "session", None)
+    if session is not None and session.session_key:
+        session[MUST_CHANGE_PASSWORD_KEY] = must_change
+        session.save()
+        updated_keys.add(session.session_key)
+    token_sid = request.auth.get(SESSION_CLAIM) if hasattr(request.auth, "get") else None
+    if isinstance(token_sid, str) and token_sid and token_sid not in updated_keys:
+        bound_session = load_session(token_sid)
+        if bound_session is not None and bound_session.session_key:
+            bound_session[MUST_CHANGE_PASSWORD_KEY] = must_change
+            bound_session.save()
+
     return Response({"detail": "تم تحديث كلمة المرور بنجاح."})
 
 
@@ -1490,6 +1524,7 @@ def auth_refresh_view(request: Request) -> Response:
     from rest_framework_simplejwt.tokens import RefreshToken
 
     from apps.core.session import (
+        MUST_CHANGE_PASSWORD_KEY,
         REFRESH_COOKIE_NAME,
         TOKEN_CURRENT,
         TOKEN_REPLAYED,
@@ -1523,10 +1558,19 @@ def auth_refresh_view(request: Request) -> Response:
             {"detail": SESSION_EXPIRED_DETAIL}, status=status.HTTP_401_UNAUTHORIZED
         )
 
+    must_change = request.session.get(MUST_CHANGE_PASSWORD_KEY)
+    backfilled_flag = not isinstance(must_change, bool)
+    if backfilled_flag:
+        must_change = bool(user.check_password("admin123"))
+        request.session[MUST_CHANGE_PASSWORD_KEY] = must_change
+
     issued = RefreshToken.for_user(user)
     issued[SESSION_CLAIM] = request.session.session_key
     response = Response(
-        {"access": str(issued.access_token), "user": _auth_user_payload(user)}
+        {
+            "access": str(issued.access_token),
+            "user": _auth_user_payload(user, must_change_password=must_change),
+        }
     )
     if state == TOKEN_CURRENT:
         rotate_session(request.session, refresh_token=issued)
@@ -1535,6 +1579,8 @@ def auth_refresh_view(request: Request) -> Response:
         # Another tab already rotated the shared cookie; keep that one and only
         # hand this tab a fresh access token.
         touch_session(request.session)
+        if backfilled_flag:
+            request.session.save()
     return response
 
 
