@@ -13,7 +13,7 @@ from apps.budgets.services import refresh_derived_budget_lines
 from apps.capital.services import get_participant_allocated_balance
 from apps.companies.models import Company, Participation
 from apps.core.exceptions import RuleNotFoundError
-from apps.core.models import FiscalYear
+from apps.core.models import FiscalYear, RuleSet
 from apps.core.services import audit, create_fiscal_year, get_rule
 from apps.distributions.models import Distribution, DistributionLine, Entitlement
 from apps.distributions.services import get_entitlement_remaining_balance
@@ -238,6 +238,231 @@ def get_archived_companies_in_fiscal_year(*, fiscal_year: FiscalYear) -> list[st
     )
 
 
+def _format_rate_percent(rate: Decimal) -> str:
+    """Format a decimal rate (e.g. 0.026) as a clean percent string (e.g. '2.6%')."""
+    pct = (Decimal(str(rate)) * Decimal("100")).normalize()
+    pct_str = format(pct, "f")
+    if "." in pct_str:
+        pct_str = pct_str.rstrip("0").rstrip(".")
+    return f"{pct_str}%"
+
+
+def _resolve_nisab_for_year(
+    fiscal_year: FiscalYear,
+) -> tuple[Decimal | None, date | None, int | None, date]:
+    """Resolve active Nisab for `fiscal_year` and compute safe `suggested_effective_from`."""
+    latest_in_year = (
+        RuleSet.objects.filter(
+            key="nisab",
+            effective_from__gte=fiscal_year.start_date,
+            effective_from__lte=fiscal_year.end_date,
+        )
+        .order_by("-effective_from", "-version", "-id")
+        .first()
+    )
+    suggested_effective_from = (
+        latest_in_year.effective_from if latest_in_year is not None else fiscal_year.start_date
+    )
+
+    nisab_val: Decimal | None = None
+    nisab_effective: date | None = None
+    nisab_version: int | None = None
+    try:
+        nisab_rule = get_rule("nisab", fiscal_year.end_date)
+        if nisab_rule.effective_from >= fiscal_year.start_date:
+            raw_nisab = str(nisab_rule.value if nisab_rule.value is not None else "").strip()
+            if raw_nisab:
+                parsed_nisab = round_money(Decimal(raw_nisab))
+                if parsed_nisab > ZERO:
+                    nisab_val = parsed_nisab
+                    nisab_effective = nisab_rule.effective_from
+                    nisab_version = nisab_rule.version
+    except (RuleNotFoundError, InvalidOperation, ValueError):
+        nisab_val = None
+
+    return nisab_val, nisab_effective, nisab_version, suggested_effective_from
+
+
+def get_fiscal_year_zakat_readiness(*, fiscal_year: FiscalYear) -> dict[str, Any]:
+    """Return per-year zakat readiness checklist, active rules, and simplified group summary."""
+    zakat_rate_rule = get_rule("zakat_rate", fiscal_year.end_date)
+    zakat_rate = Decimal(str(zakat_rate_rule.value))
+
+    nisab_val, nisab_effective, nisab_version, suggested_effective_from = _resolve_nisab_for_year(
+        fiscal_year
+    )
+
+    active_subs = list(
+        Company.objects.filter(
+            type=Company.CompanyType.SUBSIDIARY,
+            is_active=True,
+            founded_on__lte=fiscal_year.end_date,
+        ).order_by("id")
+    )
+
+    subsidiaries_status: list[dict[str, Any]] = []
+    missing_requirements: list[str] = []
+
+    if nisab_val is None:
+        missing_requirements.append(f"نصاب الزكاة لسنة {fiscal_year.label} غير مُدخل بعد.")
+
+    approved_budgets_count = 0
+    for sub in active_subs:
+        approved_budget = (
+            Budget.objects.filter(
+                subsidiary=sub,
+                fiscal_year=fiscal_year,
+                status=Budget.Status.APPROVED,
+            )
+            .order_by("-version")
+            .first()
+        )
+        if approved_budget is not None:
+            approved_budgets_count += 1
+            subsidiaries_status.append(
+                {
+                    "id": sub.pk,
+                    "name": sub.name,
+                    "budget_id": approved_budget.pk,
+                    "budget_status": Budget.Status.APPROVED,
+                }
+            )
+            continue
+
+        latest_budget = (
+            Budget.objects.filter(subsidiary=sub, fiscal_year=fiscal_year)
+            .exclude(status=Budget.Status.SUPERSEDED)
+            .order_by("-version")
+            .first()
+        )
+        b_status = latest_budget.status if latest_budget is not None else "missing"
+        subsidiaries_status.append(
+            {
+                "id": sub.pk,
+                "name": sub.name,
+                "budget_id": latest_budget.pk if latest_budget is not None else None,
+                "budget_status": b_status,
+            }
+        )
+        missing_requirements.append(f"ميزانية الشركة «{sub.name}» غير معتمدة بعد.")
+
+    required_budgets_count = len(active_subs)
+    if required_budgets_count == 0:
+        all_budgets_approved = False
+        missing_requirements.append("لا توجد شركات فرعية نشطة لهذه السنة.")
+    else:
+        all_budgets_approved = approved_budgets_count == required_budgets_count
+
+    # Latest non-superseded calculation per person for this fiscal year
+    latest_by_person: dict[int, ZakatCalculation] = {}
+    for calc in (
+        ZakatCalculation.objects.filter(fiscal_year=fiscal_year)
+        .exclude(status=ZakatCalculation.Status.SUPERSEDED)
+        .prefetch_related("components")
+        .order_by("person_id", "version")
+    ):
+        latest_by_person[calc.person_id] = calc
+
+    latest_list = list(latest_by_person.values())
+    if not latest_list:
+        latest_status = "not_calculated"
+    elif any(c.status == ZakatCalculation.Status.DRAFT_INCOMPLETE for c in latest_list):
+        latest_status = ZakatCalculation.Status.DRAFT_INCOMPLETE
+    elif all(c.status == ZakatCalculation.Status.APPROVED for c in latest_list):
+        latest_status = ZakatCalculation.Status.APPROVED
+    else:
+        latest_status = ZakatCalculation.Status.DRAFT
+
+    can_approve = (
+        bool(latest_list)
+        and latest_status == ZakatCalculation.Status.DRAFT
+        and any(c.status == ZakatCalculation.Status.DRAFT for c in latest_list)
+    )
+
+    total_own_funds = ZERO
+    total_positive_own_funds = ZERO
+    group_investments = ZERO
+    group_rent_advances = ZERO
+    group_non_zakat_total = ZERO
+    group_zakat_base = ZERO
+    zakatable_ratio_pct = ZERO
+    total_due = ZERO
+    total_advances = ZERO
+    total_remaining = ZERO
+    total_carried_out = ZERO
+    eligible_partners_count = 0
+
+    if latest_list:
+        total_own_funds = round_money(sum((c.own_funds for c in latest_list), ZERO))
+        total_positive_own_funds = round_money(
+            sum((max(ZERO, c.own_funds) for c in latest_list), ZERO)
+        )
+        first_components = {comp.kind: comp.amount for comp in latest_list[0].components.all()}
+        group_investments = round_money(
+            first_components.get(ZakatComponent.Kind.GROUP_INVESTMENTS, ZERO)
+        )
+        group_rent_advances = round_money(
+            first_components.get(ZakatComponent.Kind.GROUP_RENT_ADVANCES, ZERO)
+        )
+        group_non_zakat_total = round_money(group_investments + group_rent_advances)
+        if group_non_zakat_total == ZERO:
+            group_non_zakat_total = round_money(
+                sum((c.non_zakat_share for c in latest_list), ZERO)
+            )
+        group_zakat_base = max(ZERO, round_money(total_positive_own_funds - group_non_zakat_total))
+        if total_positive_own_funds > ZERO:
+            zakatable_ratio_pct = round_money(
+                (group_zakat_base * Decimal("100")) / total_positive_own_funds
+            )
+        total_due = round_money(sum((c.due for c in latest_list), ZERO))
+        total_advances = round_money(sum((c.advances_share for c in latest_list), ZERO))
+        total_remaining = round_money(sum((c.remaining for c in latest_list), ZERO))
+        total_carried_out = round_money(sum((c.carried_out for c in latest_list), ZERO))
+        eligible_partners_count = sum(1 for c in latest_list if c.due > ZERO)
+
+    return {
+        "fiscal_year": {
+            "id": fiscal_year.pk,
+            "label": fiscal_year.label,
+            "start_date": fiscal_year.start_date.isoformat(),
+            "end_date": fiscal_year.end_date.isoformat(),
+        },
+        "nisab": {
+            "is_set": nisab_val is not None,
+            "value": str(nisab_val) if nisab_val is not None else None,
+            "effective_from": nisab_effective.isoformat() if nisab_effective is not None else None,
+            "version": nisab_version,
+            "suggested_effective_from": suggested_effective_from.isoformat(),
+        },
+        "zakat_rate": {
+            "value": str(zakat_rate),
+            "percent": _format_rate_percent(zakat_rate),
+            "version": zakat_rate_rule.version,
+        },
+        "subsidiaries": subsidiaries_status,
+        "approved_budgets_count": approved_budgets_count,
+        "required_budgets_count": required_budgets_count,
+        "all_budgets_approved": all_budgets_approved,
+        "latest_status": latest_status,
+        "can_approve": can_approve,
+        "missing_requirements": missing_requirements,
+        "group_summary": {
+            "total_own_funds": str(total_own_funds),
+            "group_investments": str(group_investments),
+            "group_rent_advances": str(group_rent_advances),
+            "group_non_zakat_total": str(group_non_zakat_total),
+            "group_zakat_base": str(group_zakat_base),
+            "zakatable_ratio_pct": str(zakatable_ratio_pct),
+            "total_due": str(total_due),
+            "total_advances": str(total_advances),
+            "total_remaining": str(total_remaining),
+            "total_carried_out": str(total_carried_out),
+            "eligible_partners_count": eligible_partners_count,
+            "total_partners_count": len(latest_list),
+        },
+    }
+
+
 @transaction.atomic
 def compute_fiscal_year_zakat(
     *,
@@ -251,19 +476,9 @@ def compute_fiscal_year_zakat(
     zakat_rate = Decimal(str(zakat_rate_rule.value))
     rule_version = zakat_rate_rule.version
 
-    nisab_val: Decimal | None = None
-    try:
-        nisab_rule = get_rule("nisab", fiscal_year.end_date)
-        # Ensure nisab rule is effective for this fiscal year (effective_from >= start_date)
-        if nisab_rule.effective_from >= fiscal_year.start_date:
-            raw_nisab = str(nisab_rule.value if nisab_rule.value is not None else "").strip()
-            if raw_nisab:
-                parsed_nisab = round_money(Decimal(raw_nisab))
-                if parsed_nisab > ZERO:
-                    nisab_val = parsed_nisab
-                    rule_version = max(rule_version, nisab_rule.version)
-    except (RuleNotFoundError, InvalidOperation, ValueError):
-        nisab_val = None
+    nisab_val, _, nisab_version, _ = _resolve_nisab_for_year(fiscal_year)
+    if nisab_val is not None and nisab_version is not None:
+        rule_version = max(rule_version, nisab_version)
 
     (
         partner_inputs,
@@ -311,6 +526,7 @@ def compute_fiscal_year_zakat(
             .first()
         )
 
+        created_new_version = False
         if existing_draft is not None and (
             not existing_draft.components.exists()
             or (
@@ -325,6 +541,7 @@ def compute_fiscal_year_zakat(
         ):
             calc_obj = existing_draft
         else:
+            created_new_version = True
             prev_approved = (
                 ZakatCalculation.objects.filter(
                     person_id=pid,
@@ -364,6 +581,20 @@ def compute_fiscal_year_zakat(
         calc_obj.rule_set_version = rule_version
         calc_obj.updated_by = actor
         calc_obj.save()
+
+        if created_new_version:
+            ZakatCalculation.objects.filter(
+                person_id=pid,
+                fiscal_year=fiscal_year,
+                status__in=[
+                    ZakatCalculation.Status.DRAFT,
+                    ZakatCalculation.Status.DRAFT_INCOMPLETE,
+                ],
+            ).exclude(pk=calc_obj.pk).update(
+                status=ZakatCalculation.Status.SUPERSEDED,
+                updated_by=actor,
+                updated_at=timezone.now(),
+            )
 
         if not calc_obj.components.exists():
             meta = source_meta[pid]
