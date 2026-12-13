@@ -735,7 +735,7 @@ describe("Task 21 — no prefilled financial defaults", () => {
           person_name: "شريك الجهد",
           fiscal_year: "2026",
           version: 1,
-          status: "approved",
+          status: "draft",
           own_funds: "100.00",
           non_zakat_share: "0.00",
           base: "100.00",

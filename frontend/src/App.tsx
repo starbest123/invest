@@ -756,9 +756,15 @@ export const App: React.FC<{
             : "";
           setAssets(await apiFetch(`/api/assets/${assetsQs}`, fetchOpts, token));
         } else if (screen === "S13") {
-          const zList = await apiFetch<any[]>("/api/zakat/", fetchOpts, token);
+          const [zList, bList] = await Promise.all([
+            apiFetch<any[]>("/api/zakat/", fetchOpts, token),
+            apiFetch<any[]>("/api/budgets/", fetchOpts, token).catch(() => []),
+          ]);
           if (controller.signal.aborted) return;
           setZakatList(zList);
+          if (Array.isArray(bList)) {
+            setBudgets(bList);
+          }
           if (zList.length > 0) {
             setSelectedZakatCard(zList[0]);
           }
@@ -1479,6 +1485,7 @@ export const App: React.FC<{
               fiscalYears={fiscalYears}
               subsidiaries={subsidiaries}
               budgets={budgets}
+              onOpenBudgets={() => setScreen("S06")}
               zakatFyId={zakatFyId}
               setZakatFyId={setZakatFyId}
               zakatAdvSubId={zakatAdvSubId}

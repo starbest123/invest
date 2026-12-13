@@ -466,4 +466,310 @@ describe("Phase 4 — Assets, Loans, and Zakat UX", () => {
     );
     vi.unstubAllGlobals();
   });
+
+  it("ZakatScreen shows dynamic zakat rate, per-subsidiary readiness, and saves Nisab inline", async () => {
+    const onOpenBudgets = vi.fn();
+    let savedSettingsPayload: any = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, opts?: RequestInit) => {
+        if (url.includes("/api/zakat/readiness/")) {
+          return new Response(
+            JSON.stringify({
+              fiscal_year: { id: 1, label: "2026", start_date: "2026-01-01", end_date: "2026-12-31" },
+              nisab: {
+                is_set: false,
+                value: null,
+                effective_from: null,
+                version: null,
+                suggested_effective_from: "2026-01-01",
+              },
+              zakat_rate: { value: "0.026", percent: "2.6%", version: 1 },
+              subsidiaries: [{ id: 4, name: "PHONIST", budget_id: 10, budget_status: "draft" }],
+              approved_budgets_count: 0,
+              required_budgets_count: 1,
+              all_budgets_approved: false,
+              latest_status: "not_calculated",
+              can_approve: false,
+              missing_requirements: [
+                "نصاب الزكاة لسنة 2026 غير مُدخل بعد.",
+                "ميزانية الشركة «PHONIST» غير معتمدة بعد.",
+              ],
+              group_summary: {
+                total_own_funds: "0.00",
+                group_investments: "0.00",
+                group_rent_advances: "0.00",
+                group_non_zakat_total: "0.00",
+                group_zakat_base: "0.00",
+                zakatable_ratio_pct: "0.00",
+                total_due: "0.00",
+                total_advances: "0.00",
+                total_remaining: "0.00",
+                total_carried_out: "0.00",
+                eligible_partners_count: 0,
+                total_partners_count: 0,
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (opts?.method === "POST" && url.includes("/api/settings/")) {
+          savedSettingsPayload = JSON.parse(String(opts.body));
+          return new Response(JSON.stringify({ id: 5 }), { status: 201 });
+        }
+        return new Response("[]", { status: 200 });
+      })
+    );
+
+    render(
+      <ZakatScreen
+        guard={makeGuard()}
+        isAdmin={true}
+        token="tok"
+        fiscalYears={[{ id: 1, label: "2026", start_date: "2026-01-01", end_date: "2026-12-31" }]}
+        subsidiaries={[{ id: 4, name: "PHONIST", is_active: true }]}
+        budgets={[]}
+        onOpenBudgets={onOpenBudgets}
+        zakatFyId="1"
+        setZakatFyId={vi.fn()}
+        zakatAdvSubId="4"
+        setZakatAdvSubId={vi.fn()}
+        zakatAdvAmount=""
+        setZakatAdvAmount={vi.fn()}
+        zakatAdvDate=""
+        setZakatAdvDate={vi.fn()}
+        clearMessages={vi.fn()}
+        setSuccessMsg={vi.fn()}
+        setErrorMsg={vi.fn()}
+        zakatList={[]}
+        setZakatList={vi.fn()}
+        selectedZakatCard={null}
+        setSelectedZakatCard={vi.fn()}
+      />
+    );
+
+    await waitFor(() => expect(screen.getByRole("note")).toHaveTextContent("2.6%"));
+    expect(screen.getByRole("note")).not.toHaveTextContent("2.5%");
+
+    fireEvent.click(screen.getByRole("button", { name: "الانتقال إلى الميزانيات" }));
+    expect(onOpenBudgets).toHaveBeenCalledTimes(1);
+
+    const nisabInput = document.getElementById("zakat-nisab-input") as HTMLInputElement;
+    expect(nisabInput).not.toBeNull();
+    fireEvent.change(nisabInput, { target: { value: "600000" } });
+    fireEvent.click(screen.getByRole("button", { name: "حفظ النصاب" }));
+
+    await waitFor(() => expect(savedSettingsPayload).not.toBeNull());
+    expect(savedSettingsPayload.key).toBe("nisab");
+    expect(savedSettingsPayload.value).toBe("600000");
+    expect(savedSettingsPayload.effective_from).toBe("2026-01-01");
+    vi.unstubAllGlobals();
+  });
+
+  it("ZakatScreen enables approval from latest version despite stale draft_incomplete and shows group ratio", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/api/zakat/readiness/")) {
+          return new Response(
+            JSON.stringify({
+              fiscal_year: { id: 1, label: "2026", start_date: "2026-01-01", end_date: "2026-12-31" },
+              nisab: {
+                is_set: true,
+                value: "600000.00",
+                effective_from: "2026-01-01",
+                version: 1,
+                suggested_effective_from: "2026-01-01",
+              },
+              zakat_rate: { value: "0.026", percent: "2.6%", version: 1 },
+              subsidiaries: [{ id: 4, name: "PHONIST", budget_id: 10, budget_status: "approved" }],
+              approved_budgets_count: 1,
+              required_budgets_count: 1,
+              all_budgets_approved: true,
+              latest_status: "draft",
+              can_approve: true,
+              missing_requirements: [],
+              group_summary: {
+                total_own_funds: "2000000.00",
+                group_investments: "600000.00",
+                group_rent_advances: "100000.00",
+                group_non_zakat_total: "700000.00",
+                group_zakat_base: "1300000.00",
+                zakatable_ratio_pct: "65.00",
+                total_due: "20280.00",
+                total_advances: "10000.00",
+                total_remaining: "10280.00",
+                total_carried_out: "0.00",
+                eligible_partners_count: 1,
+                total_partners_count: 2,
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response("[]", { status: 200 });
+      })
+    );
+
+    const legacyV1 = {
+      id: 1,
+      person_id: 7,
+      person_name: "الشريك أ",
+      fiscal_year: "2026",
+      version: 1,
+      status: "draft_incomplete",
+      own_funds: "1200000.00",
+      non_zakat_share: "0.00",
+      base: "1200000.00",
+      nisab: null,
+      due: "0.00",
+      advances_share: "0.00",
+      carried_in: "0.00",
+      remaining: "0.00",
+      carried_out: "0.00",
+    };
+    const latestV2 = {
+      ...legacyV1,
+      id: 2,
+      version: 2,
+      status: "draft",
+      non_zakat_share: "420000.00",
+      base: "780000.00",
+      nisab: "600000.00",
+      due: "20280.00",
+      advances_share: "10000.00",
+      remaining: "10280.00",
+      capital_end_of_year: "1000000.00",
+      result_share: "200000.00",
+    };
+
+    render(
+      <ZakatScreen
+        guard={makeGuard()}
+        isAdmin={true}
+        token="tok"
+        fiscalYears={[{ id: 1, label: "2026", start_date: "2026-01-01", end_date: "2026-12-31" }]}
+        subsidiaries={[{ id: 4, name: "PHONIST", is_active: true }]}
+        budgets={[{ id: 10, fiscal_year: "2026", status: "approved" }]}
+        zakatFyId="1"
+        setZakatFyId={vi.fn()}
+        zakatAdvSubId="4"
+        setZakatAdvSubId={vi.fn()}
+        zakatAdvAmount=""
+        setZakatAdvAmount={vi.fn()}
+        zakatAdvDate=""
+        setZakatAdvDate={vi.fn()}
+        clearMessages={vi.fn()}
+        setSuccessMsg={vi.fn()}
+        setErrorMsg={vi.fn()}
+        zakatList={[latestV2, legacyV1]}
+        setZakatList={vi.fn()}
+        selectedZakatCard={latestV2}
+        setSelectedZakatCard={vi.fn()}
+      />
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "اعتماد الزكاة" })).toBeEnabled()
+    );
+    expect(screen.getAllByText(/65(\.00)?%/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/ملخص الأثر قبل التأكيد/)).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it("ZakatScreen disables approval when selected fiscal year is already approved", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/api/zakat/readiness/")) {
+          return new Response(
+            JSON.stringify({
+              fiscal_year: { id: 1, label: "2026", start_date: "2026-01-01", end_date: "2026-12-31" },
+              nisab: {
+                is_set: true,
+                value: "600000.00",
+                effective_from: "2026-01-01",
+                version: 1,
+                suggested_effective_from: "2026-01-01",
+              },
+              zakat_rate: { value: "0.026", percent: "2.6%", version: 1 },
+              subsidiaries: [{ id: 4, name: "PHONIST", budget_id: 10, budget_status: "approved" }],
+              approved_budgets_count: 1,
+              required_budgets_count: 1,
+              all_budgets_approved: true,
+              latest_status: "approved",
+              can_approve: false,
+              missing_requirements: [],
+              group_summary: {
+                total_own_funds: "2000000.00",
+                group_investments: "600000.00",
+                group_rent_advances: "100000.00",
+                group_non_zakat_total: "700000.00",
+                group_zakat_base: "1300000.00",
+                zakatable_ratio_pct: "65.00",
+                total_due: "20280.00",
+                total_advances: "10000.00",
+                total_remaining: "10280.00",
+                total_carried_out: "0.00",
+                eligible_partners_count: 1,
+                total_partners_count: 2,
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response("[]", { status: 200 });
+      })
+    );
+
+    const approvedRow = {
+      id: 2,
+      person_id: 7,
+      person_name: "الشريك أ",
+      fiscal_year: "2026",
+      version: 2,
+      status: "approved",
+      own_funds: "1200000.00",
+      non_zakat_share: "420000.00",
+      base: "780000.00",
+      nisab: "600000.00",
+      due: "20280.00",
+      advances_share: "10000.00",
+      carried_in: "0.00",
+      remaining: "10280.00",
+      carried_out: "0.00",
+    };
+
+    render(
+      <ZakatScreen
+        guard={makeGuard()}
+        isAdmin={true}
+        token="tok"
+        fiscalYears={[{ id: 1, label: "2026", start_date: "2026-01-01", end_date: "2026-12-31" }]}
+        subsidiaries={[{ id: 4, name: "PHONIST", is_active: true }]}
+        budgets={[{ id: 10, fiscal_year: "2026", status: "approved" }]}
+        zakatFyId="1"
+        setZakatFyId={vi.fn()}
+        zakatAdvSubId="4"
+        setZakatAdvSubId={vi.fn()}
+        zakatAdvAmount=""
+        setZakatAdvAmount={vi.fn()}
+        zakatAdvDate=""
+        setZakatAdvDate={vi.fn()}
+        clearMessages={vi.fn()}
+        setSuccessMsg={vi.fn()}
+        setErrorMsg={vi.fn()}
+        zakatList={[approvedRow]}
+        setZakatList={vi.fn()}
+        selectedZakatCard={approvedRow}
+        setSelectedZakatCard={vi.fn()}
+      />
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "اعتماد الزكاة" })).toBeDisabled()
+    );
+    expect(screen.getByText(/زكاة هذه السنة معتمدة بالفعل/)).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
 });
