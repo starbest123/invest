@@ -1,6 +1,7 @@
 import React from "react";
 import {
   formatBudgetNumberDisplay,
+  normalizeEditedBudgetInput,
   parseBudgetAmountInput,
 } from "../utils/budgetNumber";
 
@@ -27,22 +28,24 @@ export const BudgetAmountInput: React.FC<BudgetAmountInputProps> = ({
 }) => {
   const inputRef = React.useRef<HTMLInputElement>(null);
   const pendingCursorRef = React.useRef<number | null>(null);
+  const rawOverrideHasUserCommaRef = React.useRef<boolean>(false);
   const [rawOverride, setRawOverride] = React.useState<string | null>(null);
+  const [cursorTick, setCursorTick] = React.useState<number>(0);
 
   // Clear rawOverride whenever parent resets value externally (e.g. budget switch / save)
   React.useEffect(() => {
     if (!error) {
+      rawOverrideHasUserCommaRef.current = false;
       setRawOverride(null);
     }
   }, [value, error]);
 
   const parsed = React.useMemo(() => parseBudgetAmountInput(value), [value]);
-  const displayValue =
-    rawOverride !== null
-      ? rawOverride
-      : parsed.ok
-        ? formatBudgetNumberDisplay(parsed.canonical)
-        : value;
+  const formattedCanonical = React.useMemo(
+    () => (parsed.ok ? formatBudgetNumberDisplay(parsed.canonical) : value),
+    [parsed, value]
+  );
+  const displayValue = rawOverride !== null ? rawOverride : formattedCanonical;
 
   React.useLayoutEffect(() => {
     const el = inputRef.current;
@@ -60,7 +63,7 @@ export const BudgetAmountInput: React.FC<BudgetAmountInputProps> = ({
       pos += 1;
     }
     el.setSelectionRange(pos, pos);
-  }, [displayValue]);
+  }, [displayValue, cursorTick]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value;
@@ -69,16 +72,35 @@ export const BudgetAmountInput: React.FC<BudgetAmountInputProps> = ({
       .slice(0, selStart)
       .replace(/,/g, "").length;
 
-    // Detect if user just typed a single char vs pasted/edited
-    const res = parseBudgetAmountInput(raw);
+    // If user undid an invalid keystroke and returned to the exact formatted valid value, recover immediately
+    if (rawOverride !== null && parsed.ok && raw === formattedCanonical) {
+      rawOverrideHasUserCommaRef.current = false;
+      setRawOverride(null);
+      pendingCursorRef.current = nonCommaBeforeCursor;
+      setCursorTick((t) => t + 1);
+      onChangeCanonical(parsed.canonical, undefined);
+      return;
+    }
+
+    const normalized = normalizeEditedBudgetInput(
+      displayValue,
+      raw,
+      rawOverrideHasUserCommaRef.current
+    );
+    const res = parseBudgetAmountInput(normalized);
     if (!res.ok) {
+      rawOverrideHasUserCommaRef.current = normalized.includes(",");
       setRawOverride(raw);
       onChangeCanonical(value, res.error);
       return;
     }
 
+    rawOverrideHasUserCommaRef.current = false;
     setRawOverride(null);
     pendingCursorRef.current = nonCommaBeforeCursor;
+    if (parsed.ok && res.canonical === parsed.canonical) {
+      setCursorTick((t) => t + 1);
+    }
     onChangeCanonical(res.canonical, undefined);
   };
 
@@ -88,10 +110,12 @@ export const BudgetAmountInput: React.FC<BudgetAmountInputProps> = ({
     e.preventDefault();
     const res = parseBudgetAmountInput(pasted);
     if (!res.ok) {
+      rawOverrideHasUserCommaRef.current = pasted.includes(",");
       setRawOverride(pasted);
       onChangeCanonical(value, res.error);
       return;
     }
+    rawOverrideHasUserCommaRef.current = false;
     setRawOverride(null);
     pendingCursorRef.current = res.canonical.length;
     onChangeCanonical(res.canonical, undefined);

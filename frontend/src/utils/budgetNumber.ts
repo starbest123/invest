@@ -1,3 +1,5 @@
+import { normalizeDigits } from "./format";
+
 export interface ParsedBudgetNumber {
   ok: boolean;
   canonical: string;
@@ -19,8 +21,10 @@ function isValidThreeDigitGroups(parts: string[]): boolean {
  * (preserving exact decimals without rounding), or reject ambiguous/invalid formats.
  */
 export function parseBudgetAmountInput(rawInput: string): ParsedBudgetNumber {
-  // Strip spaces, NBSP, narrow NBSP, and Arabic thousands separator
-  const cleaned = rawInput.replace(/[\s\u00A0\u202F\u066C]/g, "");
+  // Normalize Arabic/Persian digits and Arabic decimal separator, and strip spaces / Arabic thousands separator
+  const cleaned = normalizeDigits(rawInput)
+    .replace(/\u066B/g, ".")
+    .replace(/[\s\u00A0\u202F\u066C]/g, "");
   if (cleaned === "") {
     return { ok: true, canonical: "" };
   }
@@ -129,4 +133,44 @@ export function formatBudgetNumberDisplay(canonical: string): string {
   const decPart = dotIdx >= 0 ? unsigned.slice(dotIdx) : "";
   const formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   return `${isNeg ? "-" : ""}${formattedInt}${decPart}`;
+}
+
+/**
+ * Strip auto-inserted thousands commas during live editing of a formatted value,
+ * while preserving any comma that the user explicitly inserted in this edit.
+ */
+export function normalizeEditedBudgetInput(
+  prevDisplay: string,
+  nextRaw: string,
+  preserveCommas: boolean
+): string {
+  if (preserveCommas || !prevDisplay.includes(",") || !nextRaw.includes(",")) {
+    return nextRaw;
+  }
+
+  let prefixLen = 0;
+  const maxPrefix = Math.min(prevDisplay.length, nextRaw.length);
+  while (prefixLen < maxPrefix && prevDisplay[prefixLen] === nextRaw[prefixLen]) {
+    prefixLen += 1;
+  }
+
+  let suffixLen = 0;
+  const maxSuffix = Math.min(
+    prevDisplay.length - prefixLen,
+    nextRaw.length - prefixLen
+  );
+  while (
+    suffixLen < maxSuffix &&
+    prevDisplay[prevDisplay.length - 1 - suffixLen] ===
+      nextRaw[nextRaw.length - 1 - suffixLen]
+  ) {
+    suffixLen += 1;
+  }
+
+  const inserted = nextRaw.slice(prefixLen, nextRaw.length - suffixLen);
+  if (inserted.includes(",")) {
+    return nextRaw;
+  }
+
+  return nextRaw.replace(/,/g, "");
 }
