@@ -829,6 +829,8 @@ def generate_report_data(
         }
 
     if report_type == "assets_depreciation":
+        from apps.assets.services import compute_asset_state_for_year
+
         qs = DepreciationEntry.objects.select_related("asset__subsidiary", "fiscal_year").order_by(
             "asset__subsidiary_id", "asset_id", "fiscal_year__start_date"
         )
@@ -849,6 +851,7 @@ def generate_report_data(
                         "subsidiary": e.asset.subsidiary.name,
                         "asset_name": e.asset.name,
                         "category": e.asset.category,
+                        "valuation_method": e.asset.get_valuation_method_display(),
                         "fiscal_year": e.fiscal_year.label,
                         "original_value": str(e.asset.original_value),
                         "depreciation_amount": str(e.amount),
@@ -857,21 +860,39 @@ def generate_report_data(
                     }
                 )
         else:
+            target_fy = (
+                FiscalYear.objects.filter(pk=fiscal_year_id).first()
+                if fiscal_year_id
+                else FiscalYear.objects.order_by("-start_date").first()
+            )
             assets_qs = Asset.objects.select_related("subsidiary").order_by("id")
             if company_id:
                 assets_qs = assets_qs.filter(subsidiary_id=company_id)
             for a in assets_qs:
-                total_net = round_money(total_net + a.original_value)
+                if target_fy is not None:
+                    state = compute_asset_state_for_year(asset=a, fiscal_year=target_fy)
+                    fy_label = target_fy.label
+                    dep_amt = state.amount
+                    acc_after = state.accumulated_after
+                    net_after = state.net_after
+                else:
+                    fy_label = "-"
+                    dep_amt = ZERO
+                    acc_after = ZERO
+                    net_after = a.original_value
+                total_depr = round_money(total_depr + dep_amt)
+                total_net = round_money(total_net + net_after)
                 rows.append(
                     {
                         "subsidiary": a.subsidiary.name,
                         "asset_name": a.name,
                         "category": a.category,
-                        "fiscal_year": "-",
+                        "valuation_method": a.get_valuation_method_display(),
+                        "fiscal_year": fy_label,
                         "original_value": str(a.original_value),
-                        "depreciation_amount": "0.00",
-                        "accumulated_after": "0.00",
-                        "net_after": str(a.original_value),
+                        "depreciation_amount": str(dep_amt),
+                        "accumulated_after": str(acc_after),
+                        "net_after": str(net_after),
                     }
                 )
         return {
@@ -881,6 +902,7 @@ def generate_report_data(
                 {"key": "subsidiary", "label": "الشركة الفرعية"},
                 {"key": "asset_name", "label": "الأصل"},
                 {"key": "category", "label": "التصنيف"},
+                {"key": "valuation_method", "label": "طريقة التقييم"},
                 {"key": "fiscal_year", "label": "السنة"},
                 {"key": "original_value", "label": "القيمة الأصلية (د.ج)"},
                 {"key": "depreciation_amount", "label": "قسط الاهتلاك (د.ج)"},

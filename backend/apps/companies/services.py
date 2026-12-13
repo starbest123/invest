@@ -79,6 +79,7 @@ def get_company_archive_readiness(*, company: Company) -> dict[str, Any]:
     from apps.distributions.services import get_entitlement_remaining_balance
     from apps.loans.models import IntercompanyLoan
     from apps.loans.services import get_loan_remaining_balance
+    from apps.assets.services import compute_asset_state_for_year
     from calc.depreciation import compute_asset_depreciation_for_year
     from calc.rounding import round_money
 
@@ -219,15 +220,21 @@ def get_company_archive_readiness(*, company: Company) -> dict[str, Any]:
                     "screen": "S12",
                 }
             )
-        dep_row = compute_asset_depreciation_for_year(
-            original_value=a.original_value,
-            acquired_on=a.acquired_on,
-            useful_life_years=a.useful_life_years,
-            year_label=yr_int,
-            year_start=yr_start,
-            year_end=yr_end,
-        )
-        net_val = round_money(dep_row.net_after)
+        if latest_fy is not None:
+            dep_row = compute_asset_state_for_year(asset=a, fiscal_year=latest_fy)
+            net_val = round_money(dep_row.net_after)
+        elif a.valuation_method == Asset.ValuationMethod.MARKET_VALUE or not a.useful_life_years:
+            net_val = round_money(a.original_value)
+        else:
+            dep_row = compute_asset_depreciation_for_year(
+                original_value=a.original_value,
+                acquired_on=a.acquired_on,
+                useful_life_years=a.useful_life_years,
+                year_label=yr_int,
+                year_start=yr_start,
+                year_end=yr_end,
+            )
+            net_val = round_money(dep_row.net_after)
         assets_total_net = round_money(assets_total_net + net_val)
         assets_summary.append(
             {
