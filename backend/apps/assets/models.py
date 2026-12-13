@@ -13,6 +13,10 @@ from apps.core.models import AppendOnlyModel, BaseAuditedModel, FiscalYear
 class Asset(BaseAuditedModel):
     """Fixed asset owned by a subsidiary company (no sale/disposal tracking per spec.md §8)."""
 
+    class ValuationMethod(models.TextChoices):
+        DEPRECIATION = "depreciation", "اهتلاك خطي"
+        MARKET_VALUE = "market_value", "تقييم سوقي سنوي"
+
     subsidiary = models.ForeignKey(
         Company,
         on_delete=models.PROTECT,
@@ -22,7 +26,13 @@ class Asset(BaseAuditedModel):
     name = models.CharField(max_length=200)
     original_value = models.DecimalField(max_digits=18, decimal_places=2)
     acquired_on = models.DateField(db_index=True)
-    useful_life_years = models.PositiveSmallIntegerField()
+    valuation_method = models.CharField(
+        max_length=20,
+        choices=ValuationMethod.choices,
+        default=ValuationMethod.DEPRECIATION,
+        db_index=True,
+    )
+    useful_life_years = models.PositiveSmallIntegerField(null=True, blank=True)
     entered_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -48,13 +58,55 @@ class Asset(BaseAuditedModel):
                 name="chk_asset_original_value_positive",
             ),
             models.CheckConstraint(
-                condition=Q(useful_life_years__gt=0),
+                condition=Q(valuation_method="market_value")
+                | Q(
+                    valuation_method="depreciation",
+                    useful_life_years__isnull=False,
+                    useful_life_years__gt=0,
+                ),
                 name="chk_asset_useful_life_positive",
             ),
         ]
 
     def __str__(self) -> str:
         return f"{self.name} ({self.subsidiary.name} - {self.category})"
+
+
+class AssetValuation(BaseAuditedModel):
+    """Yearly market valuation for a market-valued asset in a specific fiscal year."""
+
+    asset = models.ForeignKey(
+        Asset,
+        on_delete=models.PROTECT,
+        related_name="valuations",
+    )
+    fiscal_year = models.ForeignKey(
+        FiscalYear,
+        on_delete=models.PROTECT,
+        related_name="asset_valuations",
+    )
+    market_value = models.DecimalField(max_digits=18, decimal_places=2)
+    note = models.CharField(max_length=300, blank=True, default="")
+
+    class Meta:
+        db_table = "assets_asset_valuation"
+        ordering = ["asset_id", "fiscal_year_id", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["asset", "fiscal_year"],
+                name="uq_assets_valuation_asset_year",
+            ),
+            models.CheckConstraint(
+                condition=Q(market_value__gte=Decimal("0.00")),
+                name="chk_asset_valuation_non_negative",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return (
+            f"AssetValuation(Asset#{self.asset_id}, Year={self.fiscal_year.label}, "
+            f"market_value={self.market_value})"
+        )
 
 
 class DepreciationEntry(AppendOnlyModel):

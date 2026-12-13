@@ -14,7 +14,7 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, transaction
 from django.utils import timezone
 
-from apps.assets.models import Asset, DepreciationEntry
+from apps.assets.models import Asset, AssetValuation, DepreciationEntry
 from apps.budgets.models import (
     Budget,
     BudgetItem,
@@ -76,6 +76,7 @@ OPERATIONAL_TABLES: tuple[str, ...] = (
     "loans_loan_repayment",
     "loans_intercompany_loan",
     "assets_depreciation_entry",
+    "assets_asset_valuation",
     "assets_asset",
     "capital_allocation_movement",
     "capital_capital_movement",
@@ -108,6 +109,7 @@ def get_reset_preview(mode: str) -> dict[str, Any]:
         "capital_movements": CapitalMovement.objects.count(),
         "allocation_movements": AllocationMovement.objects.count(),
         "assets": Asset.objects.count(),
+        "asset_valuations": AssetValuation.objects.count(),
         "depreciation_entries": DepreciationEntry.objects.count(),
         "loans": IntercompanyLoan.objects.count(),
         "loan_repayments": LoanRepayment.objects.count(),
@@ -195,6 +197,7 @@ def export_system_backup_payload(actor: Any) -> dict[str, Any]:
         ("capital_capital_movement", CapitalMovement.objects.order_by("id")),
         ("capital_allocation_movement", AllocationMovement.objects.order_by("id")),
         ("assets_asset", Asset.objects.order_by("id")),
+        ("assets_asset_valuation", AssetValuation.objects.order_by("id")),
         ("assets_depreciation_entry", DepreciationEntry.objects.order_by("id")),
         ("loans_intercompany_loan", IntercompanyLoan.objects.order_by("id")),
         ("loans_loan_repayment", LoanRepayment.objects.order_by("id")),
