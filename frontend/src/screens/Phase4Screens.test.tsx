@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { AssetsScreen } from "./assets/AssetsScreen";
 import { LoansScreen } from "./loans/LoansScreen";
@@ -769,7 +770,190 @@ describe("Phase 4 — Assets, Loans, and Zakat UX", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "اعتماد الزكاة" })).toBeDisabled()
     );
-    expect(screen.getByText(/زكاة هذه السنة معتمدة بالفعل/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "حساب الزكاة" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "حفظ النصاب" })).toBeDisabled();
+    expect(screen.getAllByText(/زكاة هذه السنة معتمدة بالفعل/).length).toBeGreaterThanOrEqual(3);
+    vi.unstubAllGlobals();
+  });
+
+  it("ZakatScreen ignores stale out-of-order readiness on fiscal-year switch and allows inspecting all-years rows", async () => {
+    let resolve2026!: (res: Response) => void;
+    let savedSettingsPayload: any = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, opts?: RequestInit) => {
+        if (url.includes("/api/zakat/readiness/?fiscal_year_id=1")) {
+          return new Promise<Response>((resolve) => {
+            resolve2026 = resolve;
+          });
+        }
+        if (url.includes("/api/zakat/readiness/?fiscal_year_id=2")) {
+          return new Response(
+            JSON.stringify({
+              fiscal_year: { id: 2, label: "2027", start_date: "2027-01-01", end_date: "2027-12-31" },
+              nisab: {
+                is_set: false,
+                value: null,
+                effective_from: null,
+                version: null,
+                suggested_effective_from: "2027-01-01",
+              },
+              zakat_rate: { value: "0.025", percent: "2.5%", version: 2 },
+              subsidiaries: [],
+              approved_budgets_count: 0,
+              required_budgets_count: 0,
+              all_budgets_approved: false,
+              latest_status: "not_calculated",
+              can_approve: false,
+              missing_requirements: [],
+              group_summary: {
+                total_own_funds: "0.00",
+                group_investments: "0.00",
+                group_rent_advances: "0.00",
+                group_non_zakat_total: "0.00",
+                group_zakat_base: "0.00",
+                zakatable_ratio_pct: "0.00",
+                total_due: "0.00",
+                total_advances: "0.00",
+                total_remaining: "0.00",
+                total_carried_out: "0.00",
+                eligible_partners_count: 0,
+                total_partners_count: 0,
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (opts?.method === "POST" && url.includes("/api/settings/")) {
+          savedSettingsPayload = JSON.parse(String(opts.body));
+          return new Response(JSON.stringify({ id: 9 }), { status: 201 });
+        }
+        return new Response("[]", { status: 200 });
+      })
+    );
+
+    const row2026 = {
+      id: 101,
+      person_id: 7,
+      person_name: "الشريك 2026",
+      fiscal_year: "2026",
+      version: 1,
+      status: "approved",
+      own_funds: "1000000.00",
+      non_zakat_share: "0.00",
+      base: "1000000.00",
+      nisab: "600000.00",
+      due: "26000.00",
+      advances_share: "0.00",
+      carried_in: "0.00",
+      remaining: "26000.00",
+      carried_out: "0.00",
+    };
+    const row2027 = {
+      ...row2026,
+      id: 102,
+      person_name: "الشريك 2027",
+      fiscal_year: "2027",
+      status: "draft",
+    };
+
+    const Harness: React.FC = () => {
+      const [fyId, setFyId] = React.useState("1");
+      const [card, setCard] = React.useState<any | null>(row2026);
+      return (
+        <ZakatScreen
+          guard={makeGuard()}
+          isAdmin={true}
+          token="tok"
+          fiscalYears={[
+            { id: 1, label: "2026", start_date: "2026-01-01", end_date: "2026-12-31" },
+            { id: 2, label: "2027", start_date: "2027-01-01", end_date: "2027-12-31" },
+          ]}
+          subsidiaries={[]}
+          budgets={[]}
+          zakatFyId={fyId}
+          setZakatFyId={setFyId}
+          zakatAdvSubId=""
+          setZakatAdvSubId={vi.fn()}
+          zakatAdvAmount=""
+          setZakatAdvAmount={vi.fn()}
+          zakatAdvDate=""
+          setZakatAdvDate={vi.fn()}
+          clearMessages={vi.fn()}
+          setSuccessMsg={vi.fn()}
+          setErrorMsg={vi.fn()}
+          zakatList={[row2026, row2027]}
+          setZakatList={vi.fn()}
+          selectedZakatCard={card}
+          setSelectedZakatCard={setCard}
+        />
+      );
+    };
+
+    render(<Harness />);
+    // While 2026 readiness is still pending, Shariah alert must NOT show hardcoded 2.6%
+    expect(screen.getByRole("note")).not.toHaveTextContent("2.6%");
+
+    // Switch to 2027 immediately
+    fireEvent.change(document.getElementById("zakat-fy") as HTMLSelectElement, {
+      target: { value: "2" },
+    });
+    await waitFor(() => expect(screen.getByRole("note")).toHaveTextContent("2.5%"));
+
+    // Resolve stale 2026 readiness AFTER 2027 has already loaded -> must be ignored!
+    resolve2026(
+      new Response(
+        JSON.stringify({
+          fiscal_year: { id: 1, label: "2026", start_date: "2026-01-01", end_date: "2026-12-31" },
+          nisab: {
+            is_set: true,
+            value: "999999.00",
+            effective_from: "2026-01-01",
+            version: 1,
+            suggested_effective_from: "2026-01-01",
+          },
+          zakat_rate: { value: "0.026", percent: "2.6%", version: 1 },
+          subsidiaries: [],
+          approved_budgets_count: 0,
+          required_budgets_count: 0,
+          all_budgets_approved: false,
+          latest_status: "approved",
+          can_approve: false,
+          missing_requirements: [],
+          group_summary: {
+            total_own_funds: "0.00",
+            group_investments: "0.00",
+            group_rent_advances: "0.00",
+            group_non_zakat_total: "0.00",
+            group_zakat_base: "0.00",
+            zakatable_ratio_pct: "0.00",
+            total_due: "0.00",
+            total_advances: "0.00",
+            total_remaining: "0.00",
+            total_carried_out: "0.00",
+            eligible_partners_count: 0,
+            total_partners_count: 0,
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    // Wait a tick and verify 2027 rate (2.5%) and empty nisab stayed intact (stale 2026 ignored)
+    await waitFor(() => expect(screen.getByRole("note")).toHaveTextContent("2.5%"));
+    const nisabInput = document.getElementById("zakat-nisab-input") as HTMLInputElement;
+    expect(nisabInput.value).toBe("");
+    fireEvent.change(nisabInput, { target: { value: "700000" } });
+    fireEvent.click(screen.getByRole("button", { name: "حفظ النصاب" }));
+    await waitFor(() => expect(savedSettingsPayload).not.toBeNull());
+    expect(savedSettingsPayload.effective_from).toBe("2027-01-01");
+
+    // Toggle "عرض كل السنوات" and click the 2026 row -> breakdown card must stay on 2026!
+    fireEvent.click(screen.getByRole("button", { name: "عرض كل السنوات" }));
+    fireEvent.click(screen.getByText("الشريك 2026"));
+    expect(
+      screen.getByText(/بطاقة حساب الزكاة السنوية — الشريك: الشريك 2026/)
+    ).toBeInTheDocument();
     vi.unstubAllGlobals();
   });
 });

@@ -1374,6 +1374,8 @@ def zakat_view(request: Request) -> Response:
                 continue
             seen_keys.add(key)
             comp_map = {comp.kind: comp.amount for comp in c.components.all()}
+            cap_comp = comp_map.get(ZakatComponent.Kind.CAPITAL_END_OF_YEAR)
+            res_comp = comp_map.get(ZakatComponent.Kind.RESULT_SHARE)
             rows.append(
                 {
                     "id": c.pk,
@@ -1384,12 +1386,8 @@ def zakat_view(request: Request) -> Response:
                     "kind": c.kind,
                     "status": c.status,
                     "rate": str(c.rate),
-                    "capital_end_of_year": str(
-                        comp_map.get(ZakatComponent.Kind.CAPITAL_END_OF_YEAR, Decimal("0.00"))
-                    ),
-                    "result_share": str(
-                        comp_map.get(ZakatComponent.Kind.RESULT_SHARE, Decimal("0.00"))
-                    ),
+                    "capital_end_of_year": str(cap_comp) if cap_comp is not None else None,
+                    "result_share": str(res_comp) if res_comp is not None else None,
                     "own_funds": str(c.own_funds),
                     "non_zakat_share": str(c.non_zakat_share),
                     "base": str(c.base),

@@ -283,6 +283,36 @@ def _resolve_nisab_for_year(
     return nisab_val, nisab_effective, nisab_version, suggested_effective_from
 
 
+def _check_draft_staleness(
+    *,
+    fiscal_year: FiscalYear,
+    latest_list: list[ZakatCalculation],
+    nisab_val: Decimal | None,
+    zakat_rate: Decimal,
+    all_budgets_approved: bool,
+) -> tuple[bool, str]:
+    """Return (is_stale, arabic_reason) if an unapproved draft no longer matches current inputs."""
+    if not latest_list:
+        return False, ""
+    if nisab_val is None or not all_budgets_approved:
+        return True, "تغيّرت المعطيات (النصاب أو الميزانيات) بعد آخر حساب؛ أعد حساب الزكاة قبل الاعتماد."
+
+    for c in latest_list:
+        if c.nisab != nisab_val or c.rate != zakat_rate:
+            return True, "تغيّرت المعطيات (النصاب أو نسبة الزكاة) بعد آخر حساب؛ أعد حساب الزكاة قبل الاعتماد."
+
+    actual_advances = round_money(
+        ZakatAdvance.objects.filter(fiscal_year=fiscal_year).aggregate(s=Sum("amount"))["s"]
+        or ZERO
+    )
+    allocated_advances = round_money(sum((c.advances_share for c in latest_list), ZERO))
+    has_eligible = any(c.due > ZERO for c in latest_list)
+    if has_eligible and actual_advances != allocated_advances:
+        return True, "سُجّلت تسبيقات زكاة جديدة بعد آخر حساب؛ أعد حساب الزكاة قبل الاعتماد."
+
+    return False, ""
+
+
 def get_fiscal_year_zakat_readiness(*, fiscal_year: FiscalYear) -> dict[str, Any]:
     """Return per-year zakat readiness checklist, active rules, and simplified group summary."""
     zakat_rate_rule = get_rule("zakat_rate", fiscal_year.end_date)
@@ -306,16 +336,24 @@ def get_fiscal_year_zakat_readiness(*, fiscal_year: FiscalYear) -> dict[str, Any
     if nisab_val is None:
         missing_requirements.append(f"نصاب الزكاة لسنة {fiscal_year.label} غير مُدخل بعد.")
 
+    # Single query for all non-superseded budgets of active subsidiaries (no N+1)
+    budgets_by_sub: dict[int, list[Budget]] = {}
+    if active_subs:
+        for b in (
+            Budget.objects.filter(
+                subsidiary_id__in=[s.pk for s in active_subs],
+                fiscal_year=fiscal_year,
+            )
+            .exclude(status=Budget.Status.SUPERSEDED)
+            .order_by("subsidiary_id", "-version")
+        ):
+            budgets_by_sub.setdefault(b.subsidiary_id, []).append(b)
+
     approved_budgets_count = 0
     for sub in active_subs:
-        approved_budget = (
-            Budget.objects.filter(
-                subsidiary=sub,
-                fiscal_year=fiscal_year,
-                status=Budget.Status.APPROVED,
-            )
-            .order_by("-version")
-            .first()
+        sub_budgets = budgets_by_sub.get(sub.pk, [])
+        approved_budget = next(
+            (b for b in sub_budgets if b.status == Budget.Status.APPROVED), None
         )
         if approved_budget is not None:
             approved_budgets_count += 1
@@ -329,12 +367,7 @@ def get_fiscal_year_zakat_readiness(*, fiscal_year: FiscalYear) -> dict[str, Any
             )
             continue
 
-        latest_budget = (
-            Budget.objects.filter(subsidiary=sub, fiscal_year=fiscal_year)
-            .exclude(status=Budget.Status.SUPERSEDED)
-            .order_by("-version")
-            .first()
-        )
+        latest_budget = sub_budgets[0] if sub_budgets else None
         b_status = latest_budget.status if latest_budget is not None else "missing"
         subsidiaries_status.append(
             {
@@ -373,9 +406,24 @@ def get_fiscal_year_zakat_readiness(*, fiscal_year: FiscalYear) -> dict[str, Any
     else:
         latest_status = ZakatCalculation.Status.DRAFT
 
+    is_stale = False
+    if latest_status == ZakatCalculation.Status.DRAFT:
+        is_stale, stale_reason = _check_draft_staleness(
+            fiscal_year=fiscal_year,
+            latest_list=latest_list,
+            nisab_val=nisab_val,
+            zakat_rate=zakat_rate,
+            all_budgets_approved=all_budgets_approved,
+        )
+        if is_stale and stale_reason and stale_reason not in missing_requirements:
+            missing_requirements.append(stale_reason)
+
     can_approve = (
         bool(latest_list)
         and latest_status == ZakatCalculation.Status.DRAFT
+        and nisab_val is not None
+        and all_budgets_approved
+        and not is_stale
         and any(c.status == ZakatCalculation.Status.DRAFT for c in latest_list)
     )
 
@@ -472,6 +520,28 @@ def compute_fiscal_year_zakat(
     decision_ref: str = "",
 ) -> list[ZakatCalculation]:
     """Compute or recompute zakat calculations for all partners in `fiscal_year`."""
+    has_approved = ZakatCalculation.objects.filter(
+        fiscal_year=fiscal_year,
+        status=ZakatCalculation.Status.APPROVED,
+    ).exists()
+    has_correction_draft = ZakatCalculation.objects.filter(
+        fiscal_year=fiscal_year,
+        kind=ZakatCalculation.Kind.CORRECTION,
+        status__in=[
+            ZakatCalculation.Status.DRAFT,
+            ZakatCalculation.Status.DRAFT_INCOMPLETE,
+        ],
+    ).exists()
+
+    effective_kind = kind
+    if has_approved and kind == ZakatCalculation.Kind.ORIGINAL:
+        if has_correction_draft:
+            effective_kind = ZakatCalculation.Kind.CORRECTION
+        else:
+            raise ZakatValidationError(
+                "زكاة هذه السنة معتمدة بالفعل؛ التعديل يكون عبر نسخة تصحيحية فقط."
+            )
+
     zakat_rate_rule = get_rule("zakat_rate", fiscal_year.end_date)
     zakat_rate = Decimal(str(zakat_rate_rule.value))
     rule_version = zakat_rate_rule.version
@@ -522,26 +592,47 @@ def compute_fiscal_year_zakat(
                     ZakatCalculation.Status.DRAFT_INCOMPLETE,
                 ],
             )
+            .prefetch_related("components")
             .order_by("-version")
             .first()
         )
 
-        created_new_version = False
-        if existing_draft is not None and (
-            not existing_draft.components.exists()
-            or (
-                existing_draft.status == target_status
-                and existing_draft.own_funds == p_res.own_funds
-                and existing_draft.non_zakat_share == p_res.non_zakat_share
-                and existing_draft.base == p_res.base
-                and existing_draft.nisab == nisab_val
-                and existing_draft.due == (p_res.due if is_complete else ZERO)
-                and existing_draft.remaining == (p_res.remaining if is_complete else ZERO)
-            )
-        ):
+        target_due = p_res.due if is_complete else ZERO
+        target_advances_share = p_res.advances_share if is_complete else ZERO
+        target_remaining = p_res.remaining if is_complete else ZERO
+        target_carried_out = p_res.carried_out if is_complete else ZERO
+
+        can_reuse_existing = False
+        if existing_draft is not None:
+            existing_comps = {comp.kind: comp.amount for comp in existing_draft.components.all()}
+            if not existing_comps:
+                can_reuse_existing = existing_draft.kind == effective_kind
+            else:
+                can_reuse_existing = (
+                    existing_draft.kind == effective_kind
+                    and existing_draft.status == target_status
+                    and existing_draft.own_funds == p_res.own_funds
+                    and existing_draft.non_zakat_share == p_res.non_zakat_share
+                    and existing_draft.base == p_res.base
+                    and existing_draft.nisab == nisab_val
+                    and existing_draft.rate == zakat_rate
+                    and existing_draft.due == target_due
+                    and existing_draft.advances_share == target_advances_share
+                    and existing_draft.carried_in == p_res.carried_in
+                    and existing_draft.remaining == target_remaining
+                    and existing_draft.carried_out == target_carried_out
+                    and existing_comps.get(ZakatComponent.Kind.CAPITAL_END_OF_YEAR)
+                    == p_res.capital_end_of_year
+                    and existing_comps.get(ZakatComponent.Kind.RESULT_SHARE) == p_res.result_share
+                    and existing_comps.get(ZakatComponent.Kind.GROUP_INVESTMENTS)
+                    == group_investments
+                    and existing_comps.get(ZakatComponent.Kind.GROUP_RENT_ADVANCES)
+                    == group_rent_advances
+                )
+
+        if can_reuse_existing and existing_draft is not None:
             calc_obj = existing_draft
         else:
-            created_new_version = True
             prev_approved = (
                 ZakatCalculation.objects.filter(
                     person_id=pid,
@@ -562,8 +653,10 @@ def compute_fiscal_year_zakat(
                 person_id=pid,
                 fiscal_year=fiscal_year,
                 version=max_ver + 1,
-                kind=kind,
-                supersedes=prev_approved if kind == ZakatCalculation.Kind.CORRECTION else None,
+                kind=effective_kind,
+                supersedes=prev_approved
+                if effective_kind == ZakatCalculation.Kind.CORRECTION
+                else None,
                 created_by=actor,
             )
 
@@ -573,28 +666,27 @@ def compute_fiscal_year_zakat(
         calc_obj.base = p_res.base
         calc_obj.nisab = nisab_val
         calc_obj.rate = zakat_rate
-        calc_obj.due = p_res.due if is_complete else ZERO
-        calc_obj.advances_share = p_res.advances_share if is_complete else ZERO
+        calc_obj.due = target_due
+        calc_obj.advances_share = target_advances_share
         calc_obj.carried_in = p_res.carried_in
-        calc_obj.remaining = p_res.remaining if is_complete else ZERO
-        calc_obj.carried_out = p_res.carried_out if is_complete else ZERO
+        calc_obj.remaining = target_remaining
+        calc_obj.carried_out = target_carried_out
         calc_obj.rule_set_version = rule_version
         calc_obj.updated_by = actor
         calc_obj.save()
 
-        if created_new_version:
-            ZakatCalculation.objects.filter(
-                person_id=pid,
-                fiscal_year=fiscal_year,
-                status__in=[
-                    ZakatCalculation.Status.DRAFT,
-                    ZakatCalculation.Status.DRAFT_INCOMPLETE,
-                ],
-            ).exclude(pk=calc_obj.pk).update(
-                status=ZakatCalculation.Status.SUPERSEDED,
-                updated_by=actor,
-                updated_at=timezone.now(),
-            )
+        ZakatCalculation.objects.filter(
+            person_id=pid,
+            fiscal_year=fiscal_year,
+            status__in=[
+                ZakatCalculation.Status.DRAFT,
+                ZakatCalculation.Status.DRAFT_INCOMPLETE,
+            ],
+        ).exclude(pk=calc_obj.pk).update(
+            status=ZakatCalculation.Status.SUPERSEDED,
+            updated_by=actor,
+            updated_at=timezone.now(),
+        )
 
         if not calc_obj.components.exists():
             meta = source_meta[pid]
@@ -697,6 +789,37 @@ def approve_fiscal_year_zakat(
                 "لا يمكن اعتماد حساب الزكاة وهو في حالة 'مسودة غير مكتملة' "
                 "(تأكد من إدخال النصاب واعتماد ميزانيات كل الشركات الفرعية)."
             )
+
+    draft_calcs = [
+        c for c in latest_calcs.values() if c.status == ZakatCalculation.Status.DRAFT
+    ]
+    if draft_calcs:
+        zakat_rate = Decimal(str(get_rule("zakat_rate", fiscal_year.end_date).value))
+        nisab_val, _, _, _ = _resolve_nisab_for_year(fiscal_year)
+        active_subs = list(
+            Company.objects.filter(
+                type=Company.CompanyType.SUBSIDIARY,
+                is_active=True,
+                founded_on__lte=fiscal_year.end_date,
+            ).values_list("id", flat=True)
+        )
+        approved_sub_ids = set(
+            Budget.objects.filter(
+                subsidiary_id__in=active_subs,
+                fiscal_year=fiscal_year,
+                status=Budget.Status.APPROVED,
+            ).values_list("subsidiary_id", flat=True)
+        )
+        all_budgets_approved = bool(active_subs) and len(approved_sub_ids) == len(active_subs)
+        is_stale, stale_reason = _check_draft_staleness(
+            fiscal_year=fiscal_year,
+            latest_list=list(latest_calcs.values()),
+            nisab_val=nisab_val,
+            zakat_rate=zakat_rate,
+            all_budgets_approved=all_budgets_approved,
+        )
+        if is_stale:
+            raise ZakatApprovalError(stale_reason)
 
     next_year_num = fiscal_year.end_date.year + 1
     next_fy = FiscalYear.objects.filter(start_date=fiscal_year.end_date + timedelta(days=1)).first()

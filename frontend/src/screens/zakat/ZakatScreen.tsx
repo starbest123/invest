@@ -86,6 +86,14 @@ export interface ZakatScreenProps {
   setSelectedZakatCard: React.Dispatch<React.SetStateAction<any | null>>;
 }
 
+function formatRatePercentFallback(rawRate: unknown): string {
+  if (rawRate === null || rawRate === undefined || rawRate === "") return "";
+  const num = Number(rawRate);
+  if (!Number.isFinite(num) || num <= 0) return "";
+  const pct = Number((num * 100).toFixed(6));
+  return `${pct}%`;
+}
+
 function getLatestNonSupersededRows(rows: any[]): any[] {
   const byKey = new Map<string, any>();
   for (const row of rows) {
@@ -138,6 +146,7 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
   const [nisabInput, setNisabInput] = React.useState("");
   const [nisabErr, setNisabErr] = React.useState("");
   const [showAllYears, setShowAllYears] = React.useState(false);
+  const readinessSeqRef = React.useRef(0);
 
   const selectedFy = fiscalYears.find((fy) => String(fy.id) === zakatFyId);
 
@@ -151,35 +160,56 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
     }
   }, [token]);
 
-  const loadReadiness = React.useCallback(async () => {
-    if (!token || !zakatFyId) {
-      setReadiness(null);
-      return;
-    }
-    try {
-      const data = await apiFetch<any>(
-        `/api/zakat/readiness/?fiscal_year_id=${encodeURIComponent(zakatFyId)}`,
-        {},
-        token
-      );
-      if (data && !Array.isArray(data) && data.fiscal_year) {
-        setReadiness(data as ZakatReadinessData);
-        setNisabInput(data.nisab?.value ?? "");
-        setNisabErr("");
-      } else {
+  const loadReadiness = React.useCallback(
+    async (signal?: AbortSignal) => {
+      const seq = ++readinessSeqRef.current;
+      const requestedFyId = zakatFyId;
+      if (!token || !requestedFyId) {
         setReadiness(null);
+        setNisabInput("");
+        setNisabErr("");
+        return;
       }
-    } catch {
-      setReadiness(null);
-    }
-  }, [token, zakatFyId]);
+      try {
+        const data = await apiFetch<any>(
+          `/api/zakat/readiness/?fiscal_year_id=${encodeURIComponent(requestedFyId)}`,
+          signal ? { signal } : {},
+          token
+        );
+        if (signal?.aborted || seq !== readinessSeqRef.current) return;
+        if (
+          data &&
+          !Array.isArray(data) &&
+          data.fiscal_year &&
+          String(data.fiscal_year.id) === String(requestedFyId)
+        ) {
+          setReadiness(data as ZakatReadinessData);
+          setNisabInput(data.nisab?.value ?? "");
+          setNisabErr("");
+        } else {
+          setReadiness(null);
+          setNisabInput("");
+        }
+      } catch {
+        if (signal?.aborted || seq !== readinessSeqRef.current) return;
+        setReadiness(null);
+        setNisabInput("");
+      }
+    },
+    [token, zakatFyId]
+  );
 
   React.useEffect(() => {
     void loadAdvances();
   }, [loadAdvances]);
 
   React.useEffect(() => {
-    void loadReadiness();
+    const controller = new AbortController();
+    setReadiness(null);
+    setNisabInput("");
+    setNisabErr("");
+    void loadReadiness(controller.signal);
+    return () => controller.abort();
   }, [loadReadiness]);
 
   const latestAllRows = React.useMemo(() => getLatestNonSupersededRows(zakatList), [zakatList]);
@@ -189,9 +219,9 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
     [latestAllRows, selectedFy]
   );
 
-  // Keep selectedZakatCard aligned with the currently selected fiscal year
+  // Keep selectedZakatCard aligned with selected fiscal year unless inspecting all years
   React.useEffect(() => {
-    if (!selectedFy) return;
+    if (!selectedFy || showAllYears) return;
     if (latestRowsForFy.length === 0) {
       if (selectedZakatCard && selectedZakatCard.fiscal_year !== selectedFy.label) {
         setSelectedZakatCard(null);
@@ -204,25 +234,28 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
     if (!stillValid) {
       setSelectedZakatCard(latestRowsForFy[0]);
     }
-  }, [selectedFy, latestRowsForFy, selectedZakatCard, setSelectedZakatCard]);
+  }, [selectedFy, showAllYears, latestRowsForFy, selectedZakatCard, setSelectedZakatCard]);
+
+  const activeReadiness =
+    readiness && String(readiness.fiscal_year.id) === String(zakatFyId) ? readiness : null;
 
   // Fallback readiness metrics when readiness API is absent in minimal mocks
   const fallbackFyBudgets = selectedFy
     ? budgets.filter((b) => b.fiscal_year === selectedFy.label && b.status !== "superseded")
     : [];
   const fallbackActiveSubs = subsidiaries.filter((s) => s.is_active !== false);
-  const approvedBudgetsCount = readiness
-    ? readiness.approved_budgets_count
+  const approvedBudgetsCount = activeReadiness
+    ? activeReadiness.approved_budgets_count
     : fallbackFyBudgets.filter((b) => b.status === "approved").length;
-  const requiredBudgetsCount = readiness
-    ? readiness.required_budgets_count
+  const requiredBudgetsCount = activeReadiness
+    ? activeReadiness.required_budgets_count
     : fallbackActiveSubs.length || fallbackFyBudgets.length;
-  const allBudgetsApproved = readiness
-    ? readiness.all_budgets_approved
+  const allBudgetsApproved = activeReadiness
+    ? activeReadiness.all_budgets_approved
     : requiredBudgetsCount > 0 && approvedBudgetsCount >= requiredBudgetsCount;
 
-  const subsidiariesList: ZakatReadinessSubsidiary[] = readiness
-    ? readiness.subsidiaries
+  const subsidiariesList: ZakatReadinessSubsidiary[] = activeReadiness
+    ? activeReadiness.subsidiaries
     : fallbackActiveSubs.map((sub) => {
         const subBudget = fallbackFyBudgets.find(
           (b) => b.subsidiary_id === sub.id || b.subsidiary_name === sub.name
@@ -235,8 +268,8 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
         };
       });
 
-  const latestStatus: "not_calculated" | "draft_incomplete" | "draft" | "approved" = readiness
-    ? readiness.latest_status
+  const latestStatus: "not_calculated" | "draft_incomplete" | "draft" | "approved" = activeReadiness
+    ? activeReadiness.latest_status
     : latestRowsForFy.length === 0
       ? "not_calculated"
       : latestRowsForFy.some((z) => z.status === "draft_incomplete")
@@ -245,32 +278,42 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
           ? "approved"
           : "draft";
 
-  const activeRatePercent = readiness?.zakat_rate?.percent || "2.6%";
-  const activeNisabValue = readiness?.nisab?.value ?? latestRowsForFy[0]?.nisab ?? null;
-  const isNisabSet = readiness ? readiness.nisab.is_set : Boolean(activeNisabValue);
-  const missingRequirements = readiness?.missing_requirements ?? [];
+  const activeRatePercent =
+    activeReadiness?.zakat_rate?.percent || formatRatePercentFallback(latestRowsForFy[0]?.rate);
+  const activeNisabValue = activeReadiness?.nisab?.value ?? latestRowsForFy[0]?.nisab ?? null;
+  const isNisabSet = activeReadiness ? activeReadiness.nisab.is_set : Boolean(activeNisabValue);
+  const missingRequirements = activeReadiness?.missing_requirements ?? [];
+
+  const isYearApproved = latestStatus === "approved";
 
   const calcReasons = noFiscalYears
     ? ["لا توجد سنة تجارية معرّفة؛ أنشئها من «الاستيراد والترحيل»."]
-    : zakatFyId
-      ? []
-      : ["اختر السنة التجارية."];
+    : !zakatFyId
+      ? ["اختر السنة التجارية."]
+      : isYearApproved
+        ? ["زكاة هذه السنة معتمدة بالفعل."]
+        : [];
 
   const canApprove =
-    calcReasons.length === 0 &&
-    (readiness
-      ? readiness.can_approve
+    !noFiscalYears &&
+    Boolean(zakatFyId) &&
+    (activeReadiness
+      ? activeReadiness.can_approve
       : latestRowsForFy.length > 0 && latestStatus === "draft");
 
   const approveReasons = [
-    ...calcReasons,
-    ...(calcReasons.length === 0 && latestStatus === "not_calculated"
+    ...(noFiscalYears
+      ? ["لا توجد سنة تجارية معرّفة؛ أنشئها من «الاستيراد والترحيل»."]
+      : !zakatFyId
+        ? ["اختر السنة التجارية."]
+        : []),
+    ...(!noFiscalYears && zakatFyId && latestStatus === "not_calculated"
       ? ["لا توجد حسابات زكاة لهذه السنة؛ احسب الزكاة أولاً في الخطوة 2."]
       : []),
-    ...(calcReasons.length === 0 && latestStatus === "approved"
+    ...(!noFiscalYears && zakatFyId && isYearApproved
       ? ["زكاة هذه السنة معتمدة بالفعل."]
       : []),
-    ...(calcReasons.length === 0 && latestStatus === "draft_incomplete"
+    ...(!noFiscalYears && zakatFyId && latestStatus === "draft_incomplete"
       ? missingRequirements.length > 0
         ? [
             ...missingRequirements,
@@ -278,12 +321,17 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
           ]
         : ["أكمل النصاب واعتماد ميزانيات الفرعيات (مسودة غير مكتملة) ثم أعد حساب الزكاة قبل الاعتماد."]
       : []),
+    ...(!noFiscalYears && zakatFyId && latestStatus === "draft" && !canApprove
+      ? missingRequirements.length > 0
+        ? missingRequirements
+        : ["أعد حساب الزكاة لتحديث المسودة قبل الاعتماد."]
+      : []),
   ];
 
   // Fallback group summary computed from latestRowsForFy if readiness is unavailable
   const groupSummary = React.useMemo(() => {
-    if (readiness && readiness.group_summary.total_partners_count > 0) {
-      return readiness.group_summary;
+    if (activeReadiness && activeReadiness.group_summary.total_partners_count > 0) {
+      return activeReadiness.group_summary;
     }
     if (latestRowsForFy.length === 0) return null;
     const totalOwn = latestRowsForFy.reduce((acc, r) => acc + Number(r.own_funds || 0), 0);
@@ -317,13 +365,13 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
       eligible_partners_count: latestRowsForFy.filter((r) => Number(r.due || 0) > 0).length,
       total_partners_count: latestRowsForFy.length,
     };
-  }, [readiness, latestRowsForFy]);
+  }, [activeReadiness, latestRowsForFy]);
 
   const nisabSaveReasons = [
     ...calcReasons,
-    ...(nisabInput.trim() && Number(nisabInput) > 0
-      ? []
-      : ["أدخل قيمة موجبة لنصاب الزكاة."]),
+    ...(!isYearApproved && (!nisabInput.trim() || Number(nisabInput) <= 0)
+      ? ["أدخل قيمة موجبة لنصاب الزكاة."]
+      : []),
     ...(nisabErr ? [nisabErr] : []),
   ];
 
@@ -341,7 +389,7 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
       clearMessages();
       try {
         const effectiveFrom =
-          readiness?.nisab?.suggested_effective_from ||
+          activeReadiness?.nisab?.suggested_effective_from ||
           selectedFy?.start_date ||
           `${selectedFy?.label || new Date().getFullYear()}-01-01`;
         await apiFetch(
@@ -467,7 +515,7 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
                 </span>
                 {" · "}
                 <span>
-                  نسبة الزكاة: <strong>{activeRatePercent}</strong>
+                  نسبة الزكاة: <strong>{activeRatePercent || "—"}</strong>
                 </span>
               </div>
             </div>
@@ -488,8 +536,15 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
 
       {/* Shariah Alert with Dynamic Rate & Simplified Formula */}
       <div className="alert-info" role="note">
-        <strong>تنبيه شرعي:</strong> تُحسب الزكاة بنسبة <strong>{activeRatePercent}</strong> على
-        صافي وعاء كل شريك إذا بلغ النصاب الشرعي. ويمكن اختصار وعاء الشريك كالتالي:{" "}
+        <strong>تنبيه شرعي:</strong> تُحسب الزكاة{" "}
+        {activeRatePercent ? (
+          <>
+            بنسبة <strong>{activeRatePercent}</strong>
+          </>
+        ) : (
+          "وفق النسبة المعتمدة في الإعدادات"
+        )}{" "}
+        على صافي وعاء كل شريك إذا بلغ النصاب الشرعي. ويمكن اختصار وعاء الشريك كالتالي:{" "}
         <strong>وعاء الشريك = أمواله الخاصة × نسبة الجزء الزكوي في المجموعة</strong> (بعد خصم
         الاستثمارات الصافية وتسبيقات الإيجار)، وتُسوى التسبيقات والفوائض المرحّلة تلقائياً عند
         الاعتماد.
@@ -613,10 +668,11 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
               </button>
             </div>
             <SubmitReason id="zakat-nisab-reason" reasons={nisabSaveReasons} />
-            {readiness?.nisab?.is_set && readiness.nisab.effective_from && (
+            {activeReadiness?.nisab?.is_set && activeReadiness.nisab.effective_from && (
               <div className="muted" style={{ fontSize: "0.85rem", marginTop: "0.35rem" }}>
-                النصاب الساري حالياً: {formatDzd(readiness.nisab.value || 0)} (الإصدار{" "}
-                {readiness.nisab.version} · بتاريخ سريان {formatDate(readiness.nisab.effective_from)})
+                النصاب الساري حالياً: {formatDzd(activeReadiness.nisab.value || 0)} (الإصدار{" "}
+                {activeReadiness.nisab.version} · بتاريخ سريان{" "}
+                {formatDate(activeReadiness.nisab.effective_from)})
               </div>
             )}
           </div>
@@ -761,10 +817,10 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
                   1. الأموال الخاصة للشريك (رأس المال + حصة النتيجة)
                 </div>
                 <div className="card-value">{formatDzd(selectedZakatCard.own_funds)}</div>
-                {selectedZakatCard.capital_end_of_year !== undefined && (
+                {selectedZakatCard.capital_end_of_year != null && (
                   <div className="muted" style={{ fontSize: "0.85rem", marginTop: "0.25rem" }}>
                     رأس المال آخر السنة: {formatDzd(selectedZakatCard.capital_end_of_year)} + حصة
-                    النتيجة: {formatDzd(selectedZakatCard.result_share || 0)}
+                    النتيجة: {formatDzd(selectedZakatCard.result_share ?? 0)}
                   </div>
                 )}
               </div>
@@ -976,7 +1032,12 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
                       setSuccessMsg("تم تسجيل تسبيق الزكاة وتحديث بند تسبيقات الزكاة.");
                       const updated = await apiFetch<any[]>("/api/zakat/", {}, token);
                       setZakatList(updated);
-                      if (updated.length > 0) setSelectedZakatCard(updated[0]);
+                      const updatedLatest = getLatestNonSupersededRows(updated);
+                      const updatedForFy = selectedFy
+                        ? updatedLatest.filter((z) => z.fiscal_year === selectedFy.label)
+                        : updatedLatest;
+                      if (updatedForFy.length > 0) setSelectedZakatCard(updatedForFy[0]);
+                      else if (updatedLatest.length > 0) setSelectedZakatCard(updatedLatest[0]);
                       await Promise.all([loadAdvances(), loadReadiness()]);
                     } catch (err: any) {
                       setErrorMsg(err.message);

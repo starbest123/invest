@@ -30,11 +30,13 @@ from apps.distributions.services import (
     prepare_distribution,
     review_distribution,
 )
-from apps.zakat.models import ZakatCalculation
+from apps.zakat.exceptions import ZakatApprovalError, ZakatValidationError
+from apps.zakat.models import ZakatCalculation, ZakatCarryover
 from apps.zakat.services import (
     approve_fiscal_year_zakat,
     compute_fiscal_year_zakat,
     get_fiscal_year_zakat_readiness,
+    record_zakat_advance,
 )
 
 User = get_user_model()
@@ -421,4 +423,164 @@ class TestZakatReadinessAndWorkflowAPI:
         readiness3 = client.get(f"/api/zakat/readiness/?fiscal_year_id={fy_2026.pk}").data  # type: ignore[attr-defined]
         assert readiness3["latest_status"] == "approved"
         assert readiness3["can_approve"] is False
+
+    def test_approved_year_blocks_original_recompute_and_preserves_correction_supersedes(
+        self,
+        workflow_setup: dict[str, object],
+    ) -> None:
+        """Critical #1: approved year rejects original recompute; correction draft keeps supersedes."""
+        admin_user = workflow_setup["admin_user"]
+        fy_2026 = workflow_setup["fy_2026"]
+        client = APIClient()
+        client.force_authenticate(user=admin_user)
+
+        _approve_2026_budget_and_distribution(workflow_setup)
+        set_rule(
+            key="nisab",
+            value="600000.00",
+            effective_from=date(2026, 1, 1),
+            created_by=admin_user,
+        )
+        v1_calcs = compute_fiscal_year_zakat(fiscal_year=fy_2026, actor=admin_user)  # type: ignore[arg-type]
+        approve_fiscal_year_zakat(fiscal_year=fy_2026, actor=admin_user)  # type: ignore[arg-type]
+
+        # Recomputing an already-approved year with ORIGINAL must be rejected
+        with pytest.raises(ZakatValidationError):
+            compute_fiscal_year_zakat(fiscal_year=fy_2026, actor=admin_user)  # type: ignore[arg-type]
+        r_recalc = client.post("/api/zakat/", {"fiscal_year_id": fy_2026.pk}, format="json")  # type: ignore[attr-defined]
+        assert r_recalc.status_code == 400
+
+        # If a CORRECTION draft exists, calling POST /api/zakat/ preserves CORRECTION + supersedes=v1
+        corr_v2 = compute_fiscal_year_zakat(
+            fiscal_year=fy_2026,  # type: ignore[arg-type]
+            kind=ZakatCalculation.Kind.CORRECTION,
+            actor=admin_user,
+        )
+        assert all(c.kind == ZakatCalculation.Kind.CORRECTION and c.supersedes_id is not None for c in corr_v2)
+
+        set_rule(
+            key="nisab",
+            value="500000.00",
+            effective_from=date(2026, 1, 1),
+            created_by=admin_user,
+        )
+        r_corr_recalc = client.post("/api/zakat/", {"fiscal_year_id": fy_2026.pk}, format="json")  # type: ignore[attr-defined]
+        assert r_corr_recalc.status_code == 200
+
+        v1_ids = {c.pk for c in v1_calcs}
+        v3_calcs = list(
+            ZakatCalculation.objects.filter(
+                fiscal_year=fy_2026,  # type: ignore[arg-type]
+                status=ZakatCalculation.Status.DRAFT,
+            )
+        )
+        assert len(v3_calcs) == 2
+        assert all(c.kind == ZakatCalculation.Kind.CORRECTION for c in v3_calcs)
+        assert all(c.supersedes_id in v1_ids for c in v3_calcs)
+
+        approve_fiscal_year_zakat(fiscal_year=fy_2026, actor=admin_user)  # type: ignore[arg-type]
+        for old_v1 in v1_calcs:
+            old_v1.refresh_from_db()
+            assert old_v1.status == ZakatCalculation.Status.SUPERSEDED
+
+    def test_stale_draft_after_advance_or_nisab_change_blocks_approval_and_creates_new_version(
+        self,
+        workflow_setup: dict[str, object],
+    ) -> None:
+        """Important #1 & #2: post-calculation advance or Nisab change invalidates draft until recomputed."""
+        admin_user = workflow_setup["admin_user"]
+        fy_2026 = workflow_setup["fy_2026"]
+        sub: Company = workflow_setup["sub"]  # type: ignore[assignment]
+        person_x = workflow_setup["person_x"]
+
+        _approve_2026_budget_and_distribution(workflow_setup)
+        set_rule(
+            key="nisab",
+            value="600000.00",
+            effective_from=date(2026, 1, 1),
+            created_by=admin_user,
+        )
+        v1 = compute_fiscal_year_zakat(fiscal_year=fy_2026, actor=admin_user)  # type: ignore[arg-type]
+        v1_x = next(c for c in v1 if c.person_id == person_x.pk)  # type: ignore[attr-defined]
+
+        # Record a mid-year ZakatAdvance AFTER v1 draft was computed
+        record_zakat_advance(
+            fiscal_year=fy_2026,  # type: ignore[arg-type]
+            payer_subsidiary=sub,
+            amount=Decimal("25000.00"),
+            paid_on=date(2026, 7, 1),
+            actor=admin_user,
+        )
+        readiness_stale = get_fiscal_year_zakat_readiness(fiscal_year=fy_2026)  # type: ignore[arg-type]
+        assert readiness_stale["can_approve"] is False
+        assert any("أعد حساب الزكاة" in msg for msg in readiness_stale["missing_requirements"])
+
+        with pytest.raises(ZakatApprovalError):
+            approve_fiscal_year_zakat(fiscal_year=fy_2026, actor=admin_user)  # type: ignore[arg-type]
+
+        # Recompute creates v2 with advance allocated and supersedes v1
+        v2 = compute_fiscal_year_zakat(fiscal_year=fy_2026, actor=admin_user)  # type: ignore[arg-type]
+        v2_x = next(c for c in v2 if c.person_id == person_x.pk)  # type: ignore[attr-defined]
+        assert v2_x.version == 2
+        assert v2_x.advances_share == Decimal("25000.00")
+        assert v2_x.carried_out == Decimal("4720.00")
+        v1_x.refresh_from_db()
+        assert v1_x.status == ZakatCalculation.Status.SUPERSEDED
+
+        # Add a second advance while remaining is already 0 -> MUST create v3 (not mutate v2 in place)
+        record_zakat_advance(
+            fiscal_year=fy_2026,  # type: ignore[arg-type]
+            payer_subsidiary=sub,
+            amount=Decimal("1000.00"),
+            paid_on=date(2026, 8, 1),
+            actor=admin_user,
+        )
+        v3 = compute_fiscal_year_zakat(fiscal_year=fy_2026, actor=admin_user)  # type: ignore[arg-type]
+        v3_x = next(c for c in v3 if c.person_id == person_x.pk)  # type: ignore[attr-defined]
+        assert v3_x.version == 3
+        assert v3_x.advances_share == Decimal("26000.00")
+        assert v3_x.carried_out == Decimal("5720.00")
+        v2_x.refresh_from_db()
+        assert v2_x.status == ZakatCalculation.Status.SUPERSEDED
+        assert v2_x.advances_share == Decimal("25000.00")
+
+        # Now readiness allows approval and approve succeeds
+        readiness_ok = get_fiscal_year_zakat_readiness(fiscal_year=fy_2026)  # type: ignore[arg-type]
+        assert readiness_ok["can_approve"] is True
+        approve_fiscal_year_zakat(fiscal_year=fy_2026, actor=admin_user)  # type: ignore[arg-type]
+        assert ZakatCarryover.objects.filter(person=person_x, from_year=fy_2026).count() == 1
+
+    def test_missing_components_return_none_instead_of_zero(
+        self,
+        workflow_setup: dict[str, object],
+    ) -> None:
+        """Imported calculations without ZakatComponent rows must return None for capital/result."""
+        admin_user = workflow_setup["admin_user"]
+        fy_2026 = workflow_setup["fy_2026"]
+        person_x = workflow_setup["person_x"]
+
+        ZakatCalculation.objects.create(
+            person=person_x,  # type: ignore[arg-type]
+            fiscal_year=fy_2026,  # type: ignore[arg-type]
+            version=1,
+            status=ZakatCalculation.Status.APPROVED,
+            own_funds=Decimal("500000.00"),
+            non_zakat_share=Decimal("100000.00"),
+            base=Decimal("400000.00"),
+            nisab=Decimal("300000.00"),
+            rate=Decimal("0.02600000"),
+            due=Decimal("10400.00"),
+            remaining=Decimal("10400.00"),
+            created_by=admin_user,  # type: ignore[arg-type]
+            updated_by=admin_user,  # type: ignore[arg-type]
+        )
+
+        client = APIClient()
+        client.force_authenticate(user=admin_user)
+        resp = client.get("/api/zakat/")
+        assert resp.status_code == 200
+        assert len(resp.data) == 1
+        assert resp.data[0]["capital_end_of_year"] is None
+        assert resp.data[0]["result_share"] is None
+
 
