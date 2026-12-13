@@ -210,7 +210,12 @@ def get_company_archive_readiness(*, company: Company) -> dict[str, Any]:
 
     assets_summary: list[dict[str, Any]] = []
     assets_total_net = Decimal("0.00")
-    for a in Asset.objects.filter(subsidiary=company).order_by("id"):
+    assets_qs = (
+        Asset.objects.filter(subsidiary=company)
+        .prefetch_related("depreciation_entries__fiscal_year", "valuations__fiscal_year")
+        .order_by("id")
+    )
+    for a in assets_qs:
         if a.approved_by_id is None:
             blockers.append(
                 {
@@ -221,7 +226,12 @@ def get_company_archive_readiness(*, company: Company) -> dict[str, Any]:
                 }
             )
         if latest_fy is not None:
-            dep_row = compute_asset_state_for_year(asset=a, fiscal_year=latest_fy)
+            dep_row = compute_asset_state_for_year(
+                asset=a,
+                fiscal_year=latest_fy,
+                locked_entries_cache=list(a.depreciation_entries.all()),
+                valuations_cache=list(a.valuations.all()),
+            )
             net_val = round_money(dep_row.net_after)
         elif a.valuation_method == Asset.ValuationMethod.MARKET_VALUE or not a.useful_life_years:
             net_val = round_money(a.original_value)

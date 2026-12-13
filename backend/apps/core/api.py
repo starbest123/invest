@@ -877,8 +877,8 @@ def assets_view(request: Request) -> Response:
         fy_id_param = request.query_params.get("fiscal_year_id")
         fy_label_param = request.query_params.get("fiscal_year")
         target_fy: FiscalYear | None = None
-        if fy_id_param:
-            target_fy = FiscalYear.objects.filter(pk=fy_id_param).first()
+        if fy_id_param and str(fy_id_param).strip().isdigit():
+            target_fy = FiscalYear.objects.filter(pk=int(str(fy_id_param).strip())).first()
         elif fy_label_param:
             target_fy = FiscalYear.objects.filter(label=str(fy_label_param).strip()).first()
         if target_fy is None:
@@ -923,11 +923,12 @@ def assets_view(request: Request) -> Response:
                 )
                 is_year_locked = target_fy.pk in locked_fy_ids
                 if a.valuation_method == Asset.ValuationMethod.MARKET_VALUE:
-                    _, needs_valuation, current_note = resolve_asset_market_valuation(
+                    _, raw_needs_valuation, current_note = resolve_asset_market_valuation(
                         asset=a,
                         fiscal_year=target_fy,
                         valuations_cache=valuations_list,
                     )
+                    needs_valuation = False if is_year_locked else raw_needs_valuation
                 else:
                     needs_valuation = False
                     current_note = ""

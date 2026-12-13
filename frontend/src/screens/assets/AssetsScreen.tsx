@@ -76,6 +76,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
 }) => {
   const [addDrawerOpen, setAddDrawerOpen] = useState(false);
   const [addMethod, setAddMethod] = useState<"depreciation" | "market_value">("depreciation");
+  const [addError, setAddError] = useState("");
   const [assetLifeError, setAssetLifeError] = useState("");
   const [assetNameError, setAssetNameError] = useState("");
   const [assetValueError, setAssetValueError] = useState("");
@@ -86,6 +87,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
   const [editLife, setEditLife] = useState("");
   const [editLifeError, setEditLifeError] = useState("");
   const [editReason, setEditReason] = useState("");
+  const [editError, setEditError] = useState("");
 
   // Yearly market valuation modal state
   const [valuationAsset, setValuationAsset] = useState<any | null>(null);
@@ -93,6 +95,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
   const [valAmount, setValAmount] = useState("");
   const [valAmountError, setValAmountError] = useState("");
   const [valNote, setValNote] = useState("");
+  const [valError, setValError] = useState("");
 
   const buildAssetsUrl = () =>
     globalFyLabel ? `/api/assets/?fiscal_year=${encodeURIComponent(globalFyLabel)}` : "/api/assets/";
@@ -124,6 +127,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
     setEditLife(asset.useful_life_years ? String(asset.useful_life_years) : "");
     setEditLifeError("");
     setEditReason("");
+    setEditError("");
   };
 
   const getAvailableFiscalYearsForModal = (asset: any) => {
@@ -151,6 +155,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
   const openValuationModal = (asset: any) => {
     clearMessages();
     setValuationAsset(asset);
+    setValError("");
     const availableFys = getAvailableFiscalYearsForModal(asset);
     const preferredFy =
       availableFys.find((f) => String(f.id) === String(asset.fiscal_year_id)) ||
@@ -195,6 +200,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
           onClick={() => {
             clearMessages();
             setAddMethod("depreciation");
+            setAddError("");
             setAddDrawerOpen(true);
           }}
         >
@@ -237,6 +243,11 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
         onClose={() => setAddDrawerOpen(false)}
         title="إدخال أصل جديد"
       >
+        {addError && (
+          <div className="alert-error" role="alert" style={{ marginBottom: "0.75rem" }}>
+            {addError}
+          </div>
+        )}
         <div className="form-row">
           <div className="form-field">
             <label htmlFor="asset-sub">الشركة المالكة</label>
@@ -396,9 +407,11 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                   setSuccessMsg("تم إدخال الأصل بنجاح.");
                   setAssetName("");
                   setAssetNameError("");
+                  setAddError("");
                   setAddDrawerOpen(false);
                   await reloadAssets();
                 } catch (err: any) {
+                  setAddError(err.message);
                   setErrorMsg(err.message);
                 }
               })
@@ -454,6 +467,11 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
       >
         {editingAsset && (
           <div>
+            {editError && (
+              <div className="alert-error" role="alert" style={{ marginBottom: "0.75rem" }}>
+                {editError}
+              </div>
+            )}
             <div className="alert-info" style={{ marginBottom: "0.75rem" }}>
               <strong>{editingAsset.name}</strong> ({editingAsset.subsidiary_name}) — القيمة
               الأصلية {formatDzd(editingAsset.original_value)} · تاريخ الشراء{" "}
@@ -542,9 +560,11 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                         token
                       );
                       setSuccessMsg("تم تحديث خصائص الأصل بنجاح.");
+                      setEditError("");
                       setEditingAsset(null);
                       await reloadAssets();
                     } catch (err: any) {
+                      setEditError(err.message);
                       setErrorMsg(err.message);
                     }
                   })
@@ -592,6 +612,12 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                 ✕
               </button>
             </div>
+
+            {valError && (
+              <div className="alert-error" role="alert" style={{ marginTop: "0.75rem" }}>
+                {valError}
+              </div>
+            )}
 
             <div className="form-row" style={{ marginTop: "0.75rem" }}>
               <div className="form-field">
@@ -675,6 +701,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                         token
                       );
                       setSuccessMsg("تم حفظ القيمة السوقية للأصل بنجاح.");
+                      setValError("");
                       const freshList = await reloadAssets();
                       const updatedRow = freshList.find((r) => r.id === valuationAsset.id);
                       if (updatedRow) {
@@ -683,6 +710,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                         setValuationAsset(null);
                       }
                     } catch (err: any) {
+                      setValError(err.message);
                       setErrorMsg(err.message);
                     }
                   })
@@ -842,7 +870,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                   )}
                 </td>
                 <td data-label="قسط السنة">
-                  {isMarket ? (
+                  {isMarket && Number(a.year_depreciation || 0) === 0 ? (
                     <span className="muted">—</span>
                   ) : (
                     formatDzd(a.year_depreciation ?? "0.00")
@@ -850,7 +878,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                 </td>
                 <td data-label="القيمة الصافية">
                   <strong>{formatDzd(a.net_value ?? a.original_value)}</strong>
-                  {isMarket && a.needs_valuation && (
+                  {isMarket && a.needs_valuation && !a.is_year_locked && (
                     <div
                       style={{
                         fontSize: "0.74rem",

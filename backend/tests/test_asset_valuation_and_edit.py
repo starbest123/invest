@@ -687,3 +687,126 @@ def test_api_put_market_valuation_permissions_and_lock(
         format="json",
     )
     assert locked_res.status_code == 400
+
+
+@pytest.mark.django_db
+def test_fix_locked_market_value_switched_to_depreciation_uses_carrying_basis(
+    asset_edit_setup: dict[str, object],
+) -> None:
+    """Finding #1: Switching a locked market_value asset to depreciation amortizes from locked net_after to 0.00."""
+    sub: Company = asset_edit_setup["sub"]  # type: ignore[assignment]
+    admin = asset_edit_setup["admin_user"]
+    fys = asset_edit_setup["fys"]
+
+    asset = create_asset(
+        subsidiary=sub,
+        category="العتاد والتجهيزات",
+        name="CNC محوّل",
+        original_value=Decimal("1320000.00"),
+        acquired_on=date(2022, 1, 1),
+        valuation_method=Asset.ValuationMethod.MARKET_VALUE,
+        entered_by=admin,
+    )
+    approve_asset(asset=asset, approved_by=admin)
+    set_asset_market_valuation(
+        asset=asset,
+        fiscal_year=fys[2026],
+        market_value=Decimal("1100000.00"),
+        actor=admin,
+    )
+    generate_depreciation_entries_for_year(
+        subsidiary=sub,
+        fiscal_year=fys[2026],
+        budget_id=2026,
+        actor=admin,
+    )
+
+    # Switch to 10-year linear depreciation (2022..2031 -> 5 remaining years 2027..2031 = 220,000/yr)
+    update_asset(
+        asset=asset,
+        actor=admin,
+        valuation_method=Asset.ValuationMethod.DEPRECIATION,
+        useful_life_years=10,
+    )
+    s_2027 = compute_asset_state_for_year(asset=asset, fiscal_year=fys[2027])
+    assert s_2027.amount == Decimal("220000.00")
+    assert s_2027.net_after == Decimal("880000.00")
+
+    s_2031 = compute_asset_state_for_year(asset=asset, fiscal_year=fys[2031])
+    assert s_2031.amount == Decimal("220000.00")
+    assert s_2031.net_after == Decimal("0.00")
+
+    # Also verify 0.00 locked market_value does not resurrect back to original_value
+    zero_asset = create_asset(
+        subsidiary=sub,
+        category="العتاد والتجهيزات",
+        name="آلة صفرية",
+        original_value=Decimal("500000.00"),
+        acquired_on=date(2024, 1, 1),
+        valuation_method=Asset.ValuationMethod.MARKET_VALUE,
+        entered_by=admin,
+    )
+    approve_asset(asset=zero_asset, approved_by=admin)
+    set_asset_market_valuation(
+        asset=zero_asset,
+        fiscal_year=fys[2026],
+        market_value=Decimal("0.00"),
+        actor=admin,
+    )
+    generate_depreciation_entries_for_year(
+        subsidiary=sub,
+        fiscal_year=fys[2026],
+        budget_id=2026,
+        actor=admin,
+    )
+    update_asset(
+        asset=zero_asset,
+        actor=admin,
+        valuation_method=Asset.ValuationMethod.DEPRECIATION,
+        useful_life_years=10,
+    )
+    s_zero_2027 = compute_asset_state_for_year(asset=zero_asset, fiscal_year=fys[2027])
+    assert s_zero_2027.amount == Decimal("0.00")
+    assert s_zero_2027.net_after == Decimal("0.00")
+
+
+@pytest.mark.django_db
+def test_fix_api_invalid_fiscal_year_id_and_locked_needs_valuation(
+    api_auth_setup: dict[str, object],
+) -> None:
+    """Findings #2 & #3: Invalid fiscal_year_id does not 500; locked year sets needs_valuation=False."""
+    from rest_framework.test import APIClient
+
+    client = APIClient()
+    client.force_authenticate(user=api_auth_setup["admin"])  # type: ignore[arg-type]
+    sub_a: Company = api_auth_setup["sub_a"]  # type: ignore[assignment]
+    fy_2026 = api_auth_setup["fy_2026"]
+
+    # Finding #2: Non-numeric fiscal_year_id falls back gracefully (200, not 500)
+    res_bad = client.get("/api/assets/?fiscal_year_id=abc")
+    assert res_bad.status_code == 200
+
+    # Finding #3: Unvalued market asset locked in 2026 must report needs_valuation=False
+    create_res = client.post(
+        "/api/assets/",
+        {
+            "subsidiary_id": sub_a.pk,
+            "category": "العتاد والتجهيزات",
+            "name": "آلة مقفلة",
+            "original_value": "400000.00",
+            "acquired_on": "2024-01-01",
+            "valuation_method": "market_value",
+        },
+        format="json",
+    )
+    asset_id = create_res.data["id"]
+    generate_depreciation_entries_for_year(
+        subsidiary=sub_a,
+        fiscal_year=fy_2026,  # type: ignore[arg-type]
+        budget_id=2026,
+        actor=api_auth_setup["admin"],
+    )
+    list_res = client.get(f"/api/assets/?fiscal_year_id={fy_2026.pk}")  # type: ignore[attr-defined]
+    row = next(r for r in list_res.data if r["id"] == asset_id)
+    assert row["is_year_locked"] is True
+    assert row["needs_valuation"] is False

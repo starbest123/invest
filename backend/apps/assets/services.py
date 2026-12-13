@@ -377,11 +377,11 @@ def _compute_prospective_depreciation_for_year(
     )
     remaining_val = round_money(last_locked.net_after)
     base_acc = round_money(last_locked.accumulated_after)
-    val = round_money(asset.original_value)
+    carrying_basis = round_money(base_acc + remaining_val)
 
     if end_of_life < remaining_start or remaining_val <= ZERO or year_start > end_of_life:
-        final_acc = round_money(base_acc + remaining_val) if year_end >= end_of_life else base_acc
-        final_net = round_money(val - final_acc)
+        final_acc = carrying_basis if year_end >= end_of_life else base_acc
+        final_net = round_money(carrying_basis - final_acc)
         return YearlyDepreciationRow(
             year_label=year_label,
             days_counted=0,
@@ -397,7 +397,7 @@ def _compute_prospective_depreciation_for_year(
         if as_of < remaining_start:
             return base_acc, 0
         if as_of >= end_of_life:
-            return round_money(base_acc + remaining_val), total_rem_days
+            return carrying_basis, total_rem_days
         elapsed = (as_of - remaining_start).days + 1
         frac = min(_year_fraction_between(remaining_start, as_of), total_rem_years)
         prosp = round_money(
@@ -411,7 +411,7 @@ def _compute_prospective_depreciation_for_year(
     acc_after, days_after = _acc_at(year_end)
     days_counted = max(0, days_after - days_before)
     amount = round_money(acc_after - acc_before)
-    net_after = round_money(val - acc_after)
+    net_after = round_money(carrying_basis - acc_after)
     return YearlyDepreciationRow(
         year_label=year_label,
         days_counted=days_counted,
@@ -616,14 +616,23 @@ def get_subsidiary_net_investments_by_category(
     categories_rule = get_rule("asset_categories", fiscal_year.end_date)
     totals: dict[str, Decimal] = {cat: ZERO for cat in categories_rule.value}
 
-    assets = Asset.objects.filter(
-        subsidiary=subsidiary,
-        approved_by__isnull=False,
-        acquired_on__lte=fiscal_year.end_date,
-    ).order_by("id")
+    assets = (
+        Asset.objects.filter(
+            subsidiary=subsidiary,
+            approved_by__isnull=False,
+            acquired_on__lte=fiscal_year.end_date,
+        )
+        .prefetch_related("depreciation_entries__fiscal_year", "valuations__fiscal_year")
+        .order_by("id")
+    )
 
     for asset in assets:
-        state = compute_asset_state_for_year(asset=asset, fiscal_year=fiscal_year)
+        state = compute_asset_state_for_year(
+            asset=asset,
+            fiscal_year=fiscal_year,
+            locked_entries_cache=list(asset.depreciation_entries.all()),
+            valuations_cache=list(asset.valuations.all()),
+        )
         totals[asset.category] = round_money(totals.get(asset.category, ZERO) + state.net_after)
 
     return totals
@@ -643,20 +652,25 @@ def generate_depreciation_entries_for_year(
             subsidiary=subsidiary,
             approved_by__isnull=False,
             acquired_on__lte=fiscal_year.end_date,
-        ).order_by("id")
+        )
+        .prefetch_related("depreciation_entries__fiscal_year", "valuations__fiscal_year")
+        .order_by("id")
     )
 
     entries: list[DepreciationEntry] = []
     for asset in assets:
-        existing = DepreciationEntry.objects.filter(
-            asset=asset,
-            fiscal_year=fiscal_year,
-        ).first()
+        locked_entries = list(asset.depreciation_entries.all())
+        existing = next((e for e in locked_entries if e.fiscal_year_id == fiscal_year.pk), None)
         if existing is not None:
             entries.append(existing)
             continue
 
-        row = compute_asset_state_for_year(asset=asset, fiscal_year=fiscal_year)
+        row = compute_asset_state_for_year(
+            asset=asset,
+            fiscal_year=fiscal_year,
+            locked_entries_cache=locked_entries,
+            valuations_cache=list(asset.valuations.all()),
+        )
         entry = DepreciationEntry.objects.create(
             asset=asset,
             fiscal_year=fiscal_year,

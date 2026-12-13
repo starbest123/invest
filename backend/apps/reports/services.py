@@ -865,12 +865,21 @@ def generate_report_data(
                 if fiscal_year_id
                 else FiscalYear.objects.order_by("-start_date").first()
             )
-            assets_qs = Asset.objects.select_related("subsidiary").order_by("id")
+            assets_qs = (
+                Asset.objects.select_related("subsidiary")
+                .prefetch_related("depreciation_entries__fiscal_year", "valuations__fiscal_year")
+                .order_by("id")
+            )
             if company_id:
                 assets_qs = assets_qs.filter(subsidiary_id=company_id)
             for a in assets_qs:
                 if target_fy is not None:
-                    state = compute_asset_state_for_year(asset=a, fiscal_year=target_fy)
+                    state = compute_asset_state_for_year(
+                        asset=a,
+                        fiscal_year=target_fy,
+                        locked_entries_cache=list(a.depreciation_entries.all()),
+                        valuations_cache=list(a.valuations.all()),
+                    )
                     fy_label = target_fy.label
                     dep_amt = state.amount
                     acc_after = state.accumulated_after

@@ -392,4 +392,78 @@ describe("Phase 4 — Assets, Loans, and Zakat UX", () => {
     );
     vi.unstubAllGlobals();
   });
+
+  it("AssetsScreen surfaces server errors inside Edit Drawer and hides needs_valuation on locked years", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ detail: "لا يمكن تقليص مدة الاهتلاك." }), { status: 400 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const lockedMktRow = {
+      id: 3,
+      subsidiary_id: 4,
+      subsidiary_name: "KDS",
+      subsidiary_is_active: true,
+      category: "العتاد والتجهيزات",
+      name: "آلة مقفلة",
+      original_value: "500000.00",
+      acquired_on: "2024-01-01",
+      valuation_method: "market_value",
+      useful_life_years: null,
+      is_approved: true,
+      fiscal_year_id: 10,
+      fiscal_year_label: "2026",
+      is_year_locked: true,
+      needs_valuation: true,
+      year_depreciation: "30000.00",
+      net_value: "470000.00",
+      schedule: [],
+      valuations: [],
+    };
+
+    render(
+      <AssetsScreen
+        guard={makeGuard()}
+        assets={[lockedMktRow]}
+        setAssets={vi.fn()}
+        assetSubId="4"
+        setAssetSubId={vi.fn()}
+        assetCat="العتاد والتجهيزات"
+        setAssetCat={vi.fn()}
+        assetName=""
+        setAssetName={vi.fn()}
+        assetValue=""
+        setAssetValue={vi.fn()}
+        assetDate=""
+        setAssetDate={vi.fn()}
+        assetLife="4"
+        setAssetLife={vi.fn()}
+        subsidiaries={[{ id: 4, name: "KDS" }]}
+        fiscalYears={[{ id: 10, label: "2026" }]}
+        globalFyLabel="2026"
+        clearMessages={vi.fn()}
+        token="tok"
+        setSuccessMsg={vi.fn()}
+        setErrorMsg={vi.fn()}
+        selectedAssetSchedule={null}
+        setSelectedAssetSchedule={vi.fn()}
+        isAdmin={true}
+      />
+    );
+
+    // Locked year must NOT display unvalued warning and MUST show historical depreciation if > 0
+    expect(screen.queryByText("لم يُقيَّم لـ 2026")).not.toBeInTheDocument();
+    expect(screen.getByText("30,000.00 د.ج")).toBeInTheDocument();
+
+    // Server error inside Edit Drawer renders visibly inside the dialog
+    fireEvent.click(screen.getByRole("button", { name: "تعديل" }));
+    const editDialog = screen.getByRole("dialog", { name: "تعديل خصائص الأصل" });
+    fireEvent.click(within(editDialog).getByRole("button", { name: "حفظ التعديلات" }));
+    await waitFor(() =>
+      expect(within(editDialog).getByRole("alert")).toHaveTextContent(
+        "لا يمكن تقليص مدة الاهتلاك."
+      )
+    );
+    vi.unstubAllGlobals();
+  });
 });
