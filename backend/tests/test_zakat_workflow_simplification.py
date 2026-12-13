@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 from django.contrib.auth import get_user_model
+from rest_framework.test import APIClient
 
 from apps.assets.services import approve_asset, create_asset
 from apps.budgets.services import (
@@ -328,3 +329,96 @@ class TestZakatWorkflowReadinessService:
         assert summary["total_due"] == "20280.00"
         assert summary["eligible_partners_count"] == 1
         assert summary["total_partners_count"] == 2
+
+
+@pytest.mark.django_db
+class TestZakatReadinessAndWorkflowAPI:
+    """Task 2: readiness endpoint and latest-version filtered zakat list API."""
+
+    def test_readiness_endpoint_requires_fiscal_year_id_and_returns_snapshot(
+        self,
+        workflow_setup: dict[str, object],
+    ) -> None:
+        admin_user = workflow_setup["admin_user"]
+        fy_2026 = workflow_setup["fy_2026"]
+        client = APIClient()
+        client.force_authenticate(user=admin_user)
+
+        r_missing = client.get("/api/zakat/readiness/")
+        assert r_missing.status_code == 400
+
+        r_ok = client.get(f"/api/zakat/readiness/?fiscal_year_id={fy_2026.pk}")  # type: ignore[attr-defined]
+        assert r_ok.status_code == 200
+        assert r_ok.data["fiscal_year"]["label"] == "2026"
+        assert r_ok.data["nisab"]["is_set"] is False
+        assert r_ok.data["nisab"]["suggested_effective_from"] == "2026-01-01"
+        assert r_ok.data["zakat_rate"]["percent"] == "2.6%"
+        assert len(r_ok.data["subsidiaries"]) == 1
+        assert r_ok.data["subsidiaries"][0]["budget_status"] == "missing"
+        assert len(r_ok.data["missing_requirements"]) == 2
+
+    def test_end_to_end_recompute_via_api_filters_superseded_and_approves(
+        self,
+        workflow_setup: dict[str, object],
+    ) -> None:
+        admin_user = workflow_setup["admin_user"]
+        fy_2026 = workflow_setup["fy_2026"]
+        client = APIClient()
+        client.force_authenticate(user=admin_user)
+
+        # 1. Compute before prerequisites -> v1 draft_incomplete
+        r_calc1 = client.post("/api/zakat/", {"fiscal_year_id": fy_2026.pk}, format="json")  # type: ignore[attr-defined]
+        assert r_calc1.status_code == 200
+        assert r_calc1.data["status"] == "draft_incomplete"
+
+        # 2. Approve budget + set Nisab via /api/settings/ using readiness suggested_effective_from
+        _approve_2026_budget_and_distribution(workflow_setup)
+        readiness1 = client.get(f"/api/zakat/readiness/?fiscal_year_id={fy_2026.pk}").data  # type: ignore[attr-defined]
+        r_nisab = client.post(
+            "/api/settings/",
+            {
+                "key": "nisab",
+                "value": "600000.00",
+                "effective_from": readiness1["nisab"]["suggested_effective_from"],
+                "reason": "تحديد نصاب 2026 من شاشة الزكاة",
+            },
+            format="json",
+        )
+        assert r_nisab.status_code == 201
+
+        # 3. Recompute -> v2 draft; v1 superseded and excluded from default GET /api/zakat/
+        r_calc2 = client.post("/api/zakat/", {"fiscal_year_id": fy_2026.pk}, format="json")  # type: ignore[attr-defined]
+        assert r_calc2.status_code == 200
+        assert r_calc2.data["status"] == "draft"
+
+        r_list = client.get("/api/zakat/")
+        assert r_list.status_code == 200
+        assert len(r_list.data) == 2
+        assert all(row["version"] == 2 and row["status"] == "draft" for row in r_list.data)
+        by_name = {row["person_name"]: row for row in r_list.data}
+        assert by_name["الشريك أ"]["rate"] == "0.02600000"
+        assert by_name["الشريك أ"]["capital_end_of_year"] == "1000000.00"
+        assert by_name["الشريك أ"]["result_share"] == "200000.00"
+
+        # include_superseded=true returns historical versions too
+        r_all = client.get("/api/zakat/?include_superseded=true")
+        assert r_all.status_code == 200
+        assert len(r_all.data) == 4
+        assert sum(1 for row in r_all.data if row["status"] == "superseded") == 2
+
+        # 4. Readiness reports can_approve=True and approve endpoint succeeds
+        readiness2 = client.get(f"/api/zakat/readiness/?fiscal_year_id={fy_2026.pk}").data  # type: ignore[attr-defined]
+        assert readiness2["latest_status"] == "draft"
+        assert readiness2["can_approve"] is True
+        assert readiness2["group_summary"]["zakatable_ratio_pct"] == "65.00"
+
+        r_approve = client.post(
+            "/api/zakat/approve/", {"fiscal_year_id": fy_2026.pk}, format="json"  # type: ignore[attr-defined]
+        )
+        assert r_approve.status_code == 200
+        assert len(r_approve.data["approved_ids"]) == 2
+
+        readiness3 = client.get(f"/api/zakat/readiness/?fiscal_year_id={fy_2026.pk}").data  # type: ignore[attr-defined]
+        assert readiness3["latest_status"] == "approved"
+        assert readiness3["can_approve"] is False
+

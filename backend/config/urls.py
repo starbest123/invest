@@ -126,6 +126,7 @@ urlpatterns = [
         name="api-payment-reverse",
     ),
     path("api/zakat/", api.zakat_view, name="api-zakat"),
+    path("api/zakat/readiness/", api.zakat_readiness_view, name="api-zakat-readiness"),
     path("api/zakat/approve/", api.zakat_approve_view, name="api-zakat-approve"),
     path("api/zakat/advances/", api.zakat_advance_view, name="api-zakat-advances"),
     path("api/reports/<str:report_type>/", api.reports_view, name="api-reports"),

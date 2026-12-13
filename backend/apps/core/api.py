@@ -93,10 +93,11 @@ from apps.loans.services import (
     get_loan_remaining_balance,
     record_loan_repayment,
 )
-from apps.zakat.models import ZakatCalculation
+from apps.zakat.models import ZakatCalculation, ZakatComponent
 from apps.zakat.services import (
     approve_fiscal_year_zakat,
     compute_fiscal_year_zakat,
+    get_fiscal_year_zakat_readiness,
     record_zakat_advance,
 )
 
@@ -1325,16 +1326,55 @@ def entitlement_choice_view(request: Request, entitlement_id: int) -> Response:
         return _domain_error_response(exc)
 
 
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def zakat_readiness_view(request: Request) -> Response:
+    """Return per-fiscal-year zakat readiness checklist, active rules, and group summary."""
+    raw_fy_id = request.query_params.get("fiscal_year_id")
+    if not raw_fy_id:
+        return Response(
+            {"detail": "معرّف السنة التجارية (fiscal_year_id) مطلوب."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        fy_id = int(raw_fy_id)
+    except ValueError:
+        return Response(
+            {"detail": "معرّف السنة التجارية غير صالح."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    fy = get_object_or_404(FiscalYear, pk=fy_id)
+    try:
+        return Response(get_fiscal_year_zakat_readiness(fiscal_year=fy))
+    except CoreDomainError as exc:
+        return _domain_error_response(exc)
+
+
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
 def zakat_view(request: Request) -> Response:
     """List zakat calculations or compute zakat for a fiscal year (admin only)."""
     if request.method == "GET":
-        calcs = ZakatCalculation.objects.select_related("person", "fiscal_year").order_by(
-            "-fiscal_year__start_date", "person_id", "-version"
+        include_superseded = str(
+            request.query_params.get("include_superseded", "")
+        ).lower() in ("1", "true", "yes")
+        qs = (
+            ZakatCalculation.objects.select_related("person", "fiscal_year")
+            .prefetch_related("components")
+            .order_by("-fiscal_year__start_date", "person_id", "-version")
         )
-        return Response(
-            [
+        if not include_superseded:
+            qs = qs.exclude(status=ZakatCalculation.Status.SUPERSEDED)
+
+        rows: list[dict[str, Any]] = []
+        seen_keys: set[tuple[int, int]] = set()
+        for c in qs:
+            key = (c.person_id, c.fiscal_year_id)
+            if not include_superseded and key in seen_keys:
+                continue
+            seen_keys.add(key)
+            comp_map = {comp.kind: comp.amount for comp in c.components.all()}
+            rows.append(
                 {
                     "id": c.pk,
                     "person_id": c.person_id,
@@ -1343,6 +1383,13 @@ def zakat_view(request: Request) -> Response:
                     "version": c.version,
                     "kind": c.kind,
                     "status": c.status,
+                    "rate": str(c.rate),
+                    "capital_end_of_year": str(
+                        comp_map.get(ZakatComponent.Kind.CAPITAL_END_OF_YEAR, Decimal("0.00"))
+                    ),
+                    "result_share": str(
+                        comp_map.get(ZakatComponent.Kind.RESULT_SHARE, Decimal("0.00"))
+                    ),
                     "own_funds": str(c.own_funds),
                     "non_zakat_share": str(c.non_zakat_share),
                     "base": str(c.base),
@@ -1353,9 +1400,8 @@ def zakat_view(request: Request) -> Response:
                     "remaining": str(c.remaining),
                     "carried_out": str(c.carried_out),
                 }
-                for c in calcs
-            ]
-        )
+            )
+        return Response(rows)
 
     if not is_admin_user(request.user):
         return Response(
