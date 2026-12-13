@@ -232,4 +232,164 @@ describe("Phase 4 — Assets, Loans, and Zakat UX", () => {
     await waitFor(() => expect(screen.getByText("25,000.00 د.ج")).toBeInTheDocument());
     vi.unstubAllGlobals();
   });
+
+  it("AssetsScreen supports market_value creation, editing years/method, and yearly market valuation", async () => {
+    const fetchMock = vi.fn(async (url: string, opts?: RequestInit) => {
+      if (opts?.method === "POST" && url.includes("/api/assets/")) {
+        return new Response(JSON.stringify({ id: 99 }), { status: 201 });
+      }
+      if (opts?.method === "PATCH" && url.includes("/api/assets/1/")) {
+        return new Response(
+          JSON.stringify({ id: 1, valuation_method: "depreciation", useful_life_years: 7 }),
+          { status: 200 }
+        );
+      }
+      if (opts?.method === "PUT" && url.includes("/api/assets/2/valuations/10/")) {
+        return new Response(
+          JSON.stringify({
+            id: 5,
+            asset_id: 2,
+            fiscal_year_id: 10,
+            fiscal_year_label: "2026",
+            market_value: "0.00",
+            note: "سعر السوق",
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const depRow = {
+      id: 1,
+      subsidiary_id: 4,
+      subsidiary_name: "KDS",
+      subsidiary_is_active: true,
+      category: "العتاد والتجهيزات",
+      name: "Mixeur",
+      original_value: "27000.00",
+      acquired_on: "2024-06-01",
+      valuation_method: "depreciation",
+      useful_life_years: 10,
+      is_approved: true,
+      fiscal_year_id: 10,
+      fiscal_year_label: "2026",
+      needs_valuation: false,
+      year_depreciation: "2700.00",
+      net_value: "20021.31",
+      schedule: [],
+      valuations: [],
+    };
+    const mktRow = {
+      id: 2,
+      subsidiary_id: 4,
+      subsidiary_name: "KDS",
+      subsidiary_is_active: true,
+      category: "العتاد والتجهيزات",
+      name: "CNC جديد",
+      original_value: "1320000.00",
+      acquired_on: "2022-01-01",
+      valuation_method: "market_value",
+      useful_life_years: null,
+      is_approved: true,
+      fiscal_year_id: 10,
+      fiscal_year_label: "2026",
+      needs_valuation: true,
+      year_depreciation: "0.00",
+      net_value: "1320000.00",
+      schedule: [],
+      valuations: [],
+    };
+
+    render(
+      <AssetsScreen
+        guard={makeGuard()}
+        assets={[depRow, mktRow]}
+        setAssets={vi.fn()}
+        assetSubId="4"
+        setAssetSubId={vi.fn()}
+        assetCat="العتاد والتجهيزات"
+        setAssetCat={vi.fn()}
+        assetName="آلة جديدة"
+        setAssetName={vi.fn()}
+        assetValue="500000.00"
+        setAssetValue={vi.fn()}
+        assetDate="2026-01-01"
+        setAssetDate={vi.fn()}
+        assetLife=""
+        setAssetLife={vi.fn()}
+        subsidiaries={[{ id: 4, name: "KDS" }]}
+        fiscalYears={[{ id: 10, label: "2026" }]}
+        globalFyLabel="2026"
+        clearMessages={vi.fn()}
+        token="tok"
+        setSuccessMsg={vi.fn()}
+        setErrorMsg={vi.fn()}
+        selectedAssetSchedule={null}
+        setSelectedAssetSchedule={vi.fn()}
+        isAdmin={true}
+      />
+    );
+
+    // 1. Market value badge + needs valuation warning appear
+    expect(screen.getByText("لم يُقيَّم لـ 2026")).toBeInTheDocument();
+
+    // 2. Add drawer allows selecting market_value and submits without useful_life_years
+    fireEvent.click(screen.getByRole("button", { name: "إدخال أصل جديد" }));
+    const addDialog = screen.getByRole("dialog", { name: "إدخال أصل جديد" });
+    fireEvent.change(within(addDialog).getByLabelText("طريقة التقييم"), {
+      target: { value: "market_value" },
+    });
+    expect(within(addDialog).queryByLabelText(/مدة الاهتلاك/)).not.toBeInTheDocument();
+    fireEvent.click(within(addDialog).getByRole("button", { name: "حفظ الأصل" }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining("/api/assets/"),
+        expect.objectContaining({
+          method: "POST",
+          body: expect.stringContaining('"valuation_method":"market_value"'),
+        })
+      )
+    );
+
+    // 3. Edit drawer modifies useful_life_years and PATCHes /api/assets/1/
+    const editButtons = screen.getAllByRole("button", { name: "تعديل" });
+    fireEvent.click(editButtons[0]);
+    const editDialog = screen.getByRole("dialog", { name: "تعديل خصائص الأصل" });
+    fireEvent.change(within(editDialog).getByLabelText(/مدة الاهتلاك/), {
+      target: { value: "7" },
+    });
+    fireEvent.click(within(editDialog).getByRole("button", { name: "حفظ التعديلات" }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining("/api/assets/1/"),
+        expect.objectContaining({
+          method: "PATCH",
+          body: expect.stringContaining('"useful_life_years":7'),
+        })
+      )
+    );
+
+    // 4. Market valuation modal accepts 0.00 and PUTs /api/assets/2/valuations/10/
+    fireEvent.click(screen.getByRole("button", { name: "تقييم السنة" }));
+    const valDialog = screen.getByRole("dialog", { name: "التقييم السوقي السنوي" });
+    fireEvent.change(within(valDialog).getByLabelText(/القيمة السوقية/), {
+      target: { value: "0.00" },
+    });
+    fireEvent.change(within(valDialog).getByLabelText(/ملاحظة/), {
+      target: { value: "سعر السوق" },
+    });
+    fireEvent.click(within(valDialog).getByRole("button", { name: "حفظ التقييم" }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining("/api/assets/2/valuations/10/"),
+        expect.objectContaining({
+          method: "PUT",
+          body: expect.stringContaining('"market_value":"0.00"'),
+        })
+      )
+    );
+    vi.unstubAllGlobals();
+  });
 });

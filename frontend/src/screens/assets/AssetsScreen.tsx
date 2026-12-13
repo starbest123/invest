@@ -36,6 +36,8 @@ export interface AssetsScreenProps {
   assetLife: string;
   setAssetLife: React.Dispatch<React.SetStateAction<string>>;
   subsidiaries: any[];
+  fiscalYears?: any[];
+  globalFyLabel?: string;
   clearMessages: () => void;
   token: string | null;
   setSuccessMsg: React.Dispatch<React.SetStateAction<string>>;
@@ -62,6 +64,8 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
   assetLife,
   setAssetLife,
   subsidiaries,
+  fiscalYears = [],
+  globalFyLabel = "",
   clearMessages,
   token,
   setSuccessMsg,
@@ -70,420 +74,888 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
   setSelectedAssetSchedule,
   isAdmin,
 }) => {
-  const previewLife = normalizeAssetLife(assetLife);
   const [addDrawerOpen, setAddDrawerOpen] = useState(false);
+  const [addMethod, setAddMethod] = useState<"depreciation" | "market_value">("depreciation");
   const [assetLifeError, setAssetLifeError] = useState("");
   const [assetNameError, setAssetNameError] = useState("");
   const [assetValueError, setAssetValueError] = useState("");
+
+  // Edit asset state
+  const [editingAsset, setEditingAsset] = useState<any | null>(null);
+  const [editMethod, setEditMethod] = useState<"depreciation" | "market_value">("depreciation");
+  const [editLife, setEditLife] = useState("");
+  const [editLifeError, setEditLifeError] = useState("");
+  const [editReason, setEditReason] = useState("");
+
+  // Yearly market valuation modal state
+  const [valuationAsset, setValuationAsset] = useState<any | null>(null);
+  const [valFyId, setValFyId] = useState("");
+  const [valAmount, setValAmount] = useState("");
+  const [valAmountError, setValAmountError] = useState("");
+  const [valNote, setValNote] = useState("");
+
+  const buildAssetsUrl = () =>
+    globalFyLabel ? `/api/assets/?fiscal_year=${encodeURIComponent(globalFyLabel)}` : "/api/assets/";
+
+  const reloadAssets = async () => {
+    const fresh = await apiFetch<any[]>(buildAssetsUrl(), {}, token);
+    setAssets(fresh);
+    return fresh;
+  };
+
+  const previewLife = normalizeAssetLife(assetLife);
+  const isAddMarket = addMethod === "market_value";
   const assetReasons = [
     ...(assetName.trim() ? [] : ["أدخل اسم الأصل."]),
     ...(Number(assetValue || 0) > 0 ? [] : ["أدخل قيمة أصلية أكبر من الصفر."]),
     ...(assetDate ? [] : ["أدخل تاريخ الشراء."]),
-    ...(previewLife !== null ? [] : [ASSET_LIFE_ERROR]),
+    ...(!isAddMarket && previewLife === null ? [ASSET_LIFE_ERROR] : []),
   ];
+
+  const editLifeNormalized = normalizeAssetLife(editLife);
+  const editReasons =
+    editMethod === "depreciation" && editLifeNormalized === null ? [ASSET_LIFE_ERROR] : [];
+
+  const openEditDrawer = (asset: any) => {
+    clearMessages();
+    setEditingAsset(asset);
+    const method = asset.valuation_method === "market_value" ? "market_value" : "depreciation";
+    setEditMethod(method);
+    setEditLife(asset.useful_life_years ? String(asset.useful_life_years) : "");
+    setEditLifeError("");
+    setEditReason("");
+  };
+
+  const getAvailableFiscalYearsForModal = (asset: any) => {
+    if (fiscalYears.length > 0) return fiscalYears;
+    if (asset?.fiscal_year_id) {
+      return [{ id: asset.fiscal_year_id, label: asset.fiscal_year_label || "" }];
+    }
+    return [];
+  };
+
+  const syncValuationFieldsForFy = (asset: any, fyIdStr: string) => {
+    const existing = (asset?.valuations ?? []).find(
+      (v: any) => String(v.fiscal_year_id) === fyIdStr
+    );
+    if (existing) {
+      setValAmount(String(existing.market_value ?? ""));
+      setValNote(existing.note || "");
+    } else {
+      setValAmount("");
+      setValNote("");
+    }
+    setValAmountError("");
+  };
+
+  const openValuationModal = (asset: any) => {
+    clearMessages();
+    setValuationAsset(asset);
+    const availableFys = getAvailableFiscalYearsForModal(asset);
+    const preferredFy =
+      availableFys.find((f) => String(f.id) === String(asset.fiscal_year_id)) ||
+      availableFys.find((f) => String(f.label) === String(globalFyLabel)) ||
+      availableFys[0];
+    const initialFyId = preferredFy ? String(preferredFy.id) : "";
+    setValFyId(initialFyId);
+    syncValuationFieldsForFy(asset, initialFyId);
+  };
+
+  const selectedValuationRecord = valuationAsset
+    ? (valuationAsset.valuations ?? []).find((v: any) => String(v.fiscal_year_id) === valFyId)
+    : null;
+  const isSelectedValFyLocked = Boolean(
+    selectedValuationRecord?.is_locked ||
+      (valuationAsset &&
+        String(valuationAsset.fiscal_year_id) === valFyId &&
+        valuationAsset.is_year_locked)
+  );
+  const valNumeric = valAmount.trim() === "" ? NaN : Number(valAmount);
+  const valReasons = [
+    ...(valFyId ? [] : ["اختر السنة المالية."]),
+    ...(!Number.isFinite(valNumeric) || valNumeric < 0
+      ? ["أدخل قيمة سوقية صالحة (صفر أو أكبر)."]
+      : []),
+    ...(isSelectedValFyLocked ? ["هذه السنة معتمدة ومقفلة ولا يمكن تعديل تقييمها."] : []),
+  ];
+
   return (
-            <div>
-              <div className="page-header">
-                <div>
-                  <h2>الأصول والاهتلاكات</h2>
-                  <p className="page-subtitle">
-                    إدارة الأصول الثابتة واحتساب قسط الاهتلاك السنوي خطياً مع الوزن النسبي بالأيام
-                    لتغذية بنود الاستثمارات في الميزانية تلقائياً
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    clearMessages();
-                    setAddDrawerOpen(true);
+    <div>
+      <div className="page-header">
+        <div>
+          <h2>الأصول والاهتلاكات</h2>
+          <p className="page-subtitle">
+            إدارة الأصول الثابتة (الاهتلاك السنوي الخطي أو التقييم السوقي السنوي للآلات) لتغذية
+            بنود الاستثمارات في الميزانية تلقائياً
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            clearMessages();
+            setAddMethod("depreciation");
+            setAddDrawerOpen(true);
+          }}
+        >
+          إدخال أصل جديد
+        </button>
+      </div>
+
+      <div className="alert-warning">
+        تنبيه تنظيمي: عمليات بيع الأصول أو إخراجها من الخدمة لا تُدار داخل هذا النظام، ويتم تسجيل
+        آثارها المالية خارج النظام.
+      </div>
+
+      {/* 3 Asset Summary KPI Cards */}
+      <div className="card-grid">
+        <div className="card">
+          <div className="card-title">إجمالي القيمة الأصلية للأصول</div>
+          <div className="card-value">
+            {formatDzd(assets.reduce((acc, a) => acc + Number(a.original_value || 0), 0))}
+          </div>
+        </div>
+        <div className="card">
+          <div className="card-title">إجمالي الاهتلاك المتراكم</div>
+          <div className="card-value" style={{ color: "#c05621" }}>
+            {formatDzd(
+              assets.reduce((acc, a) => acc + Number(a.accumulated_depreciation || 0), 0)
+            )}
+          </div>
+        </div>
+        <div className="card card-derived">
+          <div className="card-title">🔒 القيمة الصافية الحالية (تُغذي الميزانية)</div>
+          <div className="card-value">
+            {formatDzd(assets.reduce((acc, a) => acc + Number(a.net_value || 0), 0))}
+          </div>
+        </div>
+      </div>
+
+      {/* Add Asset Drawer */}
+      <Drawer
+        open={addDrawerOpen}
+        onClose={() => setAddDrawerOpen(false)}
+        title="إدخال أصل جديد"
+      >
+        <div className="form-row">
+          <div className="form-field">
+            <label htmlFor="asset-sub">الشركة المالكة</label>
+            <select
+              id="asset-sub"
+              value={assetSubId}
+              onChange={(e) => setAssetSubId(e.target.value)}
+            >
+              {subsidiaries.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="form-field">
+            <label htmlFor="asset-cat">تصنيف الأصل</label>
+            <select
+              id="asset-cat"
+              value={assetCat}
+              onChange={(e) => setAssetCat(e.target.value)}
+            >
+              <option value="تهيئة المحلات">تهيئة المحلات</option>
+              <option value="معدات النقل">معدات النقل</option>
+              <option value="العتاد والتجهيزات">العتاد والتجهيزات</option>
+              <option value="التجهيزات الاجتماعية">التجهيزات الاجتماعية</option>
+            </select>
+          </div>
+          <div className="form-field">
+            <label htmlFor="asset-method">طريقة التقييم</label>
+            <select
+              id="asset-method"
+              value={addMethod}
+              onChange={(e) => {
+                const next = e.target.value as "depreciation" | "market_value";
+                setAddMethod(next);
+                setAssetLifeError("");
+              }}
+            >
+              <option value="depreciation">اهتلاك خطي (بالسنوات)</option>
+              <option value="market_value">تقييم سوقي سنوي (آلات...)</option>
+            </select>
+          </div>
+          <div className="form-field">
+            <label htmlFor="asset-name">اسم الأصل</label>
+            <input
+              id="asset-name"
+              value={assetName}
+              aria-invalid={assetNameError ? true : undefined}
+              aria-describedby={assetNameError ? "asset-name-error" : undefined}
+              className={assetNameError ? "input-invalid" : undefined}
+              onChange={(e) => {
+                setAssetName(e.target.value);
+                if (e.target.value.trim()) setAssetNameError("");
+              }}
+            />
+            {assetNameError && <FieldError id="asset-name-error">{assetNameError}</FieldError>}
+          </div>
+          <div className="form-field">
+            <label htmlFor="asset-val">القيمة الأصلية (د.ج)</label>
+            <BudgetAmountInput
+              id="asset-val"
+              ariaLabel="القيمة الأصلية"
+              value={assetValue}
+              error={assetValueError}
+              onChangeCanonical={(canonical, parseErr) => {
+                if (parseErr) {
+                  setAssetValueError(parseErr);
+                  return;
+                }
+                if (canonical.startsWith("-")) {
+                  setAssetValue(canonical);
+                  setAssetValueError("لا يجوز إدخال مبلغ سالب في هذا الحقل.");
+                  return;
+                }
+                setAssetValue(canonical);
+                setAssetValueError("");
+              }}
+            />
+            {assetValueError && <FieldError id="asset-val-error">{assetValueError}</FieldError>}
+          </div>
+          <DateField
+            id="asset-date"
+            label="تاريخ الشراء"
+            value={assetDate}
+            onChange={setAssetDate}
+          />
+          {!isAddMarket && (
+            <div className="form-field">
+              <label htmlFor="asset-life">مدة الاهتلاك (بالسنوات)</label>
+              <input
+                id="asset-life"
+                type="number"
+                min="1"
+                value={assetLife}
+                aria-invalid={assetLifeError ? true : undefined}
+                aria-describedby={assetLifeError ? "asset-life-error" : undefined}
+                className={assetLifeError ? "input-invalid" : undefined}
+                onChange={(e) => {
+                  setAssetLife(e.target.value);
+                  if (normalizeAssetLife(e.target.value) === null) {
+                    setAssetLifeError(ASSET_LIFE_ERROR);
+                  } else {
+                    setAssetLifeError("");
+                  }
+                }}
+              />
+              {assetLifeError && <FieldError id="asset-life-error">{assetLifeError}</FieldError>}
+            </div>
+          )}
+        </div>
+        <div style={{ marginTop: "0.75rem" }}>
+          <button
+            type="button"
+            className="btn"
+            disabled={
+              !assetName.trim() ||
+              Boolean(assetValueError) ||
+              Number(assetValue || 0) <= 0 ||
+              !assetDate ||
+              (!isAddMarket && previewLife === null) ||
+              guard.isBusy("asset-create")
+            }
+            aria-describedby="asset-save-reason"
+            onClick={() =>
+              guard.run("asset-create", async () => {
+                clearMessages();
+                if (!assetName.trim()) {
+                  setAssetNameError("اسم الأصل مطلوب ولا يمكن أن يكون فارغاً.");
+                  return;
+                }
+                let years: number | null = null;
+                if (!isAddMarket) {
+                  years = normalizeAssetLife(assetLife);
+                  if (years === null) {
+                    setAssetLifeError(ASSET_LIFE_ERROR);
+                    return;
+                  }
+                }
+                try {
+                  await apiFetch(
+                    "/api/assets/",
+                    {
+                      method: "POST",
+                      body: JSON.stringify({
+                        subsidiary_id: Number(assetSubId),
+                        category: assetCat,
+                        name: assetName.trim(),
+                        original_value: assetValue,
+                        acquired_on: assetDate,
+                        valuation_method: addMethod,
+                        useful_life_years: years,
+                      }),
+                    },
+                    token
+                  );
+                  setSuccessMsg("تم إدخال الأصل بنجاح.");
+                  setAssetName("");
+                  setAssetNameError("");
+                  setAddDrawerOpen(false);
+                  await reloadAssets();
+                } catch (err: any) {
+                  setErrorMsg(err.message);
+                }
+              })
+            }
+          >
+            حفظ الأصل
+          </button>
+        </div>
+        <SubmitReason id="asset-save-reason" reasons={assetReasons} />
+        {isAddMarket ? (
+          <div className="alert-info" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
+            هذا الأصل يعتمد <strong>التقييم السوقي السنوي</strong>: لا يخضع للاهتلاك الخطي، ويمكنك
+            تحديد سعره السوقي لكل سنة مالية من زر «تقييم السنة» في الجدول.
+          </div>
+        ) : (
+          Number(assetValue || 0) > 0 &&
+          previewLife !== null &&
+          assetDate &&
+          (() => {
+            const start = new Date(`${assetDate}T00:00:00Z`);
+            const years = previewLife;
+            const annualDep = Number(assetValue) / years;
+            const yrStart = new Date(Date.UTC(start.getUTCFullYear(), 0, 1));
+            const yrEnd = new Date(Date.UTC(start.getUTCFullYear() + 1, 0, 1));
+            const daysInPurchaseYear = Math.max(
+              1,
+              Math.round((yrEnd.getTime() - yrStart.getTime()) / 86400000)
+            );
+            const firstYearDays = Math.max(
+              0,
+              Math.round((yrEnd.getTime() - Math.max(start.getTime(), yrStart.getTime())) / 86400000)
+            );
+            const firstYearDep =
+              firstYearDays === daysInPurchaseYear
+                ? annualDep
+                : (annualDep * firstYearDays) / daysInPurchaseYear;
+            return (
+              <div className="alert-info" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
+                معاينة الاهتلاك (قسط سنوي ثابت مع الوزن النسبي بالأيام): القسط السنوي{" "}
+                <strong>{formatDzd(annualDep)}</strong> · قسط سنة الشراء ({firstYearDays} من{" "}
+                {daysInPurchaseYear} يوماً) <strong>{formatDzd(firstYearDep)}</strong>
+              </div>
+            );
+          })()
+        )}
+      </Drawer>
+
+      {/* Edit Asset Drawer */}
+      <Drawer
+        open={Boolean(editingAsset)}
+        onClose={() => setEditingAsset(null)}
+        title="تعديل خصائص الأصل"
+      >
+        {editingAsset && (
+          <div>
+            <div className="alert-info" style={{ marginBottom: "0.75rem" }}>
+              <strong>{editingAsset.name}</strong> ({editingAsset.subsidiary_name}) — القيمة
+              الأصلية {formatDzd(editingAsset.original_value)} · تاريخ الشراء{" "}
+              {formatDate(editingAsset.acquired_on)}
+            </div>
+            {editingAsset.has_locked_years && (
+              <div className="alert-warning" style={{ marginBottom: "0.75rem" }}>
+                تنبيه: لهذا الأصل سنوات مالية معتمدة ومقفلة سابقاً؛ أي تعديل يسري على السنوات
+                المفتوحة القادمة فقط دون تغيير السجلات المعتمدة.
+              </div>
+            )}
+            <div className="form-row">
+              <div className="form-field">
+                <label htmlFor="edit-asset-method">طريقة التقييم</label>
+                <select
+                  id="edit-asset-method"
+                  value={editMethod}
+                  onChange={(e) => {
+                    const next = e.target.value as "depreciation" | "market_value";
+                    setEditMethod(next);
+                    setEditLifeError("");
                   }}
                 >
-                  إدخال أصل جديد
-                </button>
+                  <option value="depreciation">اهتلاك خطي (بالسنوات)</option>
+                  <option value="market_value">تقييم سوقي سنوي (آلات...)</option>
+                </select>
               </div>
-
-              <div className="alert-warning">
-                تنبيه تنظيمي: عمليات بيع الأصول أو إخراجها من الخدمة لا تُدار داخل هذا النظام،
-                ويتم تسجيل آثارها المالية خارج النظام.
-              </div>
-
-              {/* 3 Asset Summary KPI Cards */}
-              <div className="card-grid">
-                <div className="card">
-                  <div className="card-title">إجمالي القيمة الأصلية للأصول</div>
-                  <div className="card-value">
-                    {formatDzd(
-                      assets.reduce((acc, a) => acc + Number(a.original_value || 0), 0)
-                    )}
-                  </div>
-                </div>
-                <div className="card">
-                  <div className="card-title">إجمالي الاهتلاك المتراكم</div>
-                  <div className="card-value" style={{ color: "#c05621" }}>
-                    {formatDzd(
-                      assets.reduce(
-                        (acc, a) => acc + Number(a.accumulated_depreciation || 0),
-                        0
-                      )
-                    )}
-                  </div>
-                </div>
-                <div className="card card-derived">
-                  <div className="card-title">🔒 القيمة الصافية الحالية (تُغذي الميزانية)</div>
-                  <div className="card-value">
-                    {formatDzd(assets.reduce((acc, a) => acc + Number(a.net_value || 0), 0))}
-                  </div>
-                </div>
-              </div>
-
-              <Drawer
-                open={addDrawerOpen}
-                onClose={() => setAddDrawerOpen(false)}
-                title="إدخال أصل جديد"
-              >
-                <div className="form-row">
-                  <div className="form-field">
-                    <label htmlFor="asset-sub">الشركة المالكة</label>
-                    <select
-                      id="asset-sub"
-                      value={assetSubId}
-                      onChange={(e) => setAssetSubId(e.target.value)}
-                    >
-                      {subsidiaries.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="form-field">
-                    <label htmlFor="asset-cat">تصنيف الأصل</label>
-                    <select
-                      id="asset-cat"
-                      value={assetCat}
-                      onChange={(e) => setAssetCat(e.target.value)}
-                    >
-                      <option value="تهيئة المحلات">تهيئة المحلات</option>
-                      <option value="معدات النقل">معدات النقل</option>
-                      <option value="العتاد والتجهيزات">العتاد والتجهيزات</option>
-                      <option value="التجهيزات الاجتماعية">التجهيزات الاجتماعية</option>
-                    </select>
-                  </div>
-                  <div className="form-field">
-                    <label htmlFor="asset-name">اسم الأصل</label>
-                    <input
-                      id="asset-name"
-                      value={assetName}
-                      aria-invalid={assetNameError ? true : undefined}
-                      aria-describedby={assetNameError ? "asset-name-error" : undefined}
-                      className={assetNameError ? "input-invalid" : undefined}
-                      onChange={(e) => {
-                        setAssetName(e.target.value);
-                        if (e.target.value.trim()) setAssetNameError("");
-                      }}
-                    />
-                    {assetNameError && (
-                      <FieldError id="asset-name-error">{assetNameError}</FieldError>
-                    )}
-                  </div>
-                  <div className="form-field">
-                    <label htmlFor="asset-val">القيمة الأصلية (د.ج)</label>
-                    <BudgetAmountInput
-                      id="asset-val"
-                      ariaLabel="القيمة الأصلية"
-                      value={assetValue}
-                      error={assetValueError}
-                      onChangeCanonical={(canonical, parseErr) => {
-                        if (parseErr) {
-                          setAssetValueError(parseErr);
-                          return;
-                        }
-                        if (canonical.startsWith("-")) {
-                          setAssetValue(canonical);
-                          setAssetValueError("لا يجوز إدخال مبلغ سالب في هذا الحقل.");
-                          return;
-                        }
-                        setAssetValue(canonical);
-                        setAssetValueError("");
-                      }}
-                    />
-                    {assetValueError && (
-                      <FieldError id="asset-val-error">{assetValueError}</FieldError>
-                    )}
-                  </div>
-                  <DateField
-                    id="asset-date"
-                    label="تاريخ الشراء"
-                    value={assetDate}
-                    onChange={setAssetDate}
+              {editMethod === "depreciation" && (
+                <div className="form-field">
+                  <label htmlFor="edit-asset-life">مدة الاهتلاك (بالسنوات)</label>
+                  <input
+                    id="edit-asset-life"
+                    type="number"
+                    min="1"
+                    value={editLife}
+                    aria-invalid={editLifeError ? true : undefined}
+                    aria-describedby={editLifeError ? "edit-asset-life-error" : undefined}
+                    className={editLifeError ? "input-invalid" : undefined}
+                    onChange={(e) => {
+                      setEditLife(e.target.value);
+                      if (normalizeAssetLife(e.target.value) === null) {
+                        setEditLifeError(ASSET_LIFE_ERROR);
+                      } else {
+                        setEditLifeError("");
+                      }
+                    }}
                   />
-                  <div className="form-field">
-                    <label htmlFor="asset-life">مدة الاهتلاك (بالسنوات)</label>
-                    <input
-                      id="asset-life"
-                      type="number"
-                      min="1"
-                      value={assetLife}
-                      aria-invalid={assetLifeError ? true : undefined}
-                      aria-describedby={assetLifeError ? "asset-life-error" : undefined}
-                      className={assetLifeError ? "input-invalid" : undefined}
-                      onChange={(e) => {
-                        setAssetLife(e.target.value);
-                        if (normalizeAssetLife(e.target.value) === null) {
-                          setAssetLifeError(ASSET_LIFE_ERROR);
-                        } else {
-                          setAssetLifeError("");
-                        }
-                      }}
-                    />
-                    {assetLifeError && (
-                      <FieldError id="asset-life-error">{assetLifeError}</FieldError>
-                    )}
-                  </div>
+                  {editLifeError && (
+                    <FieldError id="edit-asset-life-error">{editLifeError}</FieldError>
+                  )}
                 </div>
-                <div style={{ marginTop: "0.75rem" }}>
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={
-                      !assetName.trim() ||
-                      Boolean(assetValueError) ||
-                      Number(assetValue || 0) <= 0 ||
-                      !assetDate ||
-                      previewLife === null ||
-                      guard.isBusy("asset-create")
-                    }
-                    aria-describedby="asset-save-reason"
-                    onClick={() =>
-                      guard.run("asset-create", async () => {
-                      clearMessages();
-                      if (!assetName.trim()) {
-                        setAssetNameError("اسم الأصل مطلوب ولا يمكن أن يكون فارغاً.");
-                        return;
-                      }
-                      const years = normalizeAssetLife(assetLife);
-                      if (years === null) {
-                        setAssetLifeError(ASSET_LIFE_ERROR);
-                        return;
-                      }
-                      try {
-                        await apiFetch(
-                          "/api/assets/",
-                          {
-                            method: "POST",
-                            body: JSON.stringify({
-                              subsidiary_id: Number(assetSubId),
-                              category: assetCat,
-                              name: assetName.trim(),
-                              original_value: assetValue,
-                              acquired_on: assetDate,
-                              useful_life_years: years,
-                            }),
-                          },
-                          token
-                        );
-                        setSuccessMsg("تم إدخال الأصل بنجاح.");
-                        setAssetName("");
-                        setAssetNameError("");
-                        setAddDrawerOpen(false);
-                        setAssets(await apiFetch("/api/assets/", {}, token));
-                      } catch (err: any) {
-                        setErrorMsg(err.message);
-                      }
-                      })
-                    }
-                  >
-                    حفظ الأصل
-                  </button>
-                </div>
-                <SubmitReason
-                  id="asset-save-reason"
-                  reasons={assetReasons}
+              )}
+              <div className="form-field">
+                <label htmlFor="edit-asset-reason">سبب التعديل (اختياري)</label>
+                <input
+                  id="edit-asset-reason"
+                  value={editReason}
+                  onChange={(e) => setEditReason(e.target.value)}
                 />
-                {Number(assetValue || 0) > 0 && previewLife !== null && assetDate && (() => {
-                  const start = new Date(`${assetDate}T00:00:00Z`);
-                  const years = previewLife;
-                  const annualDep = Number(assetValue) / years;
-                  const yrStart = new Date(Date.UTC(start.getUTCFullYear(), 0, 1));
-                  const yrEnd = new Date(Date.UTC(start.getUTCFullYear() + 1, 0, 1));
-                  const daysInPurchaseYear = Math.max(1, Math.round((yrEnd.getTime() - yrStart.getTime()) / 86400000));
-                  const firstYearDays = Math.max(0, Math.round((yrEnd.getTime() - Math.max(start.getTime(), yrStart.getTime())) / 86400000));
-                  const firstYearDep = firstYearDays === daysInPurchaseYear ? annualDep : (annualDep * firstYearDays) / daysInPurchaseYear;
-                  return (
-                    <div className="alert-info" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
-                      معاينة الاهتلاك (قسط سنوي ثابت مع الوزن النسبي بالأيام): القسط السنوي{" "}
-                      <strong>{formatDzd(annualDep)}</strong> · قسط سنة الشراء ({firstYearDays} من{" "}
-                      {daysInPurchaseYear} يوماً){" "}
-                      <strong>{formatDzd(firstYearDep)}</strong>
-                    </div>
-                  );
-                })()}
-              </Drawer>
+              </div>
+            </div>
+            <div style={{ marginTop: "0.75rem", display: "flex", gap: "0.5rem" }}>
+              <button
+                type="button"
+                className="btn"
+                disabled={
+                  (editMethod === "depreciation" && editLifeNormalized === null) ||
+                  guard.isBusy(`asset-edit-${editingAsset.id}`)
+                }
+                aria-describedby="asset-edit-reason"
+                onClick={() =>
+                  guard.run(`asset-edit-${editingAsset.id}`, async () => {
+                    clearMessages();
+                    try {
+                      await apiFetch(
+                        `/api/assets/${editingAsset.id}/`,
+                        {
+                          method: "PATCH",
+                          body: JSON.stringify({
+                            valuation_method: editMethod,
+                            useful_life_years:
+                              editMethod === "depreciation" ? editLifeNormalized : null,
+                            reason: editReason.trim(),
+                          }),
+                        },
+                        token
+                      );
+                      setSuccessMsg("تم تحديث خصائص الأصل بنجاح.");
+                      setEditingAsset(null);
+                      await reloadAssets();
+                    } catch (err: any) {
+                      setErrorMsg(err.message);
+                    }
+                  })
+                }
+              >
+                حفظ التعديلات
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setEditingAsset(null)}
+              >
+                إلغاء
+              </button>
+            </div>
+            <SubmitReason id="asset-edit-reason" reasons={editReasons} />
+          </div>
+        )}
+      </Drawer>
 
-              {selectedAssetSchedule && (
-                <div
-                  className="detail-modal-backdrop"
-                  role="presentation"
-                  onClick={() => setSelectedAssetSchedule(null)}
+      {/* Yearly Market Valuation Modal */}
+      {valuationAsset && (
+        <div
+          className="detail-modal-backdrop"
+          role="presentation"
+          onClick={() => setValuationAsset(null)}
+        >
+          <div
+            className="detail-modal-card wizard-modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="التقييم السوقي السنوي"
+            onClick={(ev) => ev.stopPropagation()}
+          >
+            <div className="detail-modal-header">
+              <h3 style={{ margin: 0 }}>
+                التقييم السوقي السنوي: {valuationAsset.name} ({valuationAsset.subsidiary_name})
+              </h3>
+              <button
+                type="button"
+                className="filters-close-btn"
+                onClick={() => setValuationAsset(null)}
+                aria-label="إغلاق نافذة التقييم"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="form-row" style={{ marginTop: "0.75rem" }}>
+              <div className="form-field">
+                <label htmlFor="val-fy">السنة المالية</label>
+                <select
+                  id="val-fy"
+                  value={valFyId}
+                  onChange={(e) => {
+                    setValFyId(e.target.value);
+                    syncValuationFieldsForFy(valuationAsset, e.target.value);
+                  }}
                 >
-                  <div
-                    className="detail-modal-card wizard-modal-card"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label="جدول الاهتلاك السنوي"
-                    onClick={(ev) => ev.stopPropagation()}
-                  >
-                    <div className="detail-modal-header">
-                      <h3 style={{ margin: 0 }}>
-                        جدول الاهتلاك السنوي للأصل: {selectedAssetSchedule.name} (
-                        {selectedAssetSchedule.subsidiary_name})
-                      </h3>
-                      <button
-                        type="button"
-                        className="filters-close-btn"
-                        onClick={() => setSelectedAssetSchedule(null)}
-                        aria-label="إغلاق الجدول"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                    <DataTable
-                      caption="جدول اهتلاك الأصل"
-                      colSpan={5}
-                      isEmpty={(selectedAssetSchedule.schedule ?? []).length === 0}
-                      emptyMessage="لا يوجد جدول اهتلاك لهذا الأصل."
-                      head={
-                        <>
-                          <th>السنة</th>
-                          <th>الأيام المحسوبة</th>
-                          <th>قسط السنة</th>
-                          <th>الاهتلاك المتراكم</th>
-                          <th>القيمة الصافية</th>
-                        </>
+                  {getAvailableFiscalYearsForModal(valuationAsset).map((fy: any) => (
+                    <option key={fy.id} value={fy.id}>
+                      {fy.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-field">
+                <label htmlFor="val-amount">القيمة السوقية (د.ج)</label>
+                <BudgetAmountInput
+                  id="val-amount"
+                  ariaLabel="القيمة السوقية"
+                  value={valAmount}
+                  error={valAmountError}
+                  onChangeCanonical={(canonical, parseErr) => {
+                    if (parseErr) {
+                      setValAmountError(parseErr);
+                      return;
+                    }
+                    if (canonical.startsWith("-")) {
+                      setValAmount(canonical);
+                      setValAmountError("لا يجوز إدخال قيمة سوقية سالبة.");
+                      return;
+                    }
+                    setValAmount(canonical);
+                    setValAmountError("");
+                  }}
+                />
+                {valAmountError && (
+                  <FieldError id="val-amount-error">{valAmountError}</FieldError>
+                )}
+              </div>
+              <div className="form-field">
+                <label htmlFor="val-note">ملاحظة (اختياري)</label>
+                <input
+                  id="val-note"
+                  value={valNote}
+                  onChange={(e) => setValNote(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div style={{ marginTop: "0.75rem", marginBottom: "0.75rem" }}>
+              <button
+                type="button"
+                className="btn"
+                disabled={
+                  !valFyId ||
+                  Boolean(valAmountError) ||
+                  !Number.isFinite(valNumeric) ||
+                  valNumeric < 0 ||
+                  isSelectedValFyLocked ||
+                  guard.isBusy(`asset-val-${valuationAsset.id}`)
+                }
+                aria-describedby="asset-val-reason"
+                onClick={() =>
+                  guard.run(`asset-val-${valuationAsset.id}`, async () => {
+                    clearMessages();
+                    try {
+                      await apiFetch(
+                        `/api/assets/${valuationAsset.id}/valuations/${valFyId}/`,
+                        {
+                          method: "PUT",
+                          body: JSON.stringify({
+                            market_value: valAmount,
+                            note: valNote.trim(),
+                          }),
+                        },
+                        token
+                      );
+                      setSuccessMsg("تم حفظ القيمة السوقية للأصل بنجاح.");
+                      const freshList = await reloadAssets();
+                      const updatedRow = freshList.find((r) => r.id === valuationAsset.id);
+                      if (updatedRow) {
+                        setValuationAsset(updatedRow);
+                      } else {
+                        setValuationAsset(null);
                       }
+                    } catch (err: any) {
+                      setErrorMsg(err.message);
+                    }
+                  })
+                }
+              >
+                حفظ التقييم
+              </button>
+              <SubmitReason id="asset-val-reason" reasons={valReasons} />
+            </div>
+
+            <DataTable
+              caption="سجل التقييمات السوقية"
+              colSpan={4}
+              isEmpty={(valuationAsset.valuations ?? []).length === 0}
+              emptyMessage="لم تُسجَّل قيم سوقية لهذا الأصل بعد (تُعتمد القيمة الأصلية مؤقتاً)."
+              head={
+                <>
+                  <th>السنة</th>
+                  <th>القيمة السوقية</th>
+                  <th>ملاحظة</th>
+                  <th>الحالة</th>
+                </>
+              }
+            >
+              {(valuationAsset.valuations ?? []).map((v: any) => (
+                <tr key={v.fiscal_year_id}>
+                  <td>{v.fiscal_year_label}</td>
+                  <td>
+                    <strong>{formatDzd(v.market_value)}</strong>
+                  </td>
+                  <td>{v.note || "—"}</td>
+                  <td>
+                    <StatusBadge status={v.is_locked ? "approved" : "draft"} />
+                  </td>
+                </tr>
+              ))}
+            </DataTable>
+
+            <div className="detail-modal-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setValuationAsset(null)}
+              >
+                إغلاق
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Annual Depreciation Schedule Modal */}
+      {selectedAssetSchedule && (
+        <div
+          className="detail-modal-backdrop"
+          role="presentation"
+          onClick={() => setSelectedAssetSchedule(null)}
+        >
+          <div
+            className="detail-modal-card wizard-modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="جدول الاهتلاك السنوي"
+            onClick={(ev) => ev.stopPropagation()}
+          >
+            <div className="detail-modal-header">
+              <h3 style={{ margin: 0 }}>
+                جدول الاهتلاك السنوي للأصل: {selectedAssetSchedule.name} (
+                {selectedAssetSchedule.subsidiary_name})
+              </h3>
+              <button
+                type="button"
+                className="filters-close-btn"
+                onClick={() => setSelectedAssetSchedule(null)}
+                aria-label="إغلاق الجدول"
+              >
+                ✕
+              </button>
+            </div>
+            <DataTable
+              caption="جدول اهتلاك الأصل"
+              colSpan={5}
+              isEmpty={(selectedAssetSchedule.schedule ?? []).length === 0}
+              emptyMessage="لا يوجد جدول اهتلاك لهذا الأصل."
+              head={
+                <>
+                  <th>السنة</th>
+                  <th>الأيام المحسوبة</th>
+                  <th>قسط السنة</th>
+                  <th>الاهتلاك المتراكم</th>
+                  <th>القيمة الصافية</th>
+                </>
+              }
+            >
+              {(selectedAssetSchedule.schedule ?? []).map((row: any) => (
+                <tr key={row.year}>
+                  <td>{row.year}</td>
+                  <td>{row.days_counted} يوم</td>
+                  <td>{formatDzd(row.amount)}</td>
+                  <td>{formatDzd(row.accumulated_after)}</td>
+                  <td>{formatDzd(row.net_after)}</td>
+                </tr>
+              ))}
+            </DataTable>
+            <div className="detail-modal-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setSelectedAssetSchedule(null)}
+              >
+                إغلاق الجدول
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="panel mobile-cards-panel">
+        <h3>سجل الأصول</h3>
+        <DataTable
+          caption="سجل الأصول"
+          colSpan={10}
+          isEmpty={assets.length === 0}
+          emptyMessage="لا توجد أصول مسجلة بعد."
+          head={
+            <>
+              <th>الشركة المالكة</th>
+              <th>الأصل</th>
+              <th>التصنيف</th>
+              <th>القيمة الأصلية</th>
+              <th>تاريخ الشراء</th>
+              <th>التقييم / السنوات</th>
+              <th>قسط السنة</th>
+              <th>القيمة الصافية</th>
+              <th>الحالة</th>
+              <th>الإجراءات</th>
+            </>
+          }
+        >
+          {assets.map((a) => {
+            const isMarket = a.valuation_method === "market_value";
+            const canEdit = isAdmin || !a.is_approved;
+            return (
+              <tr key={a.id}>
+                <td data-label="الشركة المالكة">{a.subsidiary_name}</td>
+                <td data-label="الأصل">
+                  <strong>{a.name}</strong>
+                </td>
+                <td data-label="التصنيف">{a.category}</td>
+                <td data-label="القيمة الأصلية">{formatDzd(a.original_value)}</td>
+                <td data-label="تاريخ الشراء">{formatDate(a.acquired_on)}</td>
+                <td data-label="التقييم / السنوات">
+                  {isMarket ? (
+                    <span className="badge badge-draft">تقييم سوقي</span>
+                  ) : (
+                    a.useful_life_years
+                  )}
+                </td>
+                <td data-label="قسط السنة">
+                  {isMarket ? (
+                    <span className="muted">—</span>
+                  ) : (
+                    formatDzd(a.year_depreciation ?? "0.00")
+                  )}
+                </td>
+                <td data-label="القيمة الصافية">
+                  <strong>{formatDzd(a.net_value ?? a.original_value)}</strong>
+                  {isMarket && a.needs_valuation && (
+                    <div
+                      style={{
+                        fontSize: "0.74rem",
+                        color: "#c05621",
+                        marginTop: "0.15rem",
+                      }}
                     >
-                        {(selectedAssetSchedule.schedule ?? []).map((row: any) => (
-                          <tr key={row.year}>
-                            <td>{row.year}</td>
-                            <td>{row.days_counted} يوم</td>
-                            <td>{formatDzd(row.amount)}</td>
-                            <td>{formatDzd(row.accumulated_after)}</td>
-                            <td>{formatDzd(row.net_after)}</td>
-                          </tr>
-                        ))}
-                    </DataTable>
-                    <div className="detail-modal-actions">
+                      لم يُقيَّم لـ {a.fiscal_year_label || globalFyLabel}
+                    </div>
+                  )}
+                </td>
+                <td data-label="الحالة">
+                  <StatusBadge status={a.is_approved ? "approved" : "draft"} />
+                </td>
+                <td data-label="الإجراءات">
+                  <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                    {isMarket ? (
                       <button
                         type="button"
                         className="btn btn-secondary"
-                        onClick={() => setSelectedAssetSchedule(null)}
+                        style={{ padding: "0.2rem 0.55rem", fontSize: "0.76rem" }}
+                        disabled={a.subsidiary_is_active === false}
+                        onClick={() => openValuationModal(a)}
                       >
-                        إغلاق الجدول
+                        تقييم السنة
                       </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div className="panel mobile-cards-panel">
-                <h3>سجل الأصول</h3>
-                <DataTable
-                  caption="سجل الأصول"
-                  colSpan={10}
-                  isEmpty={assets.length === 0}
-                  emptyMessage="لا توجد أصول مسجلة بعد."
-                  head={
-                    <>
-                      <th>الشركة المالكة</th>
-                      <th>الأصل</th>
-                      <th>التصنيف</th>
-                      <th>القيمة الأصلية</th>
-                      <th>تاريخ الشراء</th>
-                      <th>مدة الاهتلاك (سنوات)</th>
-                      <th>قسط السنة</th>
-                      <th>القيمة الصافية</th>
-                      <th>الحالة</th>
-                      <th>الجدول</th>
-                    </>
-                  }
-                >
-                    {assets.map((a) => (
-                      <tr key={a.id}>
-                        <td data-label="الشركة المالكة">{a.subsidiary_name}</td>
-                        <td data-label="الأصل">
-                          <strong>{a.name}</strong>
-                        </td>
-                        <td data-label="التصنيف">{a.category}</td>
-                        <td data-label="القيمة الأصلية">{formatDzd(a.original_value)}</td>
-                        <td data-label="تاريخ الشراء">{formatDate(a.acquired_on)}</td>
-                        <td data-label="مدة الاهتلاك">{a.useful_life_years}</td>
-                        <td data-label="قسط السنة">{formatDzd(a.year_depreciation ?? "0.00")}</td>
-                        <td data-label="القيمة الصافية">
-                          <strong>{formatDzd(a.net_value ?? a.original_value)}</strong>
-                        </td>
-                        <td data-label="الحالة">
-                          <StatusBadge status={a.is_approved ? "approved" : "draft"} />
-                        </td>
-                        <td data-label="الإجراءات">
-                          <div style={{ display: "flex", gap: "0.35rem" }}>
-                            {(a.schedule ?? []).length > 0 && (
-                              <button
-                                type="button"
-                                className="btn btn-secondary"
-                                style={{ padding: "0.2rem 0.55rem", fontSize: "0.76rem" }}
-                                onClick={() => setSelectedAssetSchedule(a)}
-                              >
-                                عرض الجدول
-                              </button>
-                            )}
-                            {isAdmin && !a.is_approved && (
-                              <div>
-                                <button
-                                  type="button"
-                                  className="btn btn-success"
-                                  style={{ padding: "0.2rem 0.55rem", fontSize: "0.76rem" }}
-                                  disabled={
-                                    guard.isBusy(`asset-approve-${a.id}`) ||
-                                    a.subsidiary_is_active === false
-                                  }
-                                  title={
-                                    a.subsidiary_is_active === false
-                                      ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
-                                      : undefined
-                                  }
-                                  onClick={() =>
-                                    guard.run(`asset-approve-${a.id}`, async () => {
-                                    clearMessages();
-                                    try {
-                                      await apiFetch(
-                                        `/api/assets/${a.id}/approve/`,
-                                        { method: "POST", body: JSON.stringify({}) },
-                                        token
-                                      );
-                                      setSuccessMsg("تم اعتماد الأصل الثابت بنجاح.");
-                                      setAssets(await apiFetch("/api/assets/", {}, token));
-                                    } catch (err: any) {
-                                      setErrorMsg(err.message);
-                                    }
-                                    })
-                                  }
-                                >
-                                  اعتماد
-                                </button>
-                                {a.subsidiary_is_active === false && (
-                                  <div className="muted" style={{ fontSize: "0.76rem", marginTop: "0.2rem" }}>
-                                    الشركة مؤرشفة — ألغِ الأرشفة أولاً
-                                  </div>
-                                )}
-                              </div>
-                            )}
+                    ) : (
+                      (a.schedule ?? []).length > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ padding: "0.2rem 0.55rem", fontSize: "0.76rem" }}
+                          onClick={() => setSelectedAssetSchedule(a)}
+                        >
+                          عرض الجدول
+                        </button>
+                      )
+                    )}
+                    {canEdit && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ padding: "0.2rem 0.55rem", fontSize: "0.76rem" }}
+                        disabled={a.subsidiary_is_active === false}
+                        title={
+                          a.subsidiary_is_active === false
+                            ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
+                            : undefined
+                        }
+                        onClick={() => openEditDrawer(a)}
+                      >
+                        تعديل
+                      </button>
+                    )}
+                    {isAdmin && !a.is_approved && (
+                      <div>
+                        <button
+                          type="button"
+                          className="btn btn-success"
+                          style={{ padding: "0.2rem 0.55rem", fontSize: "0.76rem" }}
+                          disabled={
+                            guard.isBusy(`asset-approve-${a.id}`) ||
+                            a.subsidiary_is_active === false
+                          }
+                          title={
+                            a.subsidiary_is_active === false
+                              ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
+                              : undefined
+                          }
+                          onClick={() =>
+                            guard.run(`asset-approve-${a.id}`, async () => {
+                              clearMessages();
+                              try {
+                                await apiFetch(
+                                  `/api/assets/${a.id}/approve/`,
+                                  { method: "POST", body: JSON.stringify({}) },
+                                  token
+                                );
+                                setSuccessMsg("تم اعتماد الأصل الثابت بنجاح.");
+                                await reloadAssets();
+                              } catch (err: any) {
+                                setErrorMsg(err.message);
+                              }
+                            })
+                          }
+                        >
+                          اعتماد
+                        </button>
+                        {a.subsidiary_is_active === false && (
+                          <div
+                            className="muted"
+                            style={{ fontSize: "0.76rem", marginTop: "0.2rem" }}
+                          >
+                            الشركة مؤرشفة — ألغِ الأرشفة أولاً
                           </div>
-                        </td>
-                      </tr>
-                    ))}
-                </DataTable>
-              </div>
-            </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </DataTable>
+      </div>
+    </div>
   );
 };

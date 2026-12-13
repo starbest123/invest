@@ -751,7 +751,10 @@ export const App: React.FC<{
             setRepayLoanId((prev) => prev || String(lns[0].id));
           }
         } else if (screen === "S12") {
-          setAssets(await apiFetch("/api/assets/", fetchOpts, token));
+          const assetsQs = globalFyLabel
+            ? `?fiscal_year=${encodeURIComponent(globalFyLabel)}`
+            : "";
+          setAssets(await apiFetch(`/api/assets/${assetsQs}`, fetchOpts, token));
         } else if (screen === "S13") {
           const zList = await apiFetch<any[]>("/api/zakat/", fetchOpts, token);
           if (controller.signal.aborted) return;
@@ -1453,6 +1456,8 @@ export const App: React.FC<{
               assetLife={assetLife}
               setAssetLife={setAssetLife}
               subsidiaries={activeSubsidiaries}
+              fiscalYears={fiscalYears}
+              globalFyLabel={globalFyLabel}
               clearMessages={clearMessages}
               token={token}
               setSuccessMsg={setSuccessMsg}

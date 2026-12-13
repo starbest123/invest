@@ -23,6 +23,7 @@ const RESET_RECORD_LABELS: Record<string, string> = {
   capital_movements: "حركات رأس المال",
   allocation_movements: "حركات التخصيص",
   assets: "الأصول",
+  asset_valuations: "تقييمات الأصول السوقية",
   depreciation_entries: "قيود الاهتلاك",
   loans: "السلف بين الشركات",
   loan_repayments: "سدادات السلف",
