@@ -82,7 +82,7 @@ def test_pin_al_nour_2026_profit_distribution() -> None:
 
 
 def test_pin_asset_depreciation_with_leap_year() -> None:
-    """Pin exact 2026 depreciation for 120,000.00 over 4 years (1461 days including 2028 leap day)."""
+    """Pin exact 2026 depreciation for 120,000.00 over 4 years (exact annual 30,000.00)."""
     dep = compute_asset_depreciation_for_year(
         original_value=Decimal("120000.00"),
         acquired_on=date(2026, 1, 1),
@@ -91,8 +91,8 @@ def test_pin_asset_depreciation_with_leap_year() -> None:
         year_start=date(2026, 1, 1),
         year_end=date(2026, 12, 31),
     )
-    assert dep.amount == Decimal("29979.47")
-    assert dep.net_after == Decimal("90020.53")
+    assert dep.amount == Decimal("30000.00")
+    assert dep.net_after == Decimal("90000.00")
     assert dep.days_counted == 365
 
 

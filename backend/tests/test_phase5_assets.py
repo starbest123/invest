@@ -75,12 +75,12 @@ class TestAssetsAndDepreciation:
         approve_asset(asset=asset, approved_by=admin_user)
 
         expected = {
-            2026: (92, Decimal("60460.02"), Decimal("60460.02"), Decimal("1139539.98")),
-            2027: (365, Decimal("239868.57"), Decimal("300328.59"), Decimal("899671.41")),
-            2028: (366, Decimal("240525.74"), Decimal("540854.33"), Decimal("659145.67")),
-            2029: (365, Decimal("239868.56"), Decimal("780722.89"), Decimal("419277.11")),
-            2030: (365, Decimal("239868.57"), Decimal("1020591.46"), Decimal("179408.54")),
-            2031: (273, Decimal("179408.54"), Decimal("1200000.00"), Decimal("0.00")),
+            2026: (92, Decimal("60493.15"), Decimal("60493.15"), Decimal("1139506.85")),
+            2027: (365, Decimal("240000.00"), Decimal("300493.15"), Decimal("899506.85")),
+            2028: (366, Decimal("240000.00"), Decimal("540493.15"), Decimal("659506.85")),
+            2029: (365, Decimal("240000.00"), Decimal("780493.15"), Decimal("419506.85")),
+            2030: (365, Decimal("240000.00"), Decimal("1020493.15"), Decimal("179506.85")),
+            2031: (273, Decimal("179506.85"), Decimal("1200000.00"), Decimal("0.00")),
         }
 
         for yr in range(2026, 2032):
@@ -140,15 +140,15 @@ class TestAssetsAndDepreciation:
             asset=legacy_asset,
             fiscal_year=fys[2025],  # type: ignore[arg-type]
         )
-        assert state_2025.accumulated_after == Decimal("360788.61")
-        assert state_2025.net_after == Decimal("839211.39")
+        assert state_2025.accumulated_after == Decimal("360655.74")
+        assert state_2025.net_after == Decimal("839344.26")
 
         state_2026 = compute_asset_state_for_year(
             asset=legacy_asset,
             fiscal_year=fys[2026],  # type: ignore[arg-type]
         )
-        assert state_2026.amount == Decimal("239868.56")
-        assert state_2026.net_after == Decimal("599342.83")
+        assert state_2026.amount == Decimal("240000.00")
+        assert state_2026.net_after == Decimal("599344.26")
 
         old_asset = create_asset(
             subsidiary=sub,
@@ -172,7 +172,7 @@ class TestAssetsAndDepreciation:
             subsidiary=sub,
             fiscal_year=fys[2026],  # type: ignore[arg-type]
         )
-        assert by_cat["العتاد والتجهيزات"] == Decimal("599342.83")
+        assert by_cat["العتاد والتجهيزات"] == Decimal("599344.26")
         assert by_cat["تهيئة المحلات"] == Decimal("0.00")
 
     def test_asset_validation_and_append_only_depreciation_entry(

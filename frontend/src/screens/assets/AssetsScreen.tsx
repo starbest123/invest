@@ -87,8 +87,8 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                 <div>
                   <h2>الأصول والاهتلاكات</h2>
                   <p className="page-subtitle">
-                    إدارة الأصول الثابتة واحتساب قسط الاهتلاك اليومي خطياً لتغذية بنود الاستثمارات
-                    في الميزانية تلقائياً
+                    إدارة الأصول الثابتة واحتساب قسط الاهتلاك السنوي خطياً مع الوزن النسبي بالأيام
+                    لتغذية بنود الاستثمارات في الميزانية تلقائياً
                   </p>
                 </div>
                 <button
@@ -304,18 +304,17 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                 {Number(assetValue || 0) > 0 && previewLife !== null && assetDate && (() => {
                   const start = new Date(`${assetDate}T00:00:00Z`);
                   const years = previewLife;
-                  const end = new Date(Date.UTC(start.getUTCFullYear() + years, start.getUTCMonth(), start.getUTCDate()));
-                  const totalDays = Math.max(1, Math.round((end.getTime() - start.getTime()) / 86400000));
-                  const daily = Number(assetValue) / totalDays;
+                  const annualDep = Number(assetValue) / years;
                   const yrStart = new Date(Date.UTC(start.getUTCFullYear(), 0, 1));
                   const yrEnd = new Date(Date.UTC(start.getUTCFullYear() + 1, 0, 1));
+                  const daysInPurchaseYear = Math.max(1, Math.round((yrEnd.getTime() - yrStart.getTime()) / 86400000));
                   const firstYearDays = Math.max(0, Math.round((yrEnd.getTime() - Math.max(start.getTime(), yrStart.getTime())) / 86400000));
-                  const firstYearDep = daily * firstYearDays;
+                  const firstYearDep = firstYearDays === daysInPurchaseYear ? annualDep : (annualDep * firstYearDays) / daysInPurchaseYear;
                   return (
                     <div className="alert-info" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
-                      معاينة الاهتلاك (بحساب الأيام الفعلي والسنوات الكبيسة): إجمالي المدة{" "}
-                      <strong>{totalDays} يوماً</strong> · القسط اليومي{" "}
-                      <strong>{formatDzd(daily)}</strong> · قسط سنة الشراء ({firstYearDays} يوماً){" "}
+                      معاينة الاهتلاك (قسط سنوي ثابت مع الوزن النسبي بالأيام): القسط السنوي{" "}
+                      <strong>{formatDzd(annualDep)}</strong> · قسط سنة الشراء ({firstYearDays} من{" "}
+                      {daysInPurchaseYear} يوماً){" "}
                       <strong>{formatDzd(firstYearDep)}</strong>
                     </div>
                   );

@@ -1,4 +1,4 @@
-"""Services for assets and daily straight-line depreciation (DATA_MODEL.md §6 & spec.md §8)."""
+"""Services for assets and annual straight-line depreciation with prorata temporis (DATA_MODEL.md §6 & spec.md §8)."""
 
 from decimal import Decimal
 from typing import Any

@@ -1,9 +1,10 @@
-"""Daily straight-line depreciation via 'accumulated then difference' (CALCULATIONS.md §5)."""
+"""Annual straight-line depreciation with daily prorata temporis (CALCULATIONS.md §5)."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from fractions import Fraction
 
 from .rounding import round_money
 
@@ -45,6 +46,11 @@ def compute_useful_life_end_date(
     return end_of_life, total_days
 
 
+def _days_in_calendar_year(year: int) -> int:
+    """Return 366 for leap years and 365 for common years."""
+    return (date(year, 12, 31) - date(year, 1, 1)).days + 1
+
+
 def compute_accumulated_depreciation_at(
     *,
     original_value: Decimal,
@@ -52,19 +58,43 @@ def compute_accumulated_depreciation_at(
     useful_life_years: int,
     as_of: date,
 ) -> tuple[Decimal, int]:
-    """Compute (accumulated_depreciation, elapsed_capped_days) up to `as_of` inclusive."""
+    """Compute (accumulated_depreciation, elapsed_capped_days) up to `as_of` inclusive.
+
+    Annual straight-line with prorata temporis by each calendar year's actual days:
+    - Each full calendar year contributes exact weight 1 (V / N).
+    - Partial years contribute `days_counted_in_year / days_in_that_year`.
+    - Once `as_of >= end_of_life`, accumulated depreciation closes at `original_value`.
+    """
     val = round_money(original_value)
     if as_of < acquired_on or val <= Decimal("0.00"):
         return Decimal("0.00"), 0
 
-    _, total_life_days = compute_useful_life_end_date(
+    end_of_life, total_life_days = compute_useful_life_end_date(
         acquired_on=acquired_on,
         useful_life_years=useful_life_years,
     )
     elapsed_days = (as_of - acquired_on).days + 1
     capped_days = min(max(0, elapsed_days), total_life_days)
 
-    accumulated = round_money((val * Decimal(capped_days)) / Decimal(total_life_days))
+    if as_of >= end_of_life:
+        return val, total_life_days
+
+    cum_years = Fraction(0, 1)
+    for yr in range(acquired_on.year, as_of.year + 1):
+        yr_start = date(yr, 1, 1)
+        yr_end = date(yr, 12, 31)
+        seg_start = max(yr_start, acquired_on)
+        seg_end = min(yr_end, as_of)
+        if seg_start <= seg_end:
+            seg_days = (seg_end - seg_start).days + 1
+            days_in_yr = _days_in_calendar_year(yr)
+            cum_years += Fraction(seg_days, days_in_yr)
+
+    capped_years = min(cum_years, Fraction(useful_life_years, 1))
+    accumulated = round_money(
+        (val * Decimal(capped_years.numerator))
+        / Decimal(capped_years.denominator * useful_life_years)
+    )
     return accumulated, capped_days
 
 

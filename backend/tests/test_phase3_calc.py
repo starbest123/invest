@@ -404,7 +404,7 @@ class TestT06ToT08DailySplitAndLoss:
 
 
 class TestT09AndT10Depreciation:
-    """§5 Daily straight-line depreciation via 'accumulated then difference' (T09, T10)."""
+    """§5 Annual straight-line depreciation with daily prorata temporis (T09, T10)."""
 
     def test_t09_example_5_1_new_asset_full_schedule(self) -> None:
         """T09 (Example 5.1): 1,200,000 acquired Oct 1, 2026, useful life 5 years (1826 days)."""
@@ -431,12 +431,12 @@ class TestT09AndT10Depreciation:
         )
 
         expected = {
-            2026: (92, Decimal("60460.02"), Decimal("60460.02"), Decimal("1139539.98")),
-            2027: (365, Decimal("239868.57"), Decimal("300328.59"), Decimal("899671.41")),
-            2028: (366, Decimal("240525.74"), Decimal("540854.33"), Decimal("659145.67")),
-            2029: (365, Decimal("239868.56"), Decimal("780722.89"), Decimal("419277.11")),
-            2030: (365, Decimal("239868.57"), Decimal("1020591.46"), Decimal("179408.54")),
-            2031: (273, Decimal("179408.54"), Decimal("1200000.00"), Decimal("0.00")),
+            2026: (92, Decimal("60493.15"), Decimal("60493.15"), Decimal("1139506.85")),
+            2027: (365, Decimal("240000.00"), Decimal("300493.15"), Decimal("899506.85")),
+            2028: (366, Decimal("240000.00"), Decimal("540493.15"), Decimal("659506.85")),
+            2029: (365, Decimal("240000.00"), Decimal("780493.15"), Decimal("419506.85")),
+            2030: (365, Decimal("240000.00"), Decimal("1020493.15"), Decimal("179506.85")),
+            2031: (273, Decimal("179506.85"), Decimal("1200000.00"), Decimal("0.00")),
         }
 
         for row in schedule:
@@ -449,7 +449,7 @@ class TestT09AndT10Depreciation:
         assert sum(r.amount for r in schedule) == Decimal("1200000.00")
 
     def test_t10_example_5_2_legacy_asset(self) -> None:
-        """T10 (Example 5.2): 1,200,000 acquired Jul 1, 2024, 5 years (1826 days)."""
+        """T10 (Example 5.2): 1,200,000 acquired Jul 1, 2024, 5 years (prorata in leap year 2024)."""
         row_2025 = compute_asset_depreciation_for_year(
             original_value=Decimal("1200000.00"),
             acquired_on=date(2024, 7, 1),
@@ -458,8 +458,9 @@ class TestT09AndT10Depreciation:
             year_start=date(2025, 1, 1),
             year_end=date(2025, 12, 31),
         )
-        assert row_2025.accumulated_after == Decimal("360788.61")
-        assert row_2025.net_after == Decimal("839211.39")
+        assert row_2025.amount == Decimal("240000.00")
+        assert row_2025.accumulated_after == Decimal("360655.74")
+        assert row_2025.net_after == Decimal("839344.26")
 
         row_2026 = compute_asset_depreciation_for_year(
             original_value=Decimal("1200000.00"),
@@ -469,7 +470,36 @@ class TestT09AndT10Depreciation:
             year_start=date(2026, 1, 1),
             year_end=date(2026, 12, 31),
         )
-        assert row_2026.amount == Decimal("239868.56")
+        assert row_2026.amount == Decimal("240000.00")
+        assert row_2026.accumulated_after == Decimal("600655.74")
+        assert row_2026.net_after == Decimal("599344.26")
+
+    def test_mixeur_leap_purchase_and_non_divisible_rounding(self) -> None:
+        """Full years stay exact (2,700.00) across leap years; non-divisible sums close cleanly."""
+        mixeur_years = [(yr, date(yr, 1, 1), date(yr, 12, 31)) for yr in range(2024, 2035)]
+        schedule = compute_asset_schedule(
+            original_value=Decimal("27000.00"),
+            acquired_on=date(2024, 6, 1),
+            useful_life_years=10,
+            fiscal_years=mixeur_years,
+        )
+        by_year = {row.year_label: row for row in schedule}
+        assert by_year[2024].amount == Decimal("1578.69")
+        for full_yr in range(2025, 2034):
+            assert by_year[full_yr].amount == Decimal("2700.00")
+        assert by_year[2034].amount == Decimal("1121.31")
+        assert by_year[2034].net_after == Decimal("0.00")
+        assert sum(r.amount for r in schedule) == Decimal("27000.00")
+
+        # Non-divisible: 100.00 / 3 -> 33.33, 33.34, 33.33
+        non_div = compute_asset_schedule(
+            original_value=Decimal("100.00"),
+            acquired_on=date(2026, 1, 1),
+            useful_life_years=3,
+            fiscal_years=[(yr, date(yr, 1, 1), date(yr, 12, 31)) for yr in range(2026, 2029)],
+        )
+        assert [r.amount for r in non_div] == [Decimal("33.33"), Decimal("33.34"), Decimal("33.33")]
+        assert non_div[-1].net_after == Decimal("0.00")
 
     def test_example_5_3_fully_depreciated_before_2026_and_feb_29(self) -> None:
         """Example 5.3: Asset fully depreciated before 2026 has net 0.00 and 0.00 depreciation."""

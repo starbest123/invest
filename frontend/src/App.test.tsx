@@ -411,7 +411,8 @@ describe("Financial Screens (Success + Rejection + Role Visibility)", () => {
     fireEvent.change(screen.getByLabelText(/القيمة الأصلية/), {
       target: { value: "500000.00" },
     });
-    expect(screen.getByText(/1461 يوماً/)).toBeInTheDocument();
+    expect(screen.getByText(/365 من 365 يوماً/)).toBeInTheDocument();
+    expect(screen.getAllByText(/125,000\.00/).length).toBeGreaterThanOrEqual(2);
 
     fireEvent.click(screen.getByRole("button", { name: /حفظ الأصل/ }));
     await waitFor(() =>
