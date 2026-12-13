@@ -203,15 +203,40 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
 
   const hasAnyLineError = Object.values(lineErrors).some(Boolean);
 
+  const computeGroupTotal = (items: any[]): string => {
+    let totalCents = 0;
+    for (const line of items) {
+      const isLocked = line.is_derived || selectedBudget.status !== "draft";
+      const raw = isLocked
+        ? getDisplayedAmount(line)
+        : (budgetDraftLines[line.code] ?? line.amount);
+      const parsed = Number(String(raw ?? "0").trim());
+      if (Number.isFinite(parsed)) {
+        totalCents += Math.round(parsed * 100);
+      }
+    }
+    return (totalCents / 100).toFixed(2);
+  };
+
   const renderLineRows = (
     groups: Array<{ groupCode: string; label: string; items: any[] }>,
     prefix: string
   ) =>
-    groups.map((grp) => (
+    groups.map((grp) => {
+      const groupTotal = computeGroupTotal(grp.items);
+      return (
       <React.Fragment key={`${prefix}-grp-${grp.groupCode}`}>
         <tr style={{ background: "#f7fafc" }}>
-          <td colSpan={3}>
+          <td colSpan={2}>
             <strong>{grp.label}</strong>
+          </td>
+          <td>
+            <strong
+              data-testid={`budget-group-total-${grp.groupCode}`}
+              style={{ color: "#1e40af", whiteSpace: "nowrap" }}
+            >
+              {formatDzd(groupTotal)}
+            </strong>
           </td>
         </tr>
         {grp.items.map((line: any) => {
@@ -294,7 +319,8 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
           );
         })}
       </React.Fragment>
-    ));
+      );
+    });
 
   return (
     <div>

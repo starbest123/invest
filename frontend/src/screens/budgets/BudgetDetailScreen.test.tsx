@@ -180,4 +180,58 @@ describe("BudgetDetailScreen — grouped editor, live preview, unsaved guard, di
     fireEvent.click(distBtn);
     expect(onGoToDist).toHaveBeenCalled();
   });
+
+  it("displays live group subtotals next to main budget group headings without altering section headers", () => {
+    const budgetWithSubtotals = {
+      ...baseBudget,
+      totals: {
+        total_assets: "3262232.56",
+        total_capital: "2000000.00",
+        total_debts: "500000.00",
+        result_before_grants: "762232.56",
+        grants_total: "0.00",
+        net_result: "762232.56",
+      },
+      lines: [
+        { code: "inv_shop_fitout", name_ar: "تهيئة المحلات", section: "asset", group_code: "investments", is_derived: true, amount: "100000.00" },
+        { code: "inv_machinery_equip", name_ar: "العتاد والتجهيزات", section: "asset", group_code: "investments", is_derived: true, amount: "3112232.56" },
+        { code: "stock_raw_goods", name_ar: "المواد الأولية والسلع", section: "asset", group_code: "inventories", is_derived: false, amount: "20000.00" },
+        { code: "stock_wip", name_ar: "المخزونات نصف المصنعة", section: "asset", group_code: "inventories", is_derived: false, amount: "30000.00" },
+        { code: "partners_capital", name_ar: "رؤوس أموال الشركاء", section: "liability", group_code: "capital", is_derived: true, amount: "2000000.00" },
+        { code: "debts_suppliers", name_ar: "ديون الموردين", section: "liability", group_code: "debts", is_derived: false, amount: "500000.00" },
+      ],
+    };
+
+    render(
+      <BudgetDetailScreen
+        guard={makeGuard()}
+        selectedBudget={budgetWithSubtotals}
+        setSelectedBudget={vi.fn()}
+        isBusyBudget={false}
+        setIsBusyBudget={vi.fn()}
+        clearMessages={vi.fn()}
+        budgetDraftLines={{ stock_raw_goods: "45000.00" }}
+        setBudgetDraftLines={vi.fn()}
+        token="tok"
+        openBudgetDetail={vi.fn(async () => {})}
+        setSuccessMsg={vi.fn()}
+        setErrorMsg={vi.fn()}
+        setDashboard={vi.fn()}
+        setBudgets={vi.fn()}
+        isAdmin={true}
+        showCorrectionDialog={false}
+        setShowCorrectionDialog={vi.fn()}
+        correctionReason=""
+        setCorrectionReason={vi.fn()}
+        fiscalYears={[]}
+      />
+    );
+
+    expect(screen.queryByTestId("budget-section-assets-total")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("budget-section-liabilities-total")).not.toBeInTheDocument();
+    expect(screen.getByTestId("budget-group-total-investments")).toHaveTextContent("3,212,232.56 د.ج");
+    // Draft override (45,000 + 30,000 = 75,000) reflects immediately in group subtotal
+    expect(screen.getByTestId("budget-group-total-inventories")).toHaveTextContent("75,000.00 د.ج");
+    expect(screen.getByTestId("budget-group-total-debts")).toHaveTextContent("500,000.00 د.ج");
+  });
 });
