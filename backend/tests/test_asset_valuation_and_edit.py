@@ -398,3 +398,292 @@ def test_company_archive_preview_and_report_support_market_value(
     )
     assert report["rows"][0]["net_after"] == "420000.00"
     assert report["rows"][0]["valuation_method"] == "تقييم سوقي سنوي"
+
+
+@pytest.fixture()
+def api_auth_setup() -> dict[str, object]:
+    """Create admin and two effort partners assigned to Sub A and Sub B."""
+    from apps.companies.models import Participation
+    from apps.companies.services import (
+        create_participation,
+        create_person,
+        rebalance_effort_assignments,
+    )
+    from apps.core.models import AppUser
+    from apps.core.services import create_app_user
+
+    p_admin = create_person(full_name="Admin API")
+    p_a = create_person(full_name="Partner A API")
+    p_b = create_person(full_name="Partner B API")
+
+    admin_u = create_app_user(
+        username="admin_api_val",
+        password="password123",
+        role=AppUser.Role.ADMIN,
+        person=p_admin,
+    )
+    partner_a_u = create_app_user(
+        username="partner_a_val",
+        password="password123",
+        role=AppUser.Role.EFFORT_PARTNER,
+        person=p_a,
+    )
+    partner_b_u = create_app_user(
+        username="partner_b_val",
+        password="password123",
+        role=AppUser.Role.EFFORT_PARTNER,
+        person=p_b,
+    )
+
+    create_company(
+        name="API Parent",
+        founded_on=date(2024, 1, 1),
+        company_type=Company.CompanyType.PARENT,
+        actor=admin_u.user,
+    )
+    sub_a = create_company(
+        name="Sub A",
+        founded_on=date(2024, 1, 1),
+        company_type=Company.CompanyType.SUBSIDIARY,
+        actor=admin_u.user,
+    )
+    sub_b = create_company(
+        name="Sub B",
+        founded_on=date(2024, 1, 1),
+        company_type=Company.CompanyType.SUBSIDIARY,
+        actor=admin_u.user,
+    )
+    part_a = create_participation(
+        person=p_a,
+        kind=Participation.Kind.EFFORT_ONLY,
+        started_on=date(2024, 1, 1),
+        actor=admin_u.user,
+    )
+    part_b = create_participation(
+        person=p_b,
+        kind=Participation.Kind.EFFORT_ONLY,
+        started_on=date(2024, 1, 1),
+        actor=admin_u.user,
+    )
+    rebalance_effort_assignments(
+        subsidiary=sub_a,
+        effective_from=date(2024, 1, 1),
+        assignments=[(part_a, Decimal("1.00"))],
+        decision_ref="DEC-A",
+        actor=admin_u.user,
+    )
+    rebalance_effort_assignments(
+        subsidiary=sub_b,
+        effective_from=date(2024, 1, 1),
+        assignments=[(part_b, Decimal("1.00"))],
+        decision_ref="DEC-B",
+        actor=admin_u.user,
+    )
+    fy_2026 = create_fiscal_year(year=2026, created_by=admin_u.user)
+    fy_2027 = create_fiscal_year(year=2027, created_by=admin_u.user)
+
+    return {
+        "admin": admin_u.user,
+        "partner_a": partner_a_u.user,
+        "partner_b": partner_b_u.user,
+        "sub_a": sub_a,
+        "sub_b": sub_b,
+        "fy_2026": fy_2026,
+        "fy_2027": fy_2027,
+    }
+
+
+@pytest.mark.django_db
+def test_api_create_market_value_asset_and_list_with_fiscal_year_filter(
+    api_auth_setup: dict[str, object],
+) -> None:
+    """POST creates market_value asset without useful_life_years; GET supports fiscal_year filter."""
+    from rest_framework.test import APIClient
+
+    client = APIClient()
+    client.force_authenticate(user=api_auth_setup["admin"])  # type: ignore[arg-type]
+    sub_a: Company = api_auth_setup["sub_a"]  # type: ignore[assignment]
+
+    res = client.post(
+        "/api/assets/",
+        {
+            "subsidiary_id": sub_a.pk,
+            "category": "العتاد والتجهيزات",
+            "name": "CNC جديد",
+            "original_value": "1320000.00",
+            "acquired_on": "2022-01-01",
+            "valuation_method": "market_value",
+        },
+        format="json",
+    )
+    assert res.status_code == 201
+    asset_id = res.data["id"]
+
+    list_res = client.get("/api/assets/?fiscal_year=2026")
+    assert list_res.status_code == 200
+    row = next(r for r in list_res.data if r["id"] == asset_id)
+    assert row["valuation_method"] == "market_value"
+    assert row["useful_life_years"] is None
+    assert row["needs_valuation"] is True
+    assert row["year_depreciation"] == "0.00"
+    assert row["net_value"] == "1320000.00"
+    assert row["fiscal_year_label"] == "2026"
+    assert row["valuations"] == []
+
+
+@pytest.mark.django_db
+def test_api_patch_asset_life_and_valuation_method_permissions(
+    api_auth_setup: dict[str, object],
+) -> None:
+    """Admin can edit approved assets; effort partner can only edit own draft assets."""
+    from rest_framework.test import APIClient
+
+    admin_client = APIClient()
+    admin_client.force_authenticate(user=api_auth_setup["admin"])  # type: ignore[arg-type]
+    partner_a_client = APIClient()
+    partner_a_client.force_authenticate(user=api_auth_setup["partner_a"])  # type: ignore[arg-type]
+    partner_b_client = APIClient()
+    partner_b_client.force_authenticate(user=api_auth_setup["partner_b"])  # type: ignore[arg-type]
+
+    sub_a: Company = api_auth_setup["sub_a"]  # type: ignore[assignment]
+
+    # Partner A creates a draft asset in Sub A
+    create_res = partner_a_client.post(
+        "/api/assets/",
+        {
+            "subsidiary_id": sub_a.pk,
+            "category": "العتاد والتجهيزات",
+            "name": "Mixeur",
+            "original_value": "27000.00",
+            "acquired_on": "2024-06-01",
+            "useful_life_years": 10,
+        },
+        format="json",
+    )
+    assert create_res.status_code == 201
+    asset_id = create_res.data["id"]
+
+    # Partner B cannot edit Partner A's draft asset
+    assert (
+        partner_b_client.patch(
+            f"/api/assets/{asset_id}/",
+            {"useful_life_years": 8},
+            format="json",
+        ).status_code
+        == 403
+    )
+
+    # Partner A can edit own draft asset
+    res_draft = partner_a_client.patch(
+        f"/api/assets/{asset_id}/",
+        {"useful_life_years": 8},
+        format="json",
+    )
+    assert res_draft.status_code == 200
+    assert res_draft.data["useful_life_years"] == 8
+
+    # Admin approves the asset
+    assert admin_client.post(f"/api/assets/{asset_id}/approve/", {}, format="json").status_code == 200
+
+    # Partner A can no longer edit approved asset's years
+    assert (
+        partner_a_client.patch(
+            f"/api/assets/{asset_id}/",
+            {"useful_life_years": 5},
+            format="json",
+        ).status_code
+        == 403
+    )
+
+    # Admin edits approved asset's years -> 5 and checks updated 2026 depreciation (5,400.00)
+    res_admin = admin_client.patch(
+        f"/api/assets/{asset_id}/",
+        {"useful_life_years": 5},
+        format="json",
+    )
+    assert res_admin.status_code == 200
+    list_res = admin_client.get("/api/assets/?fiscal_year=2026")
+    row = next(r for r in list_res.data if r["id"] == asset_id)
+    assert row["useful_life_years"] == 5
+    assert row["year_depreciation"] == "5400.00"
+
+
+@pytest.mark.django_db
+def test_api_put_market_valuation_permissions_and_lock(
+    api_auth_setup: dict[str, object],
+) -> None:
+    """Admin and owning effort partner can set market valuation on open years (incl. 0.00); locked years return 400."""
+    from rest_framework.test import APIClient
+
+    admin_client = APIClient()
+    admin_client.force_authenticate(user=api_auth_setup["admin"])  # type: ignore[arg-type]
+    partner_a_client = APIClient()
+    partner_a_client.force_authenticate(user=api_auth_setup["partner_a"])  # type: ignore[arg-type]
+    partner_b_client = APIClient()
+    partner_b_client.force_authenticate(user=api_auth_setup["partner_b"])  # type: ignore[arg-type]
+
+    sub_a: Company = api_auth_setup["sub_a"]  # type: ignore[assignment]
+    fy_2026 = api_auth_setup["fy_2026"]
+
+    create_res = admin_client.post(
+        "/api/assets/",
+        {
+            "subsidiary_id": sub_a.pk,
+            "category": "العتاد والتجهيزات",
+            "name": "Press",
+            "original_value": "1196000.00",
+            "acquired_on": "2024-11-09",
+            "valuation_method": "market_value",
+        },
+        format="json",
+    )
+    asset_id = create_res.data["id"]
+
+    # Partner B forbidden
+    assert (
+        partner_b_client.put(
+            f"/api/assets/{asset_id}/valuations/{fy_2026.pk}/",  # type: ignore[attr-defined]
+            {"market_value": "1000000.00"},
+            format="json",
+        ).status_code
+        == 403
+    )
+
+    # Partner A allowed on open year
+    put_res = partner_a_client.put(
+        f"/api/assets/{asset_id}/valuations/{fy_2026.pk}/",  # type: ignore[attr-defined]
+        {"market_value": "1100000.00", "note": "تقدير السوق"},
+        format="json",
+    )
+    assert put_res.status_code == 200
+    assert put_res.data["market_value"] == "1100000.00"
+
+    list_res = admin_client.get(f"/api/assets/?fiscal_year_id={fy_2026.pk}")  # type: ignore[attr-defined]
+    row = next(r for r in list_res.data if r["id"] == asset_id)
+    assert row["needs_valuation"] is False
+    assert row["net_value"] == "1100000.00"
+    assert row["current_valuation_note"] == "تقدير السوق"
+    assert len(row["valuations"]) == 1
+
+    # 0.00 accepted
+    zero_res = admin_client.put(
+        f"/api/assets/{asset_id}/valuations/{fy_2026.pk}/",  # type: ignore[attr-defined]
+        {"market_value": "0.00", "note": "بلا قيمة"},
+        format="json",
+    )
+    assert zero_res.status_code == 200
+    assert zero_res.data["market_value"] == "0.00"
+
+    # Lock 2026 via DepreciationEntry -> PUT now returns 400
+    generate_depreciation_entries_for_year(
+        subsidiary=sub_a,
+        fiscal_year=fy_2026,  # type: ignore[arg-type]
+        budget_id=2026,
+        actor=api_auth_setup["admin"],
+    )
+    locked_res = admin_client.put(
+        f"/api/assets/{asset_id}/valuations/{fy_2026.pk}/",  # type: ignore[attr-defined]
+        {"market_value": "900000.00"},
+        format="json",
+    )
+    assert locked_res.status_code == 400

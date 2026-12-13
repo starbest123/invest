@@ -27,8 +27,16 @@ def custom_exception_handler(exc: Exception, context: dict[str, Any]) -> Respons
         response.data = {"detail": "السجل المطلوب غير موجود."}
     return response
 
-from apps.assets.models import Asset
-from apps.assets.services import approve_asset, create_asset
+from apps.assets.models import Asset, AssetValuation, DepreciationEntry
+from apps.assets.services import (
+    approve_asset,
+    compute_asset_display_schedule,
+    compute_asset_state_for_year,
+    create_asset,
+    resolve_asset_market_valuation,
+    set_asset_market_valuation,
+    update_asset,
+)
 from apps.budgets.models import Budget
 from apps.budgets.services import (
     approve_budget,
@@ -862,40 +870,99 @@ def budget_approve_view(request: Request, budget_id: int) -> Response:
 def assets_view(request: Request) -> Response:
     """List assets or create an asset (admin or effort partner of that subsidiary)."""
     if request.method == "GET":
-        from calc.depreciation import compute_asset_depreciation_for_year, compute_asset_schedule
+        from django.db.models import Prefetch
 
-        latest_fy = FiscalYear.objects.order_by("-start_date").first()
-        ref_year = int(latest_fy.label) if latest_fy and latest_fy.label.isdigit() else 2026
-        assets = Asset.objects.select_related("subsidiary").order_by("-id")
+        from calc.depreciation import compute_asset_depreciation_for_year
+
+        fy_id_param = request.query_params.get("fiscal_year_id")
+        fy_label_param = request.query_params.get("fiscal_year")
+        target_fy: FiscalYear | None = None
+        if fy_id_param:
+            target_fy = FiscalYear.objects.filter(pk=fy_id_param).first()
+        elif fy_label_param:
+            target_fy = FiscalYear.objects.filter(label=str(fy_label_param).strip()).first()
+        if target_fy is None:
+            target_fy = FiscalYear.objects.order_by("-start_date").first()
+
+        ref_year = (
+            int(target_fy.label)
+            if target_fy and target_fy.label.isdigit()
+            else (target_fy.start_date.year if target_fy else 2026)
+        )
+
+        assets = (
+            Asset.objects.select_related("subsidiary")
+            .prefetch_related(
+                Prefetch(
+                    "depreciation_entries",
+                    queryset=DepreciationEntry.objects.select_related("fiscal_year").order_by(
+                        "fiscal_year__start_date"
+                    ),
+                ),
+                Prefetch(
+                    "valuations",
+                    queryset=AssetValuation.objects.select_related("fiscal_year").order_by(
+                        "-fiscal_year__start_date"
+                    ),
+                ),
+            )
+            .order_by("-id")
+        )
         rows = []
         for a in assets:
-            cur_dep = compute_asset_depreciation_for_year(
-                original_value=a.original_value,
-                acquired_on=a.acquired_on,
-                useful_life_years=a.useful_life_years,
-                year_label=ref_year,
-                year_start=date(ref_year, 1, 1),
-                year_end=date(ref_year, 12, 31),
-            )
-            sched_years = [
-                (yr, date(yr, 1, 1), date(yr, 12, 31))
-                for yr in range(a.acquired_on.year, a.acquired_on.year + a.useful_life_years + 1)
-            ]
-            schedule = [
-                {
-                    "year": s.year_label,
-                    "days_counted": s.days_counted,
-                    "amount": str(s.amount),
-                    "accumulated_after": str(s.accumulated_after),
-                    "net_after": str(s.net_after),
-                }
-                for s in compute_asset_schedule(
-                    original_value=a.original_value,
-                    acquired_on=a.acquired_on,
-                    useful_life_years=a.useful_life_years,
-                    fiscal_years=sched_years,
+            locked_entries = list(a.depreciation_entries.all())
+            locked_fy_ids = {e.fiscal_year_id for e in locked_entries}
+            valuations_list = list(a.valuations.all())
+
+            if target_fy is not None:
+                cur_dep = compute_asset_state_for_year(
+                    asset=a,
+                    fiscal_year=target_fy,
+                    locked_entries_cache=locked_entries,
+                    valuations_cache=valuations_list,
                 )
-                if s.days_counted > 0
+                is_year_locked = target_fy.pk in locked_fy_ids
+                if a.valuation_method == Asset.ValuationMethod.MARKET_VALUE:
+                    _, needs_valuation, current_note = resolve_asset_market_valuation(
+                        asset=a,
+                        fiscal_year=target_fy,
+                        valuations_cache=valuations_list,
+                    )
+                else:
+                    needs_valuation = False
+                    current_note = ""
+            else:
+                is_year_locked = False
+                if a.valuation_method == Asset.ValuationMethod.MARKET_VALUE or not a.useful_life_years:
+                    cur_dep = None
+                    needs_valuation = True
+                    current_note = ""
+                else:
+                    cur_dep = compute_asset_depreciation_for_year(
+                        original_value=a.original_value,
+                        acquired_on=a.acquired_on,
+                        useful_life_years=a.useful_life_years,
+                        year_label=ref_year,
+                        year_start=date(ref_year, 1, 1),
+                        year_end=date(ref_year, 12, 31),
+                    )
+                    needs_valuation = False
+                    current_note = ""
+
+            schedule = compute_asset_display_schedule(
+                asset=a,
+                locked_entries_cache=locked_entries,
+            )
+            valuations_payload = [
+                {
+                    "id": v.pk,
+                    "fiscal_year_id": v.fiscal_year_id,
+                    "fiscal_year_label": v.fiscal_year.label,
+                    "market_value": str(v.market_value),
+                    "note": v.note,
+                    "is_locked": v.fiscal_year_id in locked_fy_ids,
+                }
+                for v in valuations_list
             ]
             rows.append(
                 {
@@ -907,12 +974,20 @@ def assets_view(request: Request) -> Response:
                     "name": a.name,
                     "original_value": str(a.original_value),
                     "acquired_on": a.acquired_on.isoformat(),
+                    "valuation_method": a.valuation_method,
                     "useful_life_years": a.useful_life_years,
                     "is_approved": a.approved_by_id is not None,
-                    "year_depreciation": str(cur_dep.amount),
-                    "accumulated_depreciation": str(cur_dep.accumulated_after),
-                    "net_value": str(cur_dep.net_after),
+                    "fiscal_year_id": target_fy.pk if target_fy else None,
+                    "fiscal_year_label": target_fy.label if target_fy else str(ref_year),
+                    "is_year_locked": is_year_locked,
+                    "has_locked_years": len(locked_entries) > 0,
+                    "needs_valuation": needs_valuation,
+                    "current_valuation_note": current_note,
+                    "year_depreciation": str(cur_dep.amount) if cur_dep else "0.00",
+                    "accumulated_depreciation": str(cur_dep.accumulated_after) if cur_dep else "0.00",
+                    "net_value": str(cur_dep.net_after) if cur_dep else str(a.original_value),
                     "schedule": schedule,
+                    "valuations": valuations_payload,
                 }
             )
         return Response(rows)
@@ -925,19 +1000,142 @@ def assets_view(request: Request) -> Response:
                 status=status.HTTP_403_FORBIDDEN,
             )
         sub = get_object_or_404(Company, pk=sub_id)
-        original_value = _parse_decimal(request.data.get("original_value"), "القيمة الأصلية للأصل", positive=True)
-        asset = create_asset(
-            subsidiary=sub,
-            category=str(request.data["category"]).strip(),
-            name=str(request.data["name"]).strip(),
-            original_value=original_value,
-            acquired_on=date.fromisoformat(str(request.data["acquired_on"])),
-            useful_life_years=_parse_positive_int(request.data.get("useful_life_years")),
-            entered_by=request.user,
+        original_value = _parse_decimal(
+            request.data.get("original_value"), "القيمة الأصلية للأصل", positive=True
         )
-        if is_admin_user(request.user):
-            approve_asset(asset=asset, approved_by=request.user)
+        valuation_method = str(
+            request.data.get("valuation_method") or Asset.ValuationMethod.DEPRECIATION
+        ).strip()
+        useful_life_years: int | None
+        if valuation_method == Asset.ValuationMethod.MARKET_VALUE:
+            useful_life_years = None
+        else:
+            useful_life_years = _parse_positive_int(request.data.get("useful_life_years"))
+
+        with transaction.atomic():
+            asset = create_asset(
+                subsidiary=sub,
+                category=str(request.data["category"]).strip(),
+                name=str(request.data["name"]).strip(),
+                original_value=original_value,
+                acquired_on=date.fromisoformat(str(request.data["acquired_on"])),
+                valuation_method=valuation_method,
+                useful_life_years=useful_life_years,
+                entered_by=request.user,
+            )
+            if is_admin_user(request.user):
+                approve_asset(asset=asset, approved_by=request.user)
+
+            initial_mv_raw = request.data.get("initial_market_value")
+            if (
+                valuation_method == Asset.ValuationMethod.MARKET_VALUE
+                and initial_mv_raw is not None
+                and str(initial_mv_raw).strip() != ""
+            ):
+                fy_id = request.data.get("fiscal_year_id")
+                fy = (
+                    get_object_or_404(FiscalYear, pk=int(fy_id))
+                    if fy_id
+                    else FiscalYear.objects.order_by("-start_date").first()
+                )
+                if fy is not None:
+                    set_asset_market_valuation(
+                        asset=asset,
+                        fiscal_year=fy,
+                        market_value=_parse_decimal(initial_mv_raw, "القيمة السوقية للأصل"),
+                        note=str(request.data.get("valuation_note", "")).strip(),
+                        actor=request.user,
+                    )
         return Response({"id": asset.pk}, status=status.HTTP_201_CREATED)
+    except (CoreDomainError, KeyError, ValueError, InvalidOperation) as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["PATCH"])
+@permission_classes([IsAuthenticated])
+def asset_detail_view(request: Request, asset_id: int) -> Response:
+    """Update an asset's valuation_method and/or useful_life_years."""
+    asset = get_object_or_404(Asset.objects.select_related("subsidiary"), pk=asset_id)
+    if asset.approved_by_id is not None:
+        if not is_admin_user(request.user):
+            return Response(
+                {"detail": "تعديل خصائص أصل معتمد محصور بمستخدم admin فقط."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+    else:
+        if not user_can_manage_subsidiary(request.user, asset.subsidiary_id):
+            return Response(
+                {"detail": "لا تملك صلاحية تعديل أصل تابع لشركة فرعية لست شريك جهد فيها."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+    try:
+        valuation_method = (
+            str(request.data["valuation_method"]).strip()
+            if "valuation_method" in request.data and request.data["valuation_method"] is not None
+            else None
+        )
+        effective_method = valuation_method or asset.valuation_method
+        kwargs: dict[str, Any] = {
+            "asset": asset,
+            "actor": request.user,
+            "valuation_method": valuation_method,
+            "reason": str(request.data.get("reason", "")),
+            "decision_ref": str(request.data.get("decision_ref", "")),
+        }
+        if effective_method == Asset.ValuationMethod.MARKET_VALUE:
+            kwargs["useful_life_years"] = None
+        elif "useful_life_years" in request.data:
+            raw_life = request.data.get("useful_life_years")
+            kwargs["useful_life_years"] = (
+                None if raw_life is None or str(raw_life).strip() == "" else _parse_positive_int(raw_life)
+            )
+
+        updated = update_asset(**kwargs)
+        return Response(
+            {
+                "id": updated.pk,
+                "valuation_method": updated.valuation_method,
+                "useful_life_years": updated.useful_life_years,
+            }
+        )
+    except (CoreDomainError, KeyError, ValueError, InvalidOperation) as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["PUT"])
+@permission_classes([IsAuthenticated])
+def asset_valuation_view(request: Request, asset_id: int, fiscal_year_id: int) -> Response:
+    """Set or update the yearly market valuation of a market-valued asset for an open fiscal year."""
+    asset = get_object_or_404(Asset.objects.select_related("subsidiary"), pk=asset_id)
+    if not user_can_manage_subsidiary(request.user, asset.subsidiary_id):
+        return Response(
+            {"detail": "لا تملك صلاحية تقييم أصل تابع لشركة فرعية لست شريك جهد فيها."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    fiscal_year = get_object_or_404(FiscalYear, pk=fiscal_year_id)
+    try:
+        market_value = _parse_decimal(
+            request.data.get("market_value"), "القيمة السوقية للأصل", positive=False
+        )
+        valuation = set_asset_market_valuation(
+            asset=asset,
+            fiscal_year=fiscal_year,
+            market_value=market_value,
+            note=str(request.data.get("note", "")),
+            actor=request.user,
+            decision_ref=str(request.data.get("decision_ref", "")),
+        )
+        return Response(
+            {
+                "id": valuation.pk,
+                "asset_id": asset.pk,
+                "fiscal_year_id": fiscal_year.pk,
+                "fiscal_year_label": fiscal_year.label,
+                "market_value": str(valuation.market_value),
+                "note": valuation.note,
+            }
+        )
     except (CoreDomainError, KeyError, ValueError, InvalidOperation) as exc:
         return _domain_error_response(exc)
 

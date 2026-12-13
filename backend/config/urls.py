@@ -84,6 +84,12 @@ urlpatterns = [
         name="api-budget-approve",
     ),
     path("api/assets/", api.assets_view, name="api-assets"),
+    path("api/assets/<int:asset_id>/", api.asset_detail_view, name="api-asset-detail"),
+    path(
+        "api/assets/<int:asset_id>/valuations/<int:fiscal_year_id>/",
+        api.asset_valuation_view,
+        name="api-asset-valuation",
+    ),
     path(
         "api/assets/<int:asset_id>/approve/",
         api.asset_approve_view,
