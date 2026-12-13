@@ -160,14 +160,18 @@
 | `name` | |
 | `original_value` | |
 | `acquired_on` | تاريخ الشراء الأصلي (للأصول القديمة أيضاً) |
-| `useful_life_years` | **تُدخل مع الأصل ولا تُقرأ من الإعدادات** |
+| `valuation_method` | `depreciation` (اهتلاك خطي، الافتراضي) أو `market_value` (تقييم سوقي سنوي للآلات) |
+| `useful_life_years` | **تُدخل مع الأصل ولا تُقرأ من الإعدادات** (مطلوبة في `depreciation` وقابلة للتعديل، وفارغة في `market_value`) |
 | `entered_by`, `approved_by` | يدخلها شريك الجهد ويعتمدها admin |
 
 لا حقل لبيع الأصل أو إخراجه: يُسجَّل خارج النظام.
 
+### `asset_valuation` — التقييم السوقي السنوي للأصل
+`id`, `asset_id`, `fiscal_year_id`, `market_value` ($\ge 0$), `note`. فريد لكل `(asset_id, fiscal_year_id)`. قابل للتعديل طالما ميزانية تلك السنة غير معتمدة.
+
 ### `depreciation_entry` 🔒 — لقطة اهتلاك سنة
 `id`, `asset_id`, `fiscal_year_id`, `amount`, `accumulated_after`, `net_after`, `days_counted`, `budget_id`.
-تُنشأ عند اعتماد الميزانية. الحساب في `CALCULATIONS.md` §5.
+تُنشأ عند اعتماد الميزانية. للأصل ذي التقييم السوقي: `amount = 0.00` و`accumulated_after = 0.00` و`net_after = market_value`. الحساب في `CALCULATIONS.md` §5.
 
 ***
 
