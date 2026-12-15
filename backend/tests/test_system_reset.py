@@ -209,6 +209,13 @@ class TestSystemReset:
         client = APIClient()
         client.force_authenticate(user=reset_setup["admin"])  # type: ignore[arg-type]
 
+        prior_log_ids = set(AuditLog.objects.values_list("id", flat=True))
+        assert len(prior_log_ids) > 0
+
+        preview = client.get("/api/admin/reset/preview/?mode=operational").json()
+        assert "audit_logs" not in preview["will_delete"]
+        assert preview["will_preserve"]["audit_logs"] == len(prior_log_ids)
+
         res = client.post(
             "/api/admin/reset/",
             {
@@ -236,17 +243,27 @@ class TestSystemReset:
         assert AppUser.objects.count() == 2
         assert BudgetItem.objects.count() > 0
 
-        # Audit log cleared and replaced with single system_reset entry
-        logs = list(AuditLog.objects.all())
-        assert len(logs) == 1
-        assert logs[0].action == "system_reset"
-        assert logs[0].object_id == "operational"
+        # Append-only audit log preserved intact + new system_reset entry appended
+        after_log_ids = set(AuditLog.objects.values_list("id", flat=True))
+        assert prior_log_ids.issubset(after_log_ids)
+        assert len(after_log_ids) == len(prior_log_ids) + 1
+        latest = AuditLog.objects.order_by("-id").first()
+        assert latest is not None
+        assert latest.action == "system_reset"
+        assert latest.new_value["mode"] == "operational"
 
     def test_factory_reset_preserves_only_parent_admin_catalog_and_default_rules(
         self, reset_setup: dict[str, object]
     ) -> None:
         client = APIClient()
         client.force_authenticate(user=reset_setup["admin"])  # type: ignore[arg-type]
+
+        prior_log_ids = set(AuditLog.objects.values_list("id", flat=True))
+        assert len(prior_log_ids) > 0
+
+        preview = client.get("/api/admin/reset/preview/?mode=factory").json()
+        assert "audit_logs" not in preview["will_delete"]
+        assert preview["will_preserve"]["audit_logs"] == len(prior_log_ids)
 
         res = client.post(
             "/api/admin/reset/",
@@ -277,7 +294,44 @@ class TestSystemReset:
         assert RuleSet.objects.filter(key="zakat_rate").count() == 1
         assert BudgetItem.objects.count() > 0
 
-        logs = list(AuditLog.objects.all())
-        assert len(logs) == 1
-        assert logs[0].action == "system_reset"
-        assert logs[0].object_id == "factory"
+        # Append-only audit log preserved intact + new system_reset entry appended
+        after_log_ids = set(AuditLog.objects.values_list("id", flat=True))
+        assert prior_log_ids.issubset(after_log_ids)
+        assert len(after_log_ids) == len(prior_log_ids) + 1
+        latest = AuditLog.objects.order_by("-id").first()
+        assert latest is not None
+        assert latest.action == "system_reset"
+        assert latest.new_value["mode"] == "factory"
+
+    def test_factory_reset_preserves_audit_log_with_partner_actor(
+        self, reset_setup: dict[str, object]
+    ) -> None:
+        from apps.core.services import audit
+
+        partner = reset_setup["partner"]
+        partner_log = audit(
+            actor=partner,
+            action="partner_sample_action",
+            obj=reset_setup["sub"],  # type: ignore[arg-type]
+            reason="نشاط مسجل لشريك جهد قبل إعادة الضبط",
+        )
+        prior_count = AuditLog.objects.count()
+
+        client = APIClient()
+        client.force_authenticate(user=reset_setup["admin"])  # type: ignore[arg-type]
+        res = client.post(
+            "/api/admin/reset/",
+            {
+                "mode": "factory",
+                "password": "password123",
+                "confirmation_text": RESET_CONFIRMATION_TEXT,
+                "reason": "إعادة ضبط مع الحفاظ على سجل التدقيق",
+            },
+            format="json",
+        )
+        assert res.status_code == 200
+        assert AuditLog.objects.filter(pk=partner_log.pk).exists()
+        assert AuditLog.objects.count() == prior_count + 1
+        assert AppUser.objects.count() == 1
+        partner.refresh_from_db()  # type: ignore[attr-defined]
+        assert partner.is_active is False  # type: ignore[attr-defined]

@@ -82,7 +82,6 @@ OPERATIONAL_TABLES: tuple[str, ...] = (
     "capital_capital_movement",
     "capital_capital_operation",
     "imports_import_batch",
-    "core_audit_log",
 )
 
 FACTORY_ADDITIONAL_TRUNCATE_TABLES: tuple[str, ...] = (
@@ -121,7 +120,6 @@ def get_reset_preview(mode: str) -> dict[str, Any]:
         "zakat_calculations": ZakatCalculation.objects.count(),
         "zakat_advances": ZakatAdvance.objects.count(),
         "import_batches": ImportBatch.objects.count(),
-        "audit_logs": AuditLog.objects.count(),
     }
 
     subsidiaries_count = Company.objects.filter(type=Company.CompanyType.SUBSIDIARY).count()
@@ -140,6 +138,7 @@ def get_reset_preview(mode: str) -> dict[str, Any]:
         "parent_company": parent_count,
         "budget_items": budget_items_count,
         "admin_users": admin_users_count,
+        "audit_logs": AuditLog.objects.count(),
     }
 
     if mode == RESET_MODE_OPERATIONAL:
@@ -250,6 +249,7 @@ def _clear_tables(table_names: tuple[str, ...]) -> None:
     with connection.cursor() as cursor:
         if connection.vendor == "postgresql":
             quoted = ", ".join(connection.ops.quote_name(t) for t in table_names)
+            cursor.execute("SET CONSTRAINTS ALL IMMEDIATE;")
             cursor.execute(f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE;")
         else:
             for t in table_names:
@@ -307,9 +307,17 @@ def _clear_factory_structural_records(current_session_key: str | None) -> None:
             [Company.CompanyType.PARENT],
         )
 
-    # Delete non-admin AppUsers and Django auth users.
+    # Delete non-admin AppUsers and Django auth users not referenced by preserved audit logs.
     AppUser.objects.exclude(user_id__in=preserved_user_ids).delete()
-    User.objects.exclude(id__in=preserved_user_ids).delete()
+    audit_actor_ids = set(
+        AuditLog.objects.exclude(actor_id__isnull=True).values_list("actor_id", flat=True)
+    )
+    protected_user_ids = preserved_user_ids | audit_actor_ids
+    User.objects.exclude(id__in=protected_user_ids).delete()
+    for audit_only_user in User.objects.filter(id__in=audit_actor_ids - preserved_user_ids):
+        audit_only_user.is_active = False
+        audit_only_user.set_unusable_password()
+        audit_only_user.save(update_fields=["is_active", "password"])
 
     # Delete persons not linked to preserved admin.
     Person.objects.exclude(id__in=preserved_person_ids).delete()

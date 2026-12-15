@@ -20,7 +20,8 @@ SECRET_KEY = env(
 )
 
 DEBUG = env.bool("DJANGO_DEBUG", default=False)
-IS_PRODUCTION = env.bool("DJANGO_PRODUCTION", default=False)
+IS_VERCEL = env.bool("VERCEL", default=False)
+IS_PRODUCTION = env.bool("DJANGO_PRODUCTION", default=False) or IS_VERCEL
 ALLOW_SYSTEM_RESET = env.bool("ALLOW_SYSTEM_RESET", default=not IS_PRODUCTION)
 if IS_PRODUCTION and SECRET_KEY.startswith("dev-insecure-"):
     from django.core.exceptions import ImproperlyConfigured
