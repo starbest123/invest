@@ -240,3 +240,41 @@ class TestAuditLogAndAppendOnlyEnforcement:
                     "DELETE FROM core_audit_log WHERE id = %s;",
                     [entry.pk],
                 )
+
+    def test_settings_api_validates_reconciliation_threshold_key(self) -> None:
+        """POST /api/settings/ must validate reconciliation_threshold in [0, 1]."""
+        from rest_framework.test import APIClient
+
+        from apps.core.models import AppUser
+        from apps.core.services import create_app_user
+
+        admin = create_app_user(
+            username="settings_admin",
+            password="StrongPassword!2026",
+            role=AppUser.Role.ADMIN,
+        ).user
+        client = APIClient()
+        client.force_authenticate(user=admin)
+
+        bad = client.post(
+            "/api/settings/",
+            {
+                "key": "reconciliation_threshold",
+                "value": "1.5",
+                "effective_from": "2026-01-01",
+            },
+            format="json",
+        )
+        assert bad.status_code == 400
+
+        ok = client.post(
+            "/api/settings/",
+            {
+                "key": "reconciliation_threshold",
+                "value": "0.35",
+                "effective_from": "2026-01-01",
+            },
+            format="json",
+        )
+        assert ok.status_code == 201
+        assert get_rule("reconciliation_threshold", date(2026, 6, 1)).value == "0.35"

@@ -167,7 +167,7 @@ def settings_view(request: Request) -> Response:
             if parsed > Decimal("1"):
                 raise ValueError("نسبة الزكاة يجب أن تكون كسراً بين 0 و 1.")
             value = str(parsed)
-        elif key == "reconciliation_threshold_pct":
+        elif key == "reconciliation_threshold":
             parsed = _parse_decimal(value, "حد تنبيه المطابقة")
             if parsed < Decimal("0") or parsed > Decimal("1"):
                 raise ValueError("حد تنبيه المطابقة يجب أن يكون بين 0 و 1.")

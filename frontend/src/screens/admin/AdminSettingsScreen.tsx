@@ -12,7 +12,7 @@ const RATE_KEYS = new Set([
   "grant_rate_staff",
   "grant_rate_charity",
   "grant_rate_sadaqa",
-  "reconciliation_diff_threshold",
+  "reconciliation_threshold",
 ]);
 const MONTH_DAY_KEYS = new Set(["withdraw_deadline", "fiscal_year_start"]);
 
@@ -220,7 +220,7 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
               <option value="grant_rate_sadaqa">نسبة صدقة جارية</option>
               <option value="withdraw_deadline">آخر موعد لسحب الأرباح (شهر-يوم)</option>
               <option value="withdraw_grace_days">مهلة السحب بعد الاعتماد المتأخر (أيام)</option>
-              <option value="reconciliation_diff_threshold">
+              <option value="reconciliation_threshold">
                 حد تنبيه مطابقة النتيجة مع السنة السابقة
               </option>
               <option value="fiscal_year_start">بداية السنة التجارية (شهر-يوم)</option>
