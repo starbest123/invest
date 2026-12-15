@@ -294,9 +294,9 @@ describe("PartnerStatementView", () => {
 
     await waitFor(() => {
       expect(screen.getByLabelText("كشف حساب الشريك للطباعة")).toBeInTheDocument();
+      expect(onReadyChange).toHaveBeenLastCalledWith(true);
     });
     expect(screen.getByText("1,342,821.92 د.ج")).toBeInTheDocument();
-    expect(onReadyChange).toHaveBeenLastCalledWith(true);
   });
 
   it("disables the print button in ReportsScreen on error/loading and enables printing once live statement loads", async () => {
