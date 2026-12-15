@@ -114,6 +114,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 }) => {
   const [exporting, setExporting] = React.useState<"excel" | "pdf" | null>(null);
   const [exportError, setExportError] = React.useState("");
+  const [statementReady, setStatementReady] = React.useState(false);
   const activeFilters = REPORT_FILTERS_MAP[selectedReportType] ?? [
     "company",
     "participant",
@@ -157,7 +158,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                     <button
                       type="button"
                       className="btn"
-                      onClick={() => window.print()}
+                      disabled={!statementReady}
+                      onClick={() => {
+                        if (statementReady) window.print();
+                      }}
                     >
                       طباعة كشف الحساب
                     </button>
@@ -208,6 +212,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                   token={token}
                   capitalOverview={capitalOverview}
                   entitlements={entitlements}
+                  onReadyChange={setStatementReady}
                 />
               ) : (
               <>

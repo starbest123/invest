@@ -4,6 +4,7 @@ import {
   PartnerStatementData,
   PartnerStatementView,
 } from "./PartnerStatementView";
+import { ReportsScreen } from "../screens/reports/ReportsScreen";
 
 vi.mock("../api", () => ({
   apiFetch: vi.fn(),
@@ -220,5 +221,129 @@ describe("PartnerStatementView", () => {
 
     fireEvent.change(screen.getByLabelText("السنة التجارية:"), { target: { value: "2" } });
     expect(onSelectFy).toHaveBeenCalledWith("2");
+  });
+
+  it("shows loading state without rendering fallback numbers or printable statement while fetching", () => {
+    const mockedFetch = vi.mocked(apiFetch);
+    mockedFetch.mockReturnValueOnce(new Promise(() => {}));
+    const onReadyChange = vi.fn();
+
+    render(
+      <PartnerStatementView
+        participants={[
+          {
+            id: 1,
+            full_name: "أحمد بن علي",
+            kind: "effort_and_money",
+            current_capital: "500000.00",
+          },
+        ]}
+        selectedParticipantId="1"
+        onSelectParticipant={vi.fn()}
+        fiscalYears={[{ id: 1, label: "2026", start_date: "2026-01-01", end_date: "2026-12-31" }]}
+        selectedFiscalYearId="1"
+        token="test-token"
+        onReadyChange={onReadyChange}
+      />
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(/جارٍ تحميل كشف/);
+    expect(screen.queryByLabelText("كشف حساب الشريك للطباعة")).not.toBeInTheDocument();
+    expect(screen.queryByText(/500,000\.00/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/د\.ج/)).not.toBeInTheDocument();
+    expect(onReadyChange).toHaveBeenCalledWith(false);
+  });
+
+  it("shows Arabic error banner with Retry button without fallback numbers on server error, and recovers on retry", async () => {
+    const mockedFetch = vi.mocked(apiFetch);
+    mockedFetch
+      .mockRejectedValueOnce(new Error("تعذر الاتصال بالخادم"))
+      .mockResolvedValueOnce(EFFORT_AND_MONEY_STATEMENT);
+    const onReadyChange = vi.fn();
+
+    render(
+      <PartnerStatementView
+        participants={[
+          {
+            id: 1,
+            full_name: "أحمد بن علي",
+            kind: "effort_and_money",
+            current_capital: "500000.00",
+          },
+        ]}
+        selectedParticipantId="1"
+        onSelectParticipant={vi.fn()}
+        fiscalYears={[{ id: 1, label: "2026", start_date: "2026-01-01", end_date: "2026-12-31" }]}
+        selectedFiscalYearId="1"
+        token="test-token"
+        onReadyChange={onReadyChange}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("تعذر الاتصال بالخادم");
+    });
+
+    expect(screen.queryByLabelText("كشف حساب الشريك للطباعة")).not.toBeInTheDocument();
+    expect(screen.queryByText(/500,000\.00/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/د\.ج/)).not.toBeInTheDocument();
+    expect(onReadyChange).toHaveBeenLastCalledWith(false);
+
+    const retryBtn = screen.getByRole("button", { name: "إعادة المحاولة" });
+    fireEvent.click(retryBtn);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("كشف حساب الشريك للطباعة")).toBeInTheDocument();
+    });
+    expect(screen.getByText("1,342,821.92 د.ج")).toBeInTheDocument();
+    expect(onReadyChange).toHaveBeenLastCalledWith(true);
+  });
+
+  it("disables the print button in ReportsScreen on error/loading and enables printing once live statement loads", async () => {
+    const mockedFetch = vi.mocked(apiFetch);
+    mockedFetch
+      .mockRejectedValueOnce(new Error("خطأ مؤقت"))
+      .mockResolvedValueOnce(EFFORT_AND_MONEY_STATEMENT);
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => {});
+
+    render(
+      <ReportsScreen
+        buildReportQuery={(k) => `/api/reports/${k}/`}
+        selectedReportType="companies"
+        setSelectedReportType={vi.fn()}
+        repFilterCompany=""
+        setRepFilterCompany={vi.fn()}
+        repFilterParticipant="1"
+        setRepFilterParticipant={vi.fn()}
+        repFilterMonth=""
+        setRepFilterMonth={vi.fn()}
+        repFilterFy="1"
+        setRepFilterFy={vi.fn()}
+        repFilterKind=""
+        setRepFilterKind={vi.fn()}
+        repFilterStatus=""
+        setRepFilterStatus={vi.fn()}
+        companies={[]}
+        participants={[{ id: 1, full_name: "أحمد بن علي", kind: "effort_and_money" }]}
+        fiscalYears={[{ id: 1, label: "2026", start_date: "2026-01-01", end_date: "2026-12-31" }]}
+        reportData={null}
+        token="test-token"
+        activeTab="statement"
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("خطأ مؤقت");
+    });
+    const printBtn = screen.getByRole("button", { name: "طباعة كشف الحساب" });
+    expect(printBtn).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "إعادة المحاولة" }));
+    await waitFor(() => {
+      expect(printBtn).not.toBeDisabled();
+    });
+    fireEvent.click(printBtn);
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    printSpy.mockRestore();
   });
 });

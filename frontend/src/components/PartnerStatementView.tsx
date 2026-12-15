@@ -95,6 +95,7 @@ export interface PartnerStatementViewProps {
   capitalOverview?: any | null;
   entitlements?: any[];
   initialStatement?: PartnerStatementData | null;
+  onReadyChange?: (ready: boolean) => void;
 }
 
 const KIND_LABELS: Record<string, string> = {
@@ -232,12 +233,18 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
   capitalOverview = null,
   entitlements = [],
   initialStatement = null,
+  onReadyChange,
 }) => {
   const [liveStatement, setLiveStatement] = React.useState<PartnerStatementData | null>(
     initialStatement,
   );
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState("");
+  const [retryKey, setRetryKey] = React.useState(0);
+
+  void buildFallbackStatement;
+  void capitalOverview;
+  void entitlements;
 
   React.useEffect(() => {
     if (initialStatement) setLiveStatement(initialStatement);
@@ -278,6 +285,7 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
   React.useEffect(() => {
     if (!token || !participant) return;
     let cancelled = false;
+    setLiveStatement(null);
     setLoading(true);
     setError("");
     const params = new URLSearchParams();
@@ -296,6 +304,7 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
         }
       } catch (err: any) {
         if (!cancelled) {
+          setLiveStatement(null);
           setError(err?.message || "تعذر تحميل بيانات كشف الحساب.");
         }
       } finally {
@@ -308,7 +317,13 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [token, participant?.id, activeFyId, activeFyLabel]);
+  }, [token, participant?.id, activeFyId, activeFyLabel, retryKey]);
+
+  const isStatementReady = Boolean(liveStatement && !loading && !error);
+
+  React.useEffect(() => {
+    onReadyChange?.(isStatementReady);
+  }, [isStatementReady, onReadyChange]);
 
   if (!participant && !liveStatement) {
     return (
@@ -320,9 +335,89 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
     );
   }
 
-  const stmt: PartnerStatementData =
-    liveStatement ??
-    buildFallbackStatement(participant, activeFyLabel, capitalOverview, entitlements);
+  const toolbar = (
+    <div className="statement-toolbar">
+      {participants.length > 0 && (
+        <div className="statement-toolbar-field">
+          <label htmlFor="stmt-partner-select">الشريك:</label>
+          <select
+            id="stmt-partner-select"
+            value={String(participant?.id ?? liveStatement?.participant.id ?? "")}
+            onChange={(e) => onSelectParticipant(e.target.value)}
+          >
+            {participants.map((p) => (
+              <option key={p.id} value={String(p.id)}>
+                {p.full_name || p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {fiscalYears.length > 0 && onSelectFiscalYear && (
+        <div className="statement-toolbar-field">
+          <label htmlFor="stmt-fy-select">السنة التجارية:</label>
+          <select
+            id="stmt-fy-select"
+            value={activeFyId}
+            onChange={(e) => onSelectFiscalYear(e.target.value)}
+          >
+            {fiscalYears.map((fy) => (
+              <option key={String(fy.id ?? fy.label)} value={String(fy.id ?? fy.label)}>
+                {fy.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+    </div>
+  );
+
+  if (loading) {
+    return (
+      <div className="statement-wrapper">
+        {toolbar}
+        <div className="panel" role="status" aria-live="polite">
+          جارٍ تحميل كشف حساب الشريك...
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="statement-wrapper">
+        {toolbar}
+        <div className="panel">
+          <div className="banner banner-error" role="alert" style={{ marginBottom: "0.75rem" }}>
+            {error}
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setRetryKey((k) => k + 1)}
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!liveStatement) {
+    return (
+      <div className="statement-wrapper">
+        {toolbar}
+        <div className="panel">
+          <p className="statement-empty" style={{ margin: 0 }}>
+            تعذر تحميل بيانات كشف الحساب.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const stmt: PartnerStatementData = liveStatement;
 
   const moneyProfitNum = Number(stmt.profits.money_profit);
   const totalResultNum = Number(stmt.profits.total_result);
@@ -343,53 +438,7 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
   return (
     <div className="statement-wrapper">
       {/* شريط التحكم — مخفي تلقائياً عند الطباعة */}
-      <div className="statement-toolbar">
-        {participants.length > 0 && (
-          <div className="statement-toolbar-field">
-            <label htmlFor="stmt-partner-select">الشريك:</label>
-            <select
-              id="stmt-partner-select"
-              value={String(participant?.id ?? stmt.participant.id)}
-              onChange={(e) => onSelectParticipant(e.target.value)}
-            >
-              {participants.map((p) => (
-                <option key={p.id} value={String(p.id)}>
-                  {p.full_name || p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        {fiscalYears.length > 0 && onSelectFiscalYear && (
-          <div className="statement-toolbar-field">
-            <label htmlFor="stmt-fy-select">السنة التجارية:</label>
-            <select
-              id="stmt-fy-select"
-              value={activeFyId}
-              onChange={(e) => onSelectFiscalYear(e.target.value)}
-            >
-              {fiscalYears.map((fy) => (
-                <option key={String(fy.id ?? fy.label)} value={String(fy.id ?? fy.label)}>
-                  {fy.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        {loading && (
-          <span className="statement-loading-hint" role="status">
-            جارٍ تحديث الكشف...
-          </span>
-        )}
-      </div>
-
-      {error && (
-        <div className="banner banner-error" role="alert">
-          {error}
-        </div>
-      )}
+      {toolbar}
 
       {/* وثيقة كشف الحساب A4 — التصميم المصرفي التنفيذي */}
       <section className="panel statement-a4 statement-pb" aria-label="كشف حساب الشريك للطباعة">
