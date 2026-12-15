@@ -106,3 +106,105 @@ def test_d2_fix_rule_set_dates_command():
     assert latest is not None
     assert latest.version == 2
     assert latest.effective_from == date(2026, 1, 1)
+
+
+@pytest.mark.django_db
+def test_login_throttle_uses_database_cache_backend():
+    """Login throttle must use DatabaseCache so counts persist across Vercel instances."""
+    from django.conf import settings
+    from django.db import connection
+
+    assert settings.CACHES["default"]["BACKEND"] == "django.core.cache.backends.db.DatabaseCache"
+    cache.clear()
+    User = get_user_model()
+    User.objects.create_user(username="adm_db_cache", password="StrongPassword!2026")
+    client = APIClient()
+
+    res = client.post(
+        "/api/auth/login/",
+        {"username": "adm_db_cache", "password": "wrong"},
+        format="json",
+    )
+    assert res.status_code == 401
+
+    table_name = settings.CACHES["default"]["LOCATION"]
+    with connection.cursor() as cur:
+        cur.execute(f'SELECT COUNT(*) FROM "{table_name}"')
+        count = cur.fetchone()[0]
+    assert count >= 1
+
+
+@pytest.mark.django_db
+def test_login_throttle_ignores_spoofed_x_forwarded_for():
+    """Spoofing X-Forwarded-For must NOT bypass the 5-attempt login lockout."""
+    cache.clear()
+    User = get_user_model()
+    User.objects.create_user(username="adm_spoof", password="StrongPassword!2026")
+    client = APIClient()
+
+    for i in range(5):
+        res = client.post(
+            "/api/auth/login/",
+            {"username": "adm_spoof", "password": "wrong"},
+            format="json",
+            HTTP_X_FORWARDED_FOR=f"10.0.0.{i + 1}",
+        )
+        assert res.status_code == 401
+
+    locked = client.post(
+        "/api/auth/login/",
+        {"username": "adm_spoof", "password": "StrongPassword!2026"},
+        format="json",
+        HTTP_X_FORWARDED_FOR="10.0.0.99",
+    )
+    assert locked.status_code == 429
+
+
+@pytest.mark.django_db
+def test_login_throttle_uses_vercel_forwarded_for_and_username_cap():
+    """On Vercel, trust X-Vercel-Forwarded-For per IP and enforce a cross-IP username cap."""
+    from django.test import override_settings
+
+    cache.clear()
+    User = get_user_model()
+    User.objects.create_user(username="adm_vercel_ip", password="StrongPassword!2026")
+    client = APIClient()
+
+    with override_settings(IS_VERCEL=True):
+        # 5 failures from Vercel IP A -> IP A locked (429), even if X-Forwarded-For is spoofed
+        for i in range(5):
+            res = client.post(
+                "/api/auth/login/",
+                {"username": "adm_vercel_ip", "password": "wrong"},
+                format="json",
+                HTTP_X_VERCEL_FORWARDED_FOR="198.51.100.10",
+                HTTP_X_FORWARDED_FOR=f"203.0.113.{i + 1}",
+            )
+            assert res.status_code == 401
+
+        locked_a = client.post(
+            "/api/auth/login/",
+            {"username": "adm_vercel_ip", "password": "StrongPassword!2026"},
+            format="json",
+            HTTP_X_VERCEL_FORWARDED_FOR="198.51.100.10",
+            HTTP_X_FORWARDED_FOR="203.0.113.99",
+        )
+        assert locked_a.status_code == 429
+
+        # Different trusted Vercel IPs hit the cross-IP username cap (10 total failures -> 429)
+        for i in range(5):
+            res = client.post(
+                "/api/auth/login/",
+                {"username": "adm_vercel_ip", "password": "wrong"},
+                format="json",
+                HTTP_X_VERCEL_FORWARDED_FOR=f"198.51.100.{20 + i}",
+            )
+            assert res.status_code == 401
+
+        locked_user = client.post(
+            "/api/auth/login/",
+            {"username": "adm_vercel_ip", "password": "StrongPassword!2026"},
+            format="json",
+            HTTP_X_VERCEL_FORWARDED_FOR="198.51.100.99",
+        )
+        assert locked_user.status_code == 429

@@ -1655,15 +1655,29 @@ def _set_csrf_cookie(response: Response, request: Request) -> None:
 
 
 MAX_LOGIN_ATTEMPTS = 5
+MAX_LOGIN_ATTEMPTS_PER_USER = 10
 LOGIN_LOCKOUT_SECONDS = 15 * 60
 
 
+def _get_client_ip(request: Request) -> str:
+    """Return a platform-trusted client IP without trusting spoofable X-Forwarded-For."""
+    if getattr(settings, "IS_VERCEL", False):
+        vercel_ip = (
+            request.META.get("HTTP_X_VERCEL_FORWARDED_FOR", "").split(",")[0].strip()
+            or request.META.get("HTTP_X_REAL_IP", "").strip()
+        )
+        if vercel_ip:
+            return vercel_ip
+    return request.META.get("REMOTE_ADDR", "unknown") or "unknown"
+
+
 def _login_throttle_key(username: str, request: Request) -> str:
-    ip = (
-        request.META.get("HTTP_X_FORWARDED_FOR", "").split(",")[0].strip()
-        or request.META.get("REMOTE_ADDR", "unknown")
-    )
+    ip = _get_client_ip(request)
     return f"kds_login_fail:{username.lower()}:{ip}"
+
+
+def _login_user_throttle_key(username: str) -> str:
+    return f"kds_login_fail_user:{username.lower()}"
 
 
 @api_view(["POST"])
@@ -1682,8 +1696,10 @@ def auth_login_view(request: Request) -> Response:
     username = str(request.data.get("username", "")).strip()
     password = str(request.data.get("password", ""))
     throttle_key = _login_throttle_key(username, request)
+    user_throttle_key = _login_user_throttle_key(username)
     attempts = int(cache.get(throttle_key, 0) or 0)
-    if attempts >= MAX_LOGIN_ATTEMPTS:
+    user_attempts = int(cache.get(user_throttle_key, 0) or 0)
+    if attempts >= MAX_LOGIN_ATTEMPTS or user_attempts >= MAX_LOGIN_ATTEMPTS_PER_USER:
         sec_logger.warning("login_locked username=%s", username)
         return Response(
             {"detail": "تم تجاوز الحد المسموح لمحاولات الدخول الفاشلة. يرجى المحاولة بعد 15 دقيقة."},
@@ -1693,14 +1709,16 @@ def auth_login_view(request: Request) -> Response:
     user = authenticate(request=request._request, username=username, password=password)
     if user is None:
         new_attempts = attempts + 1
+        new_user_attempts = user_attempts + 1
         cache.set(throttle_key, new_attempts, timeout=LOGIN_LOCKOUT_SECONDS)
+        cache.set(user_throttle_key, new_user_attempts, timeout=LOGIN_LOCKOUT_SECONDS)
         sec_logger.warning("login_failed username=%s attempts=%s", username, new_attempts)
         return Response(
             {"detail": "اسم المستخدم أو كلمة المرور غير صحيحة."},
             status=status.HTTP_401_UNAUTHORIZED,
         )
 
-    cache.delete(throttle_key)
+    cache.delete_many([throttle_key, user_throttle_key])
 
     must_change = password == "admin123"
     refresh = RefreshToken.for_user(user)
