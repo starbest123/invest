@@ -309,3 +309,52 @@ class TestDashboardAndAll13Reports:
         resp_pdf = client.get("/api/reports/zakat/?export=pdf")
         assert resp_pdf.status_code == 200
         assert resp_pdf.content.startswith(b"%PDF-")
+
+
+class TestBundledArabicPdfFont:
+    """Verify Arabic PDF export works on headless Linux/Vercel without OS system fonts."""
+
+    def test_register_arabic_font_uses_bundled_font_without_os_fonts(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from pathlib import Path
+
+        from reportlab.pdfbase import pdfmetrics
+
+        from apps.reports import services as report_services
+
+        reports_dir = Path(report_services.__file__).resolve().parent
+        original_exists = Path.exists
+
+        def only_project_paths_exist(self_path: Path) -> bool:
+            try:
+                resolved = self_path.resolve()
+                resolved.relative_to(reports_dir)
+            except ValueError:
+                return False
+            return original_exists(self_path)
+
+        saved_font = pdfmetrics._fonts.pop("ArabicFont", None)
+        try:
+            monkeypatch.setattr(Path, "exists", only_project_paths_exist)
+            font_name = report_services._register_arabic_font()
+            assert font_name == "ArabicFont"
+            assert "ArabicFont" in pdfmetrics.getRegisteredFontNames()
+
+            pdf_bytes = report_services.export_report_to_pdf(
+                {
+                    "title": "تقرير الأرباح والخسائر - 2026",
+                    "columns": [
+                        {"key": "partner", "label": "الشريك"},
+                        {"key": "amount", "label": "المبلغ"},
+                    ],
+                    "rows": [{"partner": "أحمد بن علي", "amount": "150000.00"}],
+                    "totals": {"الإجمالي": "150000.00"},
+                }
+            )
+            assert pdf_bytes.startswith(b"%PDF-")
+            assert b"DejaVuSans" in pdf_bytes or b"ArabicFont" in pdf_bytes
+        finally:
+            pdfmetrics._fonts.pop("ArabicFont", None)
+            if saved_font is not None:
+                pdfmetrics._fonts["ArabicFont"] = saved_font

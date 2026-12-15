@@ -812,3 +812,86 @@ class TestTransactionsAndRowLocks:
         assert any(
             "FOR UPDATE" in s.upper() and "distributions_payment" in s for s in rev_sqls
         )
+
+
+class TestBackupAndRestoreScriptsHardening:
+    """Verify operational hardening of PostgreSQL backup and restore PowerShell scripts."""
+
+    def test_backup_script_uses_custom_format_and_default_dir_outside_repo(self) -> None:
+        from pathlib import Path
+
+        repo_root = Path(__file__).resolve().parents[2]
+        backup_script = (repo_root / "scripts" / "backup_db.ps1").read_text(encoding="utf-8")
+
+        # Must use custom compressed format (-F c) rather than plain text (-F p)
+        assert "-F c" in backup_script
+        assert "-F p" not in backup_script
+        assert ".dump" in backup_script
+
+        # Default OutputDir must NOT write inside the repository's "backups" folder
+        assert '$OutputDir = "backups"' not in backup_script
+        assert "$OutputDir = 'backups'" not in backup_script
+
+    def test_restore_script_requires_confirmation_and_single_transaction(
+        self, tmp_path
+    ) -> None:
+        import shutil
+        import subprocess
+        from pathlib import Path
+
+        repo_root = Path(__file__).resolve().parents[2]
+        restore_script_path = repo_root / "scripts" / "restore_db.ps1"
+        restore_script = restore_script_path.read_text(encoding="utf-8")
+
+        # Must enforce single-transaction and support both pg_restore (.dump) and psql (.sql)
+        assert "--single-transaction" in restore_script
+        assert "pg_restore" in restore_script
+        assert "Read-Host" in restore_script
+
+        # On Windows where powershell is available, verify syntax AND interactive abort guard
+        pwsh = shutil.which("powershell") or shutil.which("pwsh")
+        if pwsh:
+            for script_name in ("backup_db.ps1", "restore_db.ps1"):
+                script_file = repo_root / "scripts" / script_name
+                parse_cmd = (
+                    "$errors = $null; "
+                    f"[void][System.Management.Automation.Language.Parser]::ParseFile('{script_file}', [ref]$null, [ref]$errors); "
+                    "if ($errors -and $errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }"
+                )
+                parsed = subprocess.run(
+                    [pwsh, "-NoProfile", "-Command", parse_cmd],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                assert parsed.returncode == 0, f"Syntax error in {script_name}: {parsed.stderr}"
+
+            dummy_backup = tmp_path / "dummy.dump"
+            dummy_backup.write_bytes(b"PGDMP_TEST")
+            proc = subprocess.run(
+                [
+                    pwsh,
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(restore_script_path),
+                    "-BackupFile",
+                    str(dummy_backup),
+                    "-DbName",
+                    "dummy_safe_db",
+                    "-DbHost",
+                    "127.0.0.1",
+                    "-DbPort",
+                    "1",
+                ],
+                input="wrong_confirmation\n",
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=15,
+            )
+            # Must abort cleanly at confirmation prompt without attempting to run psql/pg_restore
+            assert proc.returncode != 0
+            combined = (proc.stdout + "\n" + proc.stderr).lower()
+            assert "cancel" in combined or "abort" in combined or "confirm" in combined

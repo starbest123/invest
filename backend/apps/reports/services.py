@@ -1128,8 +1128,11 @@ def _shape_arabic(text: str) -> str:
     return str(get_display(reshaped))
 
 
+BUNDLED_ARABIC_FONT_PATH = Path(__file__).resolve().parent / "fonts" / "DejaVuSans.ttf"
+
+
 def _register_arabic_font() -> str:
-    """Register a system TrueType font that supports Arabic glyphs or fallback."""
+    """Register a bundled or system TrueType font that supports Arabic glyphs."""
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
 
@@ -1138,9 +1141,10 @@ def _register_arabic_font() -> str:
         return font_name
 
     candidates = [
+        BUNDLED_ARABIC_FONT_PATH,
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
         Path("C:/Windows/Fonts/arial.ttf"),
         Path("C:/Windows/Fonts/tahoma.ttf"),
-        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
     ]
     for path in candidates:
         if path.exists():
