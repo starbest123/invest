@@ -402,3 +402,413 @@ class TestPhase15FullYearLifecycleAndHardening:
 
         assert float_usages == []
         assert forbidden_hardcoded == []
+
+
+@pytest.mark.django_db
+class TestTransactionsAndRowLocks:
+    """Verify atomic rollbacks and PostgreSQL SELECT FOR UPDATE locking on critical ops."""
+
+    def test_participants_view_rolls_back_person_when_participation_creation_fails(self) -> None:
+        from rest_framework.test import APIClient
+
+        from apps.companies.models import Person
+        from apps.core.models import AppUser
+        from apps.core.services import create_app_user
+
+        admin = create_app_user(
+            username="tx_admin_part",
+            password="StrongPassword!2026",
+            role=AppUser.Role.ADMIN,
+        ).user
+        client = APIClient()
+        client.force_authenticate(user=admin)
+
+        res = client.post(
+            "/api/participants/",
+            {
+                "full_name": "شخص يتيم لا يجوز حفظه",
+                "kind": "invalid_kind",
+                "started_on": "2026-01-01",
+            },
+            format="json",
+        )
+        assert res.status_code == 400
+        assert not Person.objects.filter(full_name="شخص يتيم لا يجوز حفظه").exists()
+
+    def test_prepare_distribution_rolls_back_atomically_on_audit_failure(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from apps.companies.services import (
+            create_company,
+            create_participation,
+            create_person,
+            rebalance_effort_assignments,
+            set_company_split,
+        )
+        from apps.core.models import AppUser
+        from apps.core.services import create_app_user, create_fiscal_year, set_rule
+
+        admin = create_app_user(
+            username="tx_admin_dist",
+            password="StrongPassword!2026",
+            role=AppUser.Role.ADMIN,
+        ).user
+        p_eff = create_person(full_name="شريك جهد معاملة")
+        partner = create_app_user(
+            username="tx_partner_dist",
+            password="StrongPassword!2026",
+            role=AppUser.Role.EFFORT_PARTNER,
+            person=p_eff,
+        ).user
+        create_company(
+            name="الأم TX",
+            founded_on=date(2025, 1, 1),
+            company_type=Company.CompanyType.PARENT,
+            actor=admin,
+        )
+        sub = create_company(
+            name="فرعية TX",
+            founded_on=date(2025, 1, 1),
+            company_type=Company.CompanyType.SUBSIDIARY,
+            actor=admin,
+        )
+        set_company_split(
+            subsidiary=sub,
+            effort_share=Decimal("0.40"),
+            money_share=Decimal("0.60"),
+            effective_from=date(2026, 1, 1),
+            decision_ref="TX-S1",
+            actor=admin,
+        )
+        part = create_participation(
+            person=p_eff,
+            kind=Participation.Kind.EFFORT_AND_MONEY,
+            started_on=date(2026, 1, 1),
+            actor=admin,
+        )
+        rebalance_effort_assignments(
+            subsidiary=sub,
+            assignments=[(part, Decimal("1.00"))],
+            effective_from=date(2026, 1, 1),
+            decision_ref="TX-E1",
+            actor=admin,
+        )
+        fy = create_fiscal_year(year=2026, label="2026", created_by=admin)
+        for k in ("grant_rate_staff", "grant_rate_charity", "grant_rate_sadaqa"):
+            set_rule(key=k, value="0.00", effective_from=date(2026, 1, 1), created_by=admin)
+        add_capital(
+            participation=part,
+            amount=Decimal("100000.00"),
+            allocations=[(sub, Decimal("100000.00"))],
+            effective_on=date(2026, 1, 1),
+            decision_ref="TX-C1",
+            performed_by=admin,
+        )
+        b = create_budget(subsidiary=sub, fiscal_year=fy, actor=partner)
+        update_manual_budget_line(
+            budget=b,
+            item_code="bank_current",
+            new_amount=Decimal("120000.00"),
+            actor=partner,
+        )
+        submit_budget(budget=b, actor=partner)
+        approve_budget(budget=b, actor=admin)
+
+        import apps.distributions.services as dist_svc
+
+        def _boom(**_kwargs: object) -> None:
+            raise RuntimeError("audit failed")
+
+        monkeypatch.setattr(dist_svc, "audit", _boom)
+        with pytest.raises(RuntimeError, match="audit failed"):
+            prepare_distribution(
+                company_result=b.company_result,
+                idempotency_key="TX-BOOM-1",
+                actor=admin,
+            )
+        assert Distribution.objects.count() == 0
+
+    def test_distribution_approve_view_rolls_back_on_step_failure(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from rest_framework.test import APIClient
+
+        import apps.core.api as core_api
+        from apps.companies.services import (
+            create_company,
+            create_participation,
+            create_person,
+            rebalance_effort_assignments,
+            set_company_split,
+        )
+        from apps.core.exceptions import CoreDomainError
+        from apps.core.models import AppUser
+        from apps.core.services import create_app_user, create_fiscal_year, set_rule
+
+        admin = create_app_user(
+            username="tx_admin_dview",
+            password="StrongPassword!2026",
+            role=AppUser.Role.ADMIN,
+        ).user
+        p_eff = create_person(full_name="شريك توزيع")
+        partner = create_app_user(
+            username="tx_partner_dview",
+            password="StrongPassword!2026",
+            role=AppUser.Role.EFFORT_PARTNER,
+            person=p_eff,
+        ).user
+        create_company(
+            name="الأم DV",
+            founded_on=date(2025, 1, 1),
+            company_type=Company.CompanyType.PARENT,
+            actor=admin,
+        )
+        sub = create_company(
+            name="فرعية DV",
+            founded_on=date(2025, 1, 1),
+            company_type=Company.CompanyType.SUBSIDIARY,
+            actor=admin,
+        )
+        set_company_split(
+            subsidiary=sub,
+            effort_share=Decimal("0.40"),
+            money_share=Decimal("0.60"),
+            effective_from=date(2026, 1, 1),
+            decision_ref="DV-S1",
+            actor=admin,
+        )
+        part = create_participation(
+            person=p_eff,
+            kind=Participation.Kind.EFFORT_AND_MONEY,
+            started_on=date(2026, 1, 1),
+            actor=admin,
+        )
+        rebalance_effort_assignments(
+            subsidiary=sub,
+            assignments=[(part, Decimal("1.00"))],
+            effective_from=date(2026, 1, 1),
+            decision_ref="DV-E1",
+            actor=admin,
+        )
+        fy = create_fiscal_year(year=2026, label="2026", created_by=admin)
+        for k in ("grant_rate_staff", "grant_rate_charity", "grant_rate_sadaqa"):
+            set_rule(key=k, value="0.00", effective_from=date(2026, 1, 1), created_by=admin)
+        add_capital(
+            participation=part,
+            amount=Decimal("100000.00"),
+            allocations=[(sub, Decimal("100000.00"))],
+            effective_on=date(2026, 1, 1),
+            decision_ref="DV-C1",
+            performed_by=admin,
+        )
+        b = create_budget(subsidiary=sub, fiscal_year=fy, actor=partner)
+        update_manual_budget_line(
+            budget=b,
+            item_code="bank_current",
+            new_amount=Decimal("120000.00"),
+            actor=partner,
+        )
+        submit_budget(budget=b, actor=partner)
+        approve_budget(budget=b, actor=admin)
+
+        def _fail_approve(**_kwargs: object) -> None:
+            raise CoreDomainError("فشل متعمد في الاعتماد")
+
+        monkeypatch.setattr(core_api, "approve_distribution", _fail_approve)
+
+        client = APIClient()
+        client.force_authenticate(user=admin)
+        res = client.post(
+            "/api/distributions/approve/",
+            {"budget_id": b.pk},
+            format="json",
+        )
+        assert res.status_code == 400
+        assert Distribution.objects.count() == 0
+
+    def test_stale_loan_and_asset_cannot_be_double_approved(self) -> None:
+        from apps.assets.exceptions import AssetValidationError
+        from apps.assets.models import Asset
+        from apps.companies.services import create_company
+        from apps.core.models import AppUser
+        from apps.core.services import create_app_user
+        from apps.loans.exceptions import LoanValidationError
+        from apps.loans.models import IntercompanyLoan
+        from apps.loans.services import approve_loan, create_intercompany_loan
+
+        admin = create_app_user(
+            username="tx_admin_stale",
+            password="StrongPassword!2026",
+            role=AppUser.Role.ADMIN,
+        ).user
+        create_company(
+            name="الأم ST",
+            founded_on=date(2025, 1, 1),
+            company_type=Company.CompanyType.PARENT,
+            actor=admin,
+        )
+        sub_a = create_company(
+            name="فرعية أ ST",
+            founded_on=date(2025, 1, 1),
+            company_type=Company.CompanyType.SUBSIDIARY,
+            actor=admin,
+        )
+        sub_b = create_company(
+            name="فرعية ب ST",
+            founded_on=date(2025, 1, 1),
+            company_type=Company.CompanyType.SUBSIDIARY,
+            actor=admin,
+        )
+
+        loan = create_intercompany_loan(
+            lender=sub_a,
+            borrower=sub_b,
+            loan_date=date(2026, 2, 1),
+            amount=Decimal("10000.00"),
+            reason="تمويل",
+            entered_by=admin,
+        )
+        stale_loan = IntercompanyLoan.objects.get(pk=loan.pk)
+        approve_loan(loan=loan, approved_by=admin)
+        with pytest.raises(LoanValidationError):
+            approve_loan(loan=stale_loan, approved_by=admin)
+
+        asset = create_asset(
+            subsidiary=sub_a,
+            category="معدات النقل",
+            name="شاحنة ST",
+            original_value=Decimal("50000.00"),
+            acquired_on=date(2026, 1, 1),
+            useful_life_years=5,
+            entered_by=admin,
+        )
+        stale_asset = Asset.objects.get(pk=asset.pk)
+        approve_asset(asset=asset, approved_by=admin)
+        with pytest.raises(AssetValidationError):
+            approve_asset(asset=stale_asset, approved_by=admin)
+
+    def test_capital_withdraw_and_reverse_payment_use_row_locks(self) -> None:
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from apps.capital.services import withdraw_capital
+        from apps.companies.services import (
+            create_company,
+            create_participation,
+            create_person,
+            rebalance_effort_assignments,
+            set_company_split,
+        )
+        from apps.core.models import AppUser
+        from apps.core.services import create_app_user, create_fiscal_year, set_rule
+        from apps.distributions.services import reverse_payment
+
+        admin = create_app_user(
+            username="tx_admin_lock",
+            password="StrongPassword!2026",
+            role=AppUser.Role.ADMIN,
+        ).user
+        p_inv = create_person(full_name="مستثمر قفل")
+        partner = create_app_user(
+            username="tx_partner_lock",
+            password="StrongPassword!2026",
+            role=AppUser.Role.EFFORT_PARTNER,
+            person=p_inv,
+        ).user
+        create_company(
+            name="الأم LK",
+            founded_on=date(2025, 1, 1),
+            company_type=Company.CompanyType.PARENT,
+            actor=admin,
+        )
+        sub = create_company(
+            name="فرعية LK",
+            founded_on=date(2025, 1, 1),
+            company_type=Company.CompanyType.SUBSIDIARY,
+            actor=admin,
+        )
+        set_company_split(
+            subsidiary=sub,
+            effort_share=Decimal("0.40"),
+            money_share=Decimal("0.60"),
+            effective_from=date(2026, 1, 1),
+            decision_ref="LK-S1",
+            actor=admin,
+        )
+        part = create_participation(
+            person=p_inv,
+            kind=Participation.Kind.EFFORT_AND_MONEY,
+            started_on=date(2026, 1, 1),
+            actor=admin,
+        )
+        rebalance_effort_assignments(
+            subsidiary=sub,
+            assignments=[(part, Decimal("1.00"))],
+            effective_from=date(2026, 1, 1),
+            decision_ref="LK-E1",
+            actor=admin,
+        )
+        fy = create_fiscal_year(year=2026, label="2026", created_by=admin)
+        for k in ("grant_rate_staff", "grant_rate_charity", "grant_rate_sadaqa"):
+            set_rule(key=k, value="0.00", effective_from=date(2026, 1, 1), created_by=admin)
+        add_capital(
+            participation=part,
+            amount=Decimal("100000.00"),
+            allocations=[(sub, Decimal("100000.00"))],
+            effective_on=date(2026, 1, 1),
+            decision_ref="LK-C1",
+            performed_by=admin,
+        )
+
+        # 1) withdraw_capital must acquire FOR UPDATE before balance SUM queries
+        with CaptureQueriesContext(connection) as cap_ctx:
+            withdraw_capital(
+                participation=part,
+                amount=Decimal("10000.00"),
+                from_subsidiary=sub,
+                effective_on=date(2026, 3, 1),
+                decision_ref="LK-W1",
+                performed_by=admin,
+            )
+        sqls = [q["sql"] for q in cap_ctx.captured_queries]
+        lock_indices = [i for i, s in enumerate(sqls) if "FOR UPDATE" in s.upper()]
+        sum_indices = [i for i, s in enumerate(sqls) if "SUM(" in s.upper()]
+        assert lock_indices, "withdraw_capital must issue SELECT ... FOR UPDATE"
+        assert sum_indices and lock_indices[0] < sum_indices[0]
+
+        # 2) reverse_payment must lock the Payment row with FOR UPDATE
+        b = create_budget(subsidiary=sub, fiscal_year=fy, actor=partner)
+        update_manual_budget_line(
+            budget=b,
+            item_code="bank_current",
+            new_amount=Decimal("110000.00"),
+            actor=partner,
+        )
+        submit_budget(budget=b, actor=partner)
+        approve_budget(budget=b, actor=admin)
+        dist = prepare_distribution(
+            company_result=b.company_result,
+            idempotency_key="LK-DIST-1",
+            actor=admin,
+        )
+        review_distribution(distribution=dist, actor=admin)
+        approve_distribution(distribution=dist, actor=admin)
+        ent = Entitlement.objects.filter(participation=part).first()
+        assert ent is not None
+        pay = record_payment(
+            entitlement=ent,
+            amount=Decimal("1000.00"),
+            paid_on=date(2027, 2, 1),
+            created_by=admin,
+        )
+        with CaptureQueriesContext(connection) as rev_ctx:
+            reverse_payment(
+                payment=pay,
+                paid_on=date(2027, 2, 2),
+                reason="تصحيح خطأ إدخال",
+                created_by=admin,
+            )
+        rev_sqls = [q["sql"] for q in rev_ctx.captured_queries]
+        assert any(
+            "FOR UPDATE" in s.upper() and "distributions_payment" in s for s in rev_sqls
+        )

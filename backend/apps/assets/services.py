@@ -143,21 +143,30 @@ def approve_asset(
     decision_ref: str = "",
 ) -> Asset:
     """Approve an entered asset so it enters budget investment and depreciation calculations."""
-    fresh_asset = Asset.objects.select_related("subsidiary").get(pk=asset.pk)
+    fresh_asset = (
+        Asset.objects.select_for_update(of=("self",))
+        .select_related("subsidiary")
+        .get(pk=asset.pk)
+    )
     if not fresh_asset.subsidiary.is_active:
         raise AssetValidationError(
             f"الشركة '{fresh_asset.subsidiary.name}' مؤرشفة ولا يمكن اعتماد أصل لها؛ يرجى إلغاء الأرشفة أولاً."
         )
+    if fresh_asset.approved_by_id is not None:
+        raise AssetValidationError("هذا الأصل معتمد مسبقاً.")
     now = timezone.now()
+    fresh_asset.approved_by = approved_by
+    fresh_asset.approved_at = now
+    fresh_asset.updated_by = approved_by
+    fresh_asset.save(update_fields=["approved_by", "approved_at", "updated_by", "updated_at"])
     asset.approved_by = approved_by
     asset.approved_at = now
     asset.updated_by = approved_by
-    asset.save(update_fields=["approved_by", "approved_at", "updated_by", "updated_at"])
 
     audit(
         actor=approved_by,
         action="approve_asset",
-        obj=asset,
+        obj=fresh_asset,
         old={"approved_by": None},
         new={
             "approved_by": getattr(approved_by, "pk", None),
@@ -165,9 +174,9 @@ def approve_asset(
         },
         reason="اعتماد أصل",
         decision_ref=decision_ref,
-        effective_on=asset.acquired_on,
+        effective_on=fresh_asset.acquired_on,
     )
-    return asset
+    return fresh_asset
 
 
 @transaction.atomic

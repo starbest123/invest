@@ -589,6 +589,25 @@ def _execute_capital_operation(
         return op
 
 
+def _lock_capital_entities(
+    *,
+    subsidiary_ids: Sequence[int] = (),
+    participation_ids: Sequence[int] = (),
+) -> None:
+    """Acquire deterministic PostgreSQL row locks (Company then Participation) inside atomic()."""
+    unique_sub_ids = sorted({int(sid) for sid in subsidiary_ids if sid is not None})
+    if unique_sub_ids:
+        list(Company.objects.select_for_update().filter(pk__in=unique_sub_ids).order_by("pk"))
+    unique_part_ids = sorted({int(pid) for pid in participation_ids if pid is not None})
+    if unique_part_ids:
+        list(
+            Participation.objects.select_for_update()
+            .filter(pk__in=unique_part_ids)
+            .order_by("pk")
+        )
+
+
+@transaction.atomic
 def add_capital(
     *,
     participation: Participation,
@@ -601,11 +620,15 @@ def add_capital(
     kind: str = CapitalOperation.Kind.ADDITION,
 ) -> CapitalOperation:
     """Record a capital deposit in the parent company pool, with optional immediate subsidiary allocations."""
+    alloc_list = list(allocations or [])
+    _lock_capital_entities(
+        subsidiary_ids=[sub.pk for sub, _ in alloc_list],
+        participation_ids=[participation.pk],
+    )
     amt_dec = round_money(Decimal(str(amount)))
     if amt_dec <= ZERO:
         raise CapitalValidationError("مبلغ الإضافة الرأسمالية يجب أن يكون موجباً.")
 
-    alloc_list = list(allocations or [])
     alloc_sum = ZERO
     normalized_allocs: list[tuple[Company, Decimal, Participation]] = []
     for sub, sub_amt in alloc_list:
@@ -635,6 +658,7 @@ def add_capital(
     )
 
 
+@transaction.atomic
 def allocate_capital(
     *,
     participation: Participation,
@@ -647,8 +671,13 @@ def allocate_capital(
 ) -> CapitalOperation:
     """Allocate unallocated parent pool capital of `participation` to one or more subsidiaries."""
     _validate_money_participation(participation)
-    if not allocations:
+    alloc_list = list(allocations)
+    if not alloc_list:
         raise CapitalValidationError("يجب تحديد شركة فرعية واحدة على الأقل للتخصيص.")
+    _lock_capital_entities(
+        subsidiary_ids=[sub.pk for sub, _ in alloc_list],
+        participation_ids=[participation.pk],
+    )
 
     if source_capital_movement is not None:
         if source_capital_movement.participation_id != participation.pk:
@@ -661,7 +690,7 @@ def allocate_capital(
 
     total_to_allocate = ZERO
     alloc_lines: list[tuple[Company, Decimal, Participation, CapitalMovement | None]] = []
-    for sub, sub_amt in allocations:
+    for sub, sub_amt in alloc_list:
         _validate_active_subsidiary(sub)
         amt_dec = round_money(Decimal(str(sub_amt)))
         if amt_dec <= ZERO:
@@ -687,6 +716,7 @@ def allocate_capital(
     )
 
 
+@transaction.atomic
 def withdraw_capital(
     *,
     participation: Participation,
@@ -701,6 +731,10 @@ def withdraw_capital(
     """Record a capital withdrawal either from the unallocated parent pool (`from_subsidiary=None`)
     or from a specific subsidiary (`from_subsidiary=Company`).
     """
+    _lock_capital_entities(
+        subsidiary_ids=[from_subsidiary.pk] if from_subsidiary is not None else (),
+        participation_ids=[participation.pk],
+    )
     amt_dec = round_money(Decimal(str(amount)))
     if amt_dec <= ZERO:
         raise CapitalValidationError("مبلغ السحب يجب أن يكون موجباً (يُسجَّل سالباً تلقائياً).")
@@ -743,6 +777,7 @@ def withdraw_capital(
     )
 
 
+@transaction.atomic
 def reallocate(
     *,
     from_subsidiary: Company,
@@ -755,6 +790,10 @@ def reallocate(
     note: str = "",
 ) -> CapitalOperation:
     """Reallocate capital between two subsidiaries (preserving per-investor tracking)."""
+    _lock_capital_entities(
+        subsidiary_ids=[from_subsidiary.pk, to_subsidiary.pk],
+        participation_ids=[participation.pk] if participation is not None else (),
+    )
     _validate_subsidiary(from_subsidiary)
     _validate_active_subsidiary(to_subsidiary)
     if from_subsidiary.pk == to_subsidiary.pk:
@@ -837,6 +876,7 @@ def reallocate(
     )
 
 
+@transaction.atomic
 def return_subsidiary_capital_to_parent(
     *,
     subsidiary: Company,
@@ -846,6 +886,7 @@ def return_subsidiary_capital_to_parent(
     note: str = "",
 ) -> CapitalOperation:
     """Return all allocated capital of `subsidiary` back to the parent unallocated pool atomically."""
+    _lock_capital_entities(subsidiary_ids=[subsidiary.pk])
     _validate_subsidiary(subsidiary)
     _ensure_not_in_approved_fiscal_year(effective_on)
 
@@ -921,6 +962,7 @@ def return_subsidiary_capital_to_parent(
     )
 
 
+@transaction.atomic
 def record_loss_reduction(
     *,
     subsidiary: Company,
@@ -934,6 +976,10 @@ def record_loss_reduction(
     """Record automatic loss reduction on investors and matching reduction on `subsidiary`
     with Internal Pool Offset (`المقاصة الداخلية`) so no investor balance in any subsidiary ever becomes negative.
     """
+    _lock_capital_entities(
+        subsidiary_ids=[subsidiary.pk],
+        participation_ids=[p.pk for p, _ in investor_reductions],
+    )
     _validate_subsidiary(subsidiary)
     loss_abs = abs(round_money(Decimal(str(total_loss))))
     if loss_abs <= ZERO:

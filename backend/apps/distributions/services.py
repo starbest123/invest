@@ -199,6 +199,7 @@ def preview_distribution(*, company_result: CompanyResult) -> dict[str, Any]:
     }
 
 
+@transaction.atomic
 def prepare_distribution(
     *,
     company_result: CompanyResult,
@@ -206,21 +207,22 @@ def prepare_distribution(
     actor: Any = None,
 ) -> Distribution:
     """Prepare a draft distribution for an approved CompanyResult (idempotent)."""
+    locked_result = CompanyResult.objects.select_for_update().get(pk=company_result.pk)
     existing_by_key = Distribution.objects.filter(idempotency_key=idempotency_key).first()
     if existing_by_key is not None:
         return existing_by_key
 
-    existing_by_result = Distribution.objects.filter(company_result=company_result).first()
+    existing_by_result = Distribution.objects.filter(company_result=locked_result).first()
     if existing_by_result is not None:
         return existing_by_result
 
-    fy = company_result.budget.fiscal_year
-    calc_details = _compute_distribution_calc_details(company_result=company_result)
+    fy = locked_result.budget.fiscal_year
+    calc_details = _compute_distribution_calc_details(company_result=locked_result)
 
     dist = Distribution.objects.create(
-        company_result=company_result,
+        company_result=locked_result,
         status=Distribution.Status.DRAFT,
-        rule_set_version=company_result.rule_set_version,
+        rule_set_version=locked_result.rule_set_version,
         idempotency_key=idempotency_key,
         calc_details=calc_details,
         created_by=actor,
@@ -233,10 +235,10 @@ def prepare_distribution(
         obj=dist,
         old=None,
         new={
-            "company_result_id": company_result.pk,
+            "company_result_id": locked_result.pk,
             "status": dist.status,
             "idempotency_key": idempotency_key,
-            "net_result": str(company_result.net_result),
+            "net_result": str(locked_result.net_result),
         },
         reason="إعداد مسودة حساب التوزيع",
         effective_on=fy.end_date,
@@ -673,9 +675,13 @@ def reverse_payment(
     decision_ref: str = "",
 ) -> Payment:
     """Reverse a payment by appending a negative Payment row pointing to `reverses`."""
-    fresh_payment = Payment.objects.select_related(
-        "entitlement__distribution_line__distribution__company_result__budget__subsidiary"
-    ).get(pk=payment.pk)
+    fresh_payment = (
+        Payment.objects.select_for_update(of=("self",))
+        .select_related(
+            "entitlement__distribution_line__distribution__company_result__budget__subsidiary"
+        )
+        .get(pk=payment.pk)
+    )
     if fresh_payment.entitlement.distribution_line_id is not None:
         sub = _resolve_entitlement_subsidiary(fresh_payment.entitlement)
         if not sub.is_active:
@@ -684,25 +690,28 @@ def reverse_payment(
             )
     if not reason or not reason.strip():
         raise DistributionValidationError("سبب عكس الدفعة إلزامي.")
-    if payment.amount <= ZERO or payment.reverses_id is not None:
+    if fresh_payment.amount <= ZERO or fresh_payment.reverses_id is not None:
         raise DistributionValidationError("لا يمكن عكس سجل عكسي أو دفعة غير موجبة.")
-    if Payment.objects.filter(reverses=payment).exists():
+    if Payment.objects.filter(reverses=fresh_payment).exists():
         raise DistributionValidationError("هذه الدفعة تم عكسها مسبقاً.")
 
     reversal = Payment.objects.create(
-        entitlement=payment.entitlement,
-        amount=round_money(-payment.amount),
+        entitlement=fresh_payment.entitlement,
+        amount=round_money(-fresh_payment.amount),
         paid_on=paid_on,
-        method=payment.method,
+        method=fresh_payment.method,
         note=reason.strip(),
-        reverses=payment,
+        reverses=fresh_payment,
         created_by=created_by,
     )
     audit(
         actor=created_by,
         action="reverse_payment",
         obj=reversal,
-        old={"reversed_payment_id": payment.pk, "original_amount": str(payment.amount)},
+        old={
+            "reversed_payment_id": fresh_payment.pk,
+            "original_amount": str(fresh_payment.amount),
+        },
         new={
             "id": reversal.pk,
             "amount": str(reversal.amount),

@@ -105,7 +105,11 @@ def approve_loan(
     decision_ref: str = "",
 ) -> IntercompanyLoan:
     """Approve a draft intercompany loan so it becomes active in both subsidiaries' budgets."""
-    fresh_loan = IntercompanyLoan.objects.select_related("lender", "borrower").get(pk=loan.pk)
+    fresh_loan = (
+        IntercompanyLoan.objects.select_for_update(of=("self",))
+        .select_related("lender", "borrower")
+        .get(pk=loan.pk)
+    )
     if not fresh_loan.lender.is_active:
         raise LoanValidationError(
             f"الشركة '{fresh_loan.lender.name}' مؤرشفة ولا يمكن اعتماد السلفة؛ يرجى إلغاء الأرشفة أولاً."
@@ -114,15 +118,15 @@ def approve_loan(
         raise LoanValidationError(
             f"الشركة '{fresh_loan.borrower.name}' مؤرشفة ولا يمكن اعتماد السلفة؛ يرجى إلغاء الأرشفة أولاً."
         )
-    if loan.status != IntercompanyLoan.Status.DRAFT:
-        raise LoanValidationError(f"لا يمكن اعتماد سلفة في الحالة '{loan.status}'.")
+    if fresh_loan.status != IntercompanyLoan.Status.DRAFT:
+        raise LoanValidationError(f"لا يمكن اعتماد سلفة في الحالة '{fresh_loan.status}'.")
 
     now = timezone.now()
-    loan.status = IntercompanyLoan.Status.ACTIVE
-    loan.approved_by = approved_by
-    loan.approved_at = now
-    loan.updated_by = approved_by
-    loan.save(
+    fresh_loan.status = IntercompanyLoan.Status.ACTIVE
+    fresh_loan.approved_by = approved_by
+    fresh_loan.approved_at = now
+    fresh_loan.updated_by = approved_by
+    fresh_loan.save(
         update_fields=[
             "status",
             "approved_by",
@@ -131,21 +135,25 @@ def approve_loan(
             "updated_at",
         ]
     )
+    loan.status = fresh_loan.status
+    loan.approved_by = approved_by
+    loan.approved_at = now
+    loan.updated_by = approved_by
     audit(
         actor=approved_by,
         action="approve_intercompany_loan",
-        obj=loan,
+        obj=fresh_loan,
         old={"status": IntercompanyLoan.Status.DRAFT, "approved_by": None},
         new={
-            "status": loan.status,
+            "status": fresh_loan.status,
             "approved_by": getattr(approved_by, "pk", None),
             "approved_at": now.isoformat(),
         },
         reason="اعتماد سلفة بين الشركات الفرعية",
         decision_ref=decision_ref,
-        effective_on=loan.loan_date,
+        effective_on=fresh_loan.loan_date,
     )
-    return loan
+    return fresh_loan
 
 
 def get_loan_remaining_balance(

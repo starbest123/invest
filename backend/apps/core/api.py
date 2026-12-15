@@ -408,27 +408,28 @@ def participants_view(request: Request) -> Response:
 
     try:
         person_id = request.data.get("person_id")
-        if person_id:
-            person = get_object_or_404(Person, pk=int(person_id))
-        else:
-            full_name = str(request.data.get("full_name", "")).strip()
-            if not full_name:
-                return Response(
-                    {"detail": "الاسم الكامل للمشارك مطلوب ولا يمكن أن يكون فارغاً."},
-                    status=status.HTTP_400_BAD_REQUEST,
+        with transaction.atomic():
+            if person_id:
+                person = get_object_or_404(Person, pk=int(person_id))
+            else:
+                full_name = str(request.data.get("full_name", "")).strip()
+                if not full_name:
+                    return Response(
+                        {"detail": "الاسم الكامل للمشارك مطلوب ولا يمكن أن يكون فارغاً."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                person = create_person(
+                    full_name=full_name,
+                    phone=str(request.data.get("phone", "")).strip(),
+                    actor=request.user,
                 )
-            person = create_person(
-                full_name=full_name,
-                phone=str(request.data.get("phone", "")).strip(),
+            part = create_participation(
+                person=person,
+                kind=str(request.data["kind"]),
+                started_on=date.fromisoformat(str(request.data["started_on"])),
                 actor=request.user,
+                decision_ref=str(request.data.get("decision_ref", "")),
             )
-        part = create_participation(
-            person=person,
-            kind=str(request.data["kind"]),
-            started_on=date.fromisoformat(str(request.data["started_on"])),
-            actor=request.user,
-            decision_ref=str(request.data.get("decision_ref", "")),
-        )
         return Response(
             {"id": part.pk, "person_id": person.pk, "kind": part.kind},
             status=status.HTTP_201_CREATED,
@@ -1182,17 +1183,18 @@ def loans_view(request: Request) -> Response:
         if not reason:
             raise ValueError("سبب السلفة مطلوب ولا يمكن أن يكون فارغاً.")
         due_str = request.data.get("due_date")
-        loan = create_intercompany_loan(
-            lender=lender,
-            borrower=borrower,
-            loan_date=date.fromisoformat(str(request.data["loan_date"])),
-            amount=amount,
-            reason=reason,
-            due_date=date.fromisoformat(str(due_str)) if due_str else None,
-            entered_by=request.user,
-        )
-        if is_admin_user(request.user):
-            approve_loan(loan=loan, approved_by=request.user)
+        with transaction.atomic():
+            loan = create_intercompany_loan(
+                lender=lender,
+                borrower=borrower,
+                loan_date=date.fromisoformat(str(request.data["loan_date"])),
+                amount=amount,
+                reason=reason,
+                due_date=date.fromisoformat(str(due_str)) if due_str else None,
+                entered_by=request.user,
+            )
+            if is_admin_user(request.user):
+                approve_loan(loan=loan, approved_by=request.user)
         return Response({"id": loan.pk, "status": loan.status}, status=status.HTTP_201_CREATED)
     except (CoreDomainError, KeyError, ValueError, InvalidOperation) as exc:
         return _domain_error_response(exc)
@@ -1238,22 +1240,28 @@ def distribution_approve_view(request: Request) -> Response:
     """Prepare, review, and approve a distribution for an approved budget (admin only)."""
     try:
         budget = get_object_or_404(Budget, pk=int(request.data["budget_id"]))
+        if not hasattr(budget, "company_result"):
+            return Response(
+                {"detail": "لا توجد نتيجة شركة معتمدة لهذه الميزانية بعد."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         idem_key = str(request.data.get("idempotency_key", f"DIST-BUDGET-{budget.pk}"))
-        dist = prepare_distribution(
-            company_result=budget.company_result,
-            idempotency_key=idem_key,
-            actor=request.user,
-        )
-        if dist.status == Distribution.Status.DRAFT:
-            review_distribution(distribution=dist, actor=request.user)
-        if dist.status == Distribution.Status.REVIEWED:
-            approve_distribution(distribution=dist, actor=request.user)
+        with transaction.atomic():
+            dist = prepare_distribution(
+                company_result=budget.company_result,
+                idempotency_key=idem_key,
+                actor=request.user,
+            )
+            if dist.status == Distribution.Status.DRAFT:
+                review_distribution(distribution=dist, actor=request.user)
+            if dist.status == Distribution.Status.REVIEWED:
+                approve_distribution(distribution=dist, actor=request.user)
 
-        ent_ids = list(
-            Entitlement.objects.filter(distribution_line__distribution=dist)
-            .order_by("id")
-            .values_list("id", flat=True)
-        )
+            ent_ids = list(
+                Entitlement.objects.filter(distribution_line__distribution=dist)
+                .order_by("id")
+                .values_list("id", flat=True)
+            )
         return Response(
             {
                 "distribution_id": dist.pk,
