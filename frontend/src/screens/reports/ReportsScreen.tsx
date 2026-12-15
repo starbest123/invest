@@ -143,12 +143,12 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
   return (
             <div>
-              <div className="page-header">
+              <div className={`page-header${activeTab === "statement" ? " statement-print-hide" : ""}`}>
                 <div>
                   <h2>{activeTab === "statement" ? "كشف حساب الشريك (A4)" : "التقارير والتصدير"}</h2>
                   <p className="page-subtitle">
                     {activeTab === "statement"
-                      ? "كشف حساب تفصيلي قابل للطباعة لكل شريك مع رأس المال والوزن الزمني والاستحقاقات"
+                      ? "كشف حساب احترافي مبسّط وقابل للطباعة لكل شريك في شركات Group KDS"
                       : "إصدار ومعاينة وتصدير التقارير المالية والإدارية الـ 13 المصنفة بفلاتر سياقية"}
                   </p>
                 </div>
@@ -195,14 +195,15 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                   participants={participants}
                   selectedParticipantId={repFilterParticipant}
                   onSelectParticipant={setRepFilterParticipant}
+                  fiscalYears={fiscalYears}
+                  selectedFiscalYearId={repFilterFy}
+                  onSelectFiscalYear={setRepFilterFy}
                   fiscalYearLabel={
                     fiscalYears.find(
                       (fy) =>
                         String(fy.id) === String(repFilterFy) ||
                         String(fy.label) === String(repFilterFy),
-                    )?.label ??
-                    fiscalYears[0]?.label ??
-                    ""
+                    )?.label ?? ""
                   }
                   token={token}
                   capitalOverview={capitalOverview}

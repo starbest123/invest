@@ -1,295 +1,646 @@
 import React from "react";
 import { apiFetch } from "../api";
-import { formatDate, formatMoney, formatNumber } from "../utils/format";
+import { currentFiscalYearLabel, FiscalYearOption } from "../utils/fiscalDefaults";
+import { formatDate, formatMoney } from "../utils/format";
+
+export interface PartnerStatementPayment {
+  id: number | string;
+  entitlement_id?: number | string;
+  paid_on: string;
+  amount: string;
+  method: string;
+  note?: string;
+  subsidiary_name?: string;
+  reverses_id?: number | null;
+  is_reversed?: boolean;
+}
+
+export interface PartnerStatementZakat {
+  id?: number;
+  status?: string;
+  status_display?: string;
+  own_funds: string;
+  non_zakat_share: string;
+  base: string;
+  nisab: string | null;
+  rate: string;
+  due: string;
+  advances_share: string;
+  carried_in: string;
+  remaining: string;
+  carried_out: string;
+}
+
+export interface PartnerStatementData {
+  statement_number: string;
+  issued_on: string;
+  fiscal_year: {
+    id: number | null;
+    label: string;
+    start_date: string;
+    end_date: string;
+    days_count: number;
+  };
+  participant: {
+    id: number | string;
+    person_id?: number | string;
+    full_name: string;
+    kind: string;
+    kind_display: string;
+    has_effort: boolean;
+    has_money: boolean;
+    started_on?: string;
+  };
+  capital: {
+    opening_capital: string;
+    midyear_additions: string;
+    midyear_withdrawals: string;
+    invested_capital: string;
+    weighted_capital: string;
+    has_midyear_movements: boolean;
+    unallocated_capital?: string;
+  };
+  profits: {
+    money_profit: string;
+    money_profit_gross?: string;
+    loss_share?: string;
+    financial_return_pct: string;
+    financial_return_ratio?: string;
+    effort_profit: string;
+    total_result: string;
+  };
+  grand_total: string;
+  zakat: PartnerStatementZakat | null;
+  new_capital: string;
+  payments_summary: {
+    total_entitled: string;
+    total_programmed_payments?: string;
+    total_payments: string;
+    remaining_programmed_payments?: string;
+    total_reinvested: string;
+    remaining_entitlement: string;
+  };
+  payments: PartnerStatementPayment[];
+}
 
 export interface PartnerStatementViewProps {
   participants: any[];
   selectedParticipantId: string;
   onSelectParticipant: (id: string) => void;
-  fiscalYearLabel: string;
+  fiscalYears?: FiscalYearOption[];
+  selectedFiscalYearId?: string;
+  onSelectFiscalYear?: (id: string) => void;
+  fiscalYearLabel?: string;
   token?: string | null;
   capitalOverview?: any | null;
   entitlements?: any[];
+  initialStatement?: PartnerStatementData | null;
+}
+
+const KIND_LABELS: Record<string, string> = {
+  effort_and_money: "شريك جهد ومال",
+  money_only: "شريك بالمال",
+  effort_only: "شريك بالجهد",
+};
+
+function buildFallbackStatement(
+  participant: any,
+  fyLabel: string,
+  capitalOverview: any | null,
+  entitlements: any[],
+): PartnerStatementData {
+  const partName = participant.full_name || participant.name || "";
+  const kindRaw = participant.kind || participant.role_type || "money_only";
+  const hasEffort = kindRaw === "effort_only" || kindRaw === "effort_and_money";
+  const hasMoney = kindRaw === "money_only" || kindRaw === "effort_and_money";
+
+  const invRecord = (capitalOverview?.investor_balances ?? []).find(
+    (ib: any) =>
+      String(ib.participation_id) === String(participant.id) ||
+      ib.participant_name === partName,
+  );
+  const currentCap = Number(
+    invRecord?.allocated_capital ??
+      invRecord?.total_capital ??
+      participant.total_capital ??
+      participant.capital_balance ??
+      0,
+  );
+
+  const pEnts = (entitlements ?? []).filter(
+    (e: any) =>
+      (String(e.participant_id ?? e.participation_id ?? e.participant) === String(participant.id) ||
+        e.participant_name === partName) &&
+      (!fyLabel || !e.fiscal_year || String(e.fiscal_year) === String(fyLabel)),
+  );
+
+  const moneyProfit = pEnts
+    .filter((e: any) => e.component === "money" || e.component === "loss")
+    .reduce((s: number, e: any) => s + Number(e.amount ?? 0), 0);
+  const effortProfit = pEnts
+    .filter((e: any) => e.component === "effort")
+    .reduce((s: number, e: any) => s + Number(e.amount ?? 0), 0);
+  const totalResult = moneyProfit + effortProfit;
+  const roiPct = currentCap > 0 ? (moneyProfit / currentCap) * 100 : 0;
+
+  const payments: PartnerStatementPayment[] = [];
+  let totalPaid = 0;
+  let totalReinv = 0;
+  let totalEntPos = 0;
+  for (const e of pEnts) {
+    const amt = Number(e.amount ?? 0);
+    if (amt > 0) totalEntPos += amt;
+    totalReinv += Number(e.reinvested ?? 0);
+    for (const p of e.payments ?? []) {
+      totalPaid += Number(p.amount ?? 0);
+      payments.push({
+        id: p.id,
+        entitlement_id: e.id,
+        paid_on: p.paid_on,
+        amount: String(p.amount),
+        method: p.method || "—",
+        note: p.note || "",
+        subsidiary_name: e.subsidiary_name || "",
+        reverses_id: p.reverses_id ?? null,
+        is_reversed: Boolean(p.is_reversed),
+      });
+    }
+  }
+
+  const grandTotal = currentCap + totalResult;
+  const newCapital = grandTotal - totalPaid;
+  const effectiveYear = fyLabel || String(new Date().getFullYear());
+
+  return {
+    statement_number: `ST-${effectiveYear}-${String(participant.id).padStart(4, "0")}`,
+    issued_on: new Date().toISOString().slice(0, 10),
+    fiscal_year: {
+      id: null,
+      label: effectiveYear,
+      start_date: `${effectiveYear}-01-01`,
+      end_date: `${effectiveYear}-12-31`,
+      days_count: 365,
+    },
+    participant: {
+      id: participant.id,
+      full_name: partName,
+      kind: kindRaw,
+      kind_display: KIND_LABELS[kindRaw] ?? "شريك",
+      has_effort: hasEffort,
+      has_money: hasMoney,
+      started_on: participant.started_on,
+    },
+    capital: {
+      opening_capital: currentCap.toFixed(2),
+      midyear_additions: "0.00",
+      midyear_withdrawals: "0.00",
+      invested_capital: currentCap.toFixed(2),
+      weighted_capital: currentCap.toFixed(2),
+      has_midyear_movements: false,
+      unallocated_capital: "0.00",
+    },
+    profits: {
+      money_profit: moneyProfit.toFixed(2),
+      financial_return_pct: roiPct.toFixed(2),
+      effort_profit: effortProfit.toFixed(2),
+      total_result: totalResult.toFixed(2),
+    },
+    grand_total: grandTotal.toFixed(2),
+    zakat: null,
+    new_capital: newCapital.toFixed(2),
+    payments_summary: {
+      total_entitled: totalEntPos.toFixed(2),
+      total_programmed_payments: totalPaid.toFixed(2),
+      total_payments: totalPaid.toFixed(2),
+      remaining_programmed_payments: "0.00",
+      total_reinvested: totalReinv.toFixed(2),
+      remaining_entitlement: Math.max(0, totalEntPos - totalPaid - totalReinv).toFixed(2),
+    },
+    payments,
+  };
 }
 
 export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
   participants,
   selectedParticipantId,
   onSelectParticipant,
-  fiscalYearLabel,
+  fiscalYears = [],
+  selectedFiscalYearId = "",
+  onSelectFiscalYear,
+  fiscalYearLabel = "",
   token = null,
   capitalOverview = null,
   entitlements = [],
+  initialStatement = null,
 }) => {
-  const [liveCap, setLiveCap] = React.useState<any | null>(capitalOverview);
-  const [liveEnts, setLiveEnts] = React.useState<any[]>(entitlements);
+  const [liveStatement, setLiveStatement] = React.useState<PartnerStatementData | null>(
+    initialStatement,
+  );
+  const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState("");
 
   React.useEffect(() => {
-    if (capitalOverview) setLiveCap(capitalOverview);
-  }, [capitalOverview]);
-
-  React.useEffect(() => {
-    if (entitlements && entitlements.length > 0) setLiveEnts(entitlements);
-  }, [entitlements]);
-
-  React.useEffect(() => {
-    if (!token) return;
-    let cancelled = false;
-    const fyQuery = fiscalYearLabel ? `?fiscal_year=${encodeURIComponent(fiscalYearLabel)}` : "";
-    void (async () => {
-      try {
-        const [capRes, entRes] = await Promise.all([
-          apiFetch(`/api/capital/${fyQuery}`, {}, token),
-          apiFetch("/api/entitlements/", {}, token),
-        ]);
-        if (!cancelled) {
-          setLiveCap(capRes);
-          if (Array.isArray(entRes)) setLiveEnts(entRes);
-        }
-      } catch {
-        // fallback to already-loaded props
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [token, fiscalYearLabel]);
+    if (initialStatement) setLiveStatement(initialStatement);
+  }, [initialStatement]);
 
   const participant =
     participants.find((p) => String(p.id) === String(selectedParticipantId)) ??
     participants[0] ??
     null;
 
-  if (!participant) return null;
+  const resolvedFy = React.useMemo(() => {
+    if (selectedFiscalYearId) {
+      const byIdOrLabel = fiscalYears.find(
+        (fy) =>
+          String(fy.id) === String(selectedFiscalYearId) ||
+          String(fy.label) === String(selectedFiscalYearId),
+      );
+      if (byIdOrLabel) return byIdOrLabel;
+    }
+    if (fiscalYearLabel) {
+      const byLabel = fiscalYears.find((fy) => String(fy.label) === String(fiscalYearLabel));
+      if (byLabel) return byLabel;
+    }
+    const currentLabel = currentFiscalYearLabel(fiscalYears);
+    if (currentLabel) {
+      const cur = fiscalYears.find((fy) => String(fy.label) === currentLabel);
+      if (cur) return cur;
+    }
+    return fiscalYears[0] ?? null;
+  }, [fiscalYears, selectedFiscalYearId, fiscalYearLabel]);
 
-  const partName = participant.full_name || participant.name || "";
-  const invRecord = (liveCap?.investor_balances ?? []).find(
-    (ib: any) =>
-      String(ib.participation_id) === String(participant.id) ||
-      ib.participant_name === partName,
-  );
+  const activeFyId = resolvedFy?.id !== undefined ? String(resolvedFy.id) : "";
+  const activeFyLabel =
+    (resolvedFy?.label !== undefined ? String(resolvedFy.label) : "") ||
+    fiscalYearLabel ||
+    String(new Date().getFullYear());
 
-  const poolTotal = Number(liveCap?.pool_balance ?? 0);
-  const currentCapital = Number(
-    invRecord?.total_capital ?? participant.total_capital ?? participant.capital_balance ?? 0,
-  );
-  const sharePct = poolTotal > 0 ? (currentCapital / poolTotal) * 100 : 0;
+  React.useEffect(() => {
+    if (!token || !participant) return;
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+    const params = new URLSearchParams();
+    params.set("participation_id", String(participant.id));
+    if (activeFyId) {
+      params.set("fiscal_year_id", activeFyId);
+    } else if (activeFyLabel) {
+      params.set("fiscal_year", activeFyLabel);
+    }
 
-  const statementNo = `ST-${fiscalYearLabel || "2026"}-${String(participant.id).padStart(4, "0")}`;
-  const issuedOn = formatDate(new Date().toISOString().slice(0, 10));
-  const sinceDate = invRecord?.min_deposit_date || participant.started_on || "";
+    void (async () => {
+      try {
+        const res = await apiFetch(`/api/partner-statement/?${params.toString()}`, {}, token);
+        if (!cancelled) {
+          setLiveStatement(res as PartnerStatementData);
+        }
+      } catch (err: any) {
+        if (!cancelled) {
+          setError(err?.message || "تعذر تحميل بيانات كشف الحساب.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    })();
 
-  const kindRaw = participant.kind || participant.role_type;
-  const roleLabel =
-    kindRaw === "effort_and_money"
-      ? "شريك جهد ومال"
-      : kindRaw === "money_only"
-        ? "مستثمر بالمال فقط"
-        : kindRaw === "effort_only"
-          ? "شريك جهد فقط"
-          : "شريك";
+    return () => {
+      cancelled = true;
+    };
+  }, [token, participant?.id, activeFyId, activeFyLabel]);
 
-  const pMovements = (liveCap?.movements ?? []).filter(
-    (m: any) =>
-      String(m.participant_id) === String(invRecord?.participation_id ?? participant.id) ||
-      m.participant_name === partName,
-  );
+  if (!participant && !liveStatement) {
+    return (
+      <div className="panel">
+        <p className="statement-empty" style={{ margin: 0 }}>
+          لا يوجد شركاء مسجلون لاستخراج كشف الحساب.
+        </p>
+      </div>
+    );
+  }
 
-  const pEntitlements = liveEnts.filter(
-    (e: any) =>
-      String(e.participant_id ?? e.participation_id ?? e.participant) === String(participant.id) ||
-      e.participant_name === partName,
-  );
+  const stmt: PartnerStatementData =
+    liveStatement ??
+    buildFallbackStatement(participant, activeFyLabel, capitalOverview, entitlements);
 
-  const totalEntitled = pEntitlements.reduce(
-    (sum, e) => sum + Number(e.amount ?? e.total_amount ?? 0),
-    0,
+  const moneyProfitNum = Number(stmt.profits.money_profit);
+  const totalResultNum = Number(stmt.profits.total_result);
+  const totalPaymentsNum = Number(stmt.payments_summary.total_payments);
+  const totalProgrammedNum = Number(
+    stmt.payments_summary.total_programmed_payments ?? stmt.payments_summary.total_payments,
   );
-  const totalPaid = pEntitlements.reduce(
-    (sum, e) =>
-      sum +
-      Number(e.paid ?? e.paid_amount ?? 0) +
-      Number(e.reinvested ?? 0),
-    0,
+  const remainingProgrammedNum = Number(
+    stmt.payments_summary.remaining_programmed_payments ??
+      Math.max(0, totalProgrammedNum - totalPaymentsNum),
   );
-  const remaining = pEntitlements.reduce(
-    (sum, e) =>
-      sum +
-      (e.remaining !== undefined
-        ? Number(e.remaining)
-        : Math.max(
-            0,
-            Number(e.amount ?? e.total_amount ?? 0) -
-              Number(e.paid ?? e.paid_amount ?? 0) -
-              Number(e.reinvested ?? 0),
-          )),
-    0,
-  );
-  const subBalances: any[] = invRecord?.subsidiary_balances ?? [];
+  const remainingProfitNum = Number(stmt.payments_summary.remaining_entitlement);
+  const unallocatedNum = Number(stmt.capital.unallocated_capital ?? 0);
+  const hasEffort = stmt.participant.has_effort;
+  const hasMidyear = stmt.capital.has_midyear_movements;
+  const roiFormatted = `${Number(stmt.profits.financial_return_pct).toFixed(2)}%`;
 
   return (
     <div className="statement-wrapper">
-      {/* Action Toolbar (Hidden in Print) */}
+      {/* شريط التحكم — مخفي تلقائياً عند الطباعة */}
       <div className="statement-toolbar">
-        <div className="statement-toolbar-field">
-          <label htmlFor="stmt-partner-select">الشريك:</label>
-          <select
-            id="stmt-partner-select"
-            value={String(participant.id)}
-            onChange={(e) => onSelectParticipant(e.target.value)}
-          >
-            {participants.map((p) => (
-              <option key={p.id} value={String(p.id)}>
-                {p.full_name || p.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      <section className="panel statement-a4" aria-label="كشف حساب الشريك للطباعة">
-        {/* 1. الترويسة المؤسسية */}
-        <header className="statement-header">
-          <div>
-            <div className="statement-org-kicker">مجموعة KDS — الشركة الأم</div>
-            <h3 className="statement-main-title">كشف حساب: {partName}</h3>
-            <div className="statement-meta">
-              <span>الفترة: {fiscalYearLabel ? `سنة ${fiscalYearLabel}` : "كافة السنوات"}</span>
-              <span>· {roleLabel}</span>
-              {sinceDate && <span>· منذ {formatDate(sinceDate)}</span>}
-            </div>
-          </div>
-          <div className="statement-doc-id">
-            <div>رقم الكشف</div>
-            <code>{statementNo}</code>
-            <div style={{ marginTop: "4px" }}>أُنشئ في {issuedOn}</div>
-          </div>
-        </header>
-
-        {/* 2. المؤشرات الأربعة */}
-        <div className="statement-metrics-grid">
-          <div className="statement-metric">
-            <span className="statement-metric-label">رأس المال الحالي</span>
-            <strong className="statement-metric-value">{formatMoney(currentCapital)}</strong>
-          </div>
-          <div className="statement-metric">
-            <span className="statement-metric-label">النسبة من المجمّع</span>
-            <strong className="statement-metric-value">{sharePct.toFixed(2)}%</strong>
-          </div>
-          <div className="statement-metric">
-            <span className="statement-metric-label">
-              استحقاق {fiscalYearLabel || "الفترة"}
-            </span>
-            <strong className="statement-metric-value">{formatMoney(totalEntitled)}</strong>
-          </div>
-          <div className="statement-metric">
-            <span className="statement-metric-label">المتبقي غير المسحوب</span>
-            <strong className="statement-metric-value is-brass">{formatMoney(remaining)}</strong>
-          </div>
-        </div>
-
-        {subBalances.length > 0 && (
-          <div className="statement-sub-strip">
-            {subBalances.map((sb: any) => (
-              <div key={sb.subsidiary_id} className="statement-sub-chip">
-                <span>{sb.subsidiary_name}</span>
-                <strong>{formatNumber(sb.allocated)} د.ج</strong>
-              </div>
-            ))}
+        {participants.length > 0 && (
+          <div className="statement-toolbar-field">
+            <label htmlFor="stmt-partner-select">الشريك:</label>
+            <select
+              id="stmt-partner-select"
+              value={String(participant?.id ?? stmt.participant.id)}
+              onChange={(e) => onSelectParticipant(e.target.value)}
+            >
+              {participants.map((p) => (
+                <option key={p.id} value={String(p.id)}>
+                  {p.full_name || p.name}
+                </option>
+              ))}
+            </select>
           </div>
         )}
 
-        {/* 3. حركات رأس المال */}
-        <div className="statement-section">
-          <h4>1. حركات رأس المال والوزن الزمني</h4>
-          {pMovements.length === 0 ? (
+        {fiscalYears.length > 0 && onSelectFiscalYear && (
+          <div className="statement-toolbar-field">
+            <label htmlFor="stmt-fy-select">السنة التجارية:</label>
+            <select
+              id="stmt-fy-select"
+              value={activeFyId}
+              onChange={(e) => onSelectFiscalYear(e.target.value)}
+            >
+              {fiscalYears.map((fy) => (
+                <option key={String(fy.id ?? fy.label)} value={String(fy.id ?? fy.label)}>
+                  {fy.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {loading && (
+          <span className="statement-loading-hint" role="status">
+            جارٍ تحديث الكشف...
+          </span>
+        )}
+      </div>
+
+      {error && (
+        <div className="banner banner-error" role="alert">
+          {error}
+        </div>
+      )}
+
+      {/* وثيقة كشف الحساب A4 — التصميم المصرفي التنفيذي */}
+      <section className="panel statement-a4 statement-pb" aria-label="كشف حساب الشريك للطباعة">
+        <div className="stmt-pb-ribbon" aria-hidden="true" />
+
+        {/* 1. البسملة والصلاة على الرسول */}
+        <div className="stmt-pb-invocation">
+          <div className="stmt-pb-basmala">بسم الله الرحمن الرحيم</div>
+          <div className="stmt-pb-salawat">والصلاة والسلام على رسول الله ﷺ</div>
+        </div>
+
+        {/* 2. الترويسة الرسمية */}
+        <header className="stmt-pb-header">
+          <div className="stmt-pb-title-block">
+            <div className="stmt-pb-partner-line">
+              <span className="stmt-pb-partner-prefix">كشف حساب الشريك:</span>
+              <h3 className="stmt-pb-partner-name">{stmt.participant.full_name}</h3>
+            </div>
+            <p className="stmt-pb-group-line">
+              كشف حساب في <strong>شركات Group KDS</strong> للسنة التجارية{" "}
+              <strong>{stmt.fiscal_year.label}</strong>
+            </p>
+          </div>
+          <div className="stmt-pb-doc-meta">
+            <div className="stmt-pb-brand-mark">Group KDS</div>
+            <div>
+              رقم الكشف: <strong className="exec-num">{stmt.statement_number}</strong>
+            </div>
+            <div>
+              تاريخ الاستخراج: <strong className="exec-num">{formatDate(stmt.issued_on)}</strong>
+            </div>
+          </div>
+        </header>
+
+        {/* 3. بطاقتان متجاورتان: حركة رأس المال + الأرباح والمردودية */}
+        <div className="stmt-pb-two-col">
+          {/* بطاقة حركة رأس المال */}
+          <article className="stmt-pb-card" aria-label="حركة رأس المال">
+            <div className="stmt-pb-card-head">
+              <h4>حركة رأس المال</h4>
+              <span>السنة التجارية {stmt.fiscal_year.label}</span>
+            </div>
+            <div className="stmt-pb-card-body">
+              <div className="stmt-pb-line">
+                <span className="stmt-pb-label">رأس المال الافتتاحي في بداية السنة</span>
+                <span className="stmt-pb-val">{formatMoney(stmt.capital.opening_capital)}</span>
+              </div>
+              <div className="stmt-pb-line">
+                <span className="stmt-pb-label">مداخيل رأس المال وسط السنة</span>
+                <span className="stmt-pb-val">{formatMoney(stmt.capital.midyear_additions)}</span>
+              </div>
+              <div className="stmt-pb-line">
+                <span className="stmt-pb-label">مجموع السحوبات وسط السنة</span>
+                <span className="stmt-pb-val">
+                  {formatMoney(stmt.capital.midyear_withdrawals)}
+                </span>
+              </div>
+              <div className="stmt-pb-line is-total">
+                <span className="stmt-pb-label">
+                  مجموع رأس المال المستثمر
+                  {unallocatedNum > 0 && (
+                    <span className="stmt-pb-sub">
+                      رصيد غير مخصص في صندوق الأم: {formatMoney(unallocatedNum)}
+                    </span>
+                  )}
+                </span>
+                <span className="stmt-pb-val">{formatMoney(stmt.capital.invested_capital)}</span>
+              </div>
+              {hasMidyear && (
+                <div className="stmt-pb-line is-weighted">
+                  <span className="stmt-pb-label">
+                    رأس المال الموزون
+                    <span className="stmt-pb-sub">موزون بأيام السريان خلال السنة</span>
+                  </span>
+                  <span className="stmt-pb-val">{formatMoney(stmt.capital.weighted_capital)}</span>
+                </div>
+              )}
+            </div>
+          </article>
+
+          {/* بطاقة الأرباح والمردودية */}
+          <article className="stmt-pb-card" aria-label="الأرباح والمردودية">
+            <div className="stmt-pb-card-head">
+              <h4>الأرباح والمردودية</h4>
+              <span>نتائج السنة</span>
+            </div>
+            <div className="stmt-pb-card-body">
+              <div className="stmt-pb-line">
+                <span className="stmt-pb-label">الأرباح مقابل المال</span>
+                <span className={`stmt-pb-val ${moneyProfitNum < 0 ? "stmt-val-negative" : ""}`}>
+                  {formatMoney(stmt.profits.money_profit)}
+                </span>
+              </div>
+              <div className="stmt-pb-line">
+                <span className="stmt-pb-label">المردودية المالية</span>
+                <span
+                  className={`stmt-pb-roi-pill ${moneyProfitNum < 0 ? "is-negative" : ""}`}
+                >
+                  {roiFormatted}
+                </span>
+              </div>
+              {hasEffort && (
+                <div className="stmt-pb-line">
+                  <span className="stmt-pb-label">الأرباح مقابل الجهد</span>
+                  <span className="stmt-pb-val">{formatMoney(stmt.profits.effort_profit)}</span>
+                </div>
+              )}
+              <div className="stmt-pb-line is-total">
+                <span className="stmt-pb-label">
+                  {hasEffort ? "مجموع الأرباح (أرباح المال والجهد)" : "مجموع الأرباح"}
+                </span>
+                <span className={`stmt-pb-val ${totalResultNum < 0 ? "stmt-val-negative" : ""}`}>
+                  {formatMoney(stmt.profits.total_result)}
+                </span>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        {/* 4. كتلة الخلاصة: المجموع + الزكاة + رأس المال الجديد */}
+        <div className="stmt-pb-summary-stack">
+          <div className="stmt-pb-grand-row">
+            <div>
+              <div className="stmt-pb-box-title">المجموع</div>
+              <div className="stmt-pb-box-hint">
+                رأس المال المستثمر ({formatMoney(stmt.capital.invested_capital)}) + مجموع النتيجة (
+                {formatMoney(stmt.profits.total_result)})
+              </div>
+            </div>
+            <div className="stmt-pb-grand-amount">{formatMoney(stmt.grand_total)}</div>
+          </div>
+
+          <div className="stmt-pb-zakat-box">
+            <div>
+              <div className="stmt-pb-box-title">الزكاة</div>
+              <div className="stmt-pb-box-hint">
+                {stmt.zakat ? (
+                  <>
+                    الوعاء الزكوي: {formatMoney(stmt.zakat.base)}
+                    {Number(stmt.zakat.advances_share) > 0 &&
+                      ` · تسبيقات: ${formatMoney(stmt.zakat.advances_share)} · المتبقي: ${formatMoney(stmt.zakat.remaining)}`}
+                    {" — يُخرجها الشريك بنفسه خارج النظام ولا تُخصم من الرصيد"}
+                  </>
+                ) : (
+                  "يُخرجها الشريك بنفسه خارج النظام ولا تُخصم من الرصيد"
+                )}
+              </div>
+            </div>
+            <div className="stmt-pb-zakat-amount">
+              {stmt.zakat ? formatMoney(stmt.zakat.due) : "لم تُحسب بعد"}
+            </div>
+          </div>
+
+          <div className="stmt-pb-new-cap-banner">
+            <div>
+              <div className="stmt-pb-box-title">رأس المال الجديد</div>
+              {totalProgrammedNum > 0 && (
+                <div className="stmt-pb-box-hint">
+                  بعد طرح مجموع الدفعات المبرمجة ({formatMoney(totalProgrammedNum)}
+                  {totalPaymentsNum > 0 && totalPaymentsNum !== totalProgrammedNum
+                    ? ` — المسدد منها حتى الآن: ${formatMoney(totalPaymentsNum)}`
+                    : ""}
+                  )
+                </div>
+              )}
+            </div>
+            <div className="stmt-pb-new-cap-amount">{formatMoney(stmt.new_capital)}</div>
+          </div>
+        </div>
+
+        {/* 5. جدول الدفعات */}
+        <div className="statement-section statement-payments-section">
+          <div className="statement-payments-head">
+            <h4>جدول الدفعات</h4>
+            <div className="stmt-pb-pay-chips">
+              {totalProgrammedNum > 0 && (
+                <span className="statement-remaining-chip">
+                  مجموع الدفعات المبرمجة: <strong>{formatMoney(totalProgrammedNum)}</strong>
+                </span>
+              )}
+              {remainingProgrammedNum > 0 ? (
+                <span className="statement-remaining-chip">
+                  المتبقي للتسديد من المبرمجة: <strong>{formatMoney(remainingProgrammedNum)}</strong>
+                </span>
+              ) : remainingProfitNum > 0 ? (
+                <span className="statement-remaining-chip">
+                  المتبقي من أرباح السنة: <strong>{formatMoney(remainingProfitNum)}</strong>
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          {stmt.payments.length === 0 ? (
             <p className="statement-empty">
-              لا توجد حركات رأس مال مسجلة لهذا الشريك في الفترة المحددة.
+              {totalProgrammedNum > 0
+                ? "لم تُسجَّل دفعات فعلية بعد ضمن الدفعات المبرمجة لهذه السنة التجارية."
+                : "لا توجد دفعات مسجلة لهذه السنة التجارية."}
             </p>
           ) : (
             <div className="table-scroll">
-              <table className="data-table">
+              <table className="data-table statement-payments-table">
                 <thead>
                   <tr>
-                    <th>التاريخ</th>
-                    <th>نوع الحركة</th>
+                    <th style={{ width: "44px" }}>#</th>
+                    <th>تاريخ الدفعة</th>
                     <th>المبلغ</th>
-                    <th>أيام السريان</th>
-                    <th>الوزن الزمني</th>
-                    <th>مرجع القرار</th>
+                    <th>طريقة الدفع</th>
+                    <th>ملاحظة</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {pMovements.map((m: any, idx: number) => (
-                    <tr key={m.id ?? idx}>
-                      <td>{formatDate(m.effective_on)}</td>
-                      <td>{m.kind_display || (m.kind === "withdrawal" ? "سحب" : "إيداع")}</td>
-                      <td className="exec-num">{formatMoney(m.amount)}</td>
-                      <td className="exec-num">{m.days_active ?? "—"}</td>
-                      <td className="exec-num">
-                        {m.weight_percent !== undefined ? `${m.weight_percent}%` : "—"}
+                  {stmt.payments.map((pmt, idx) => (
+                    <tr
+                      key={pmt.id ?? idx}
+                      className={pmt.is_reversed ? "stmt-payment-reversed" : undefined}
+                    >
+                      <td className="exec-num">{idx + 1}</td>
+                      <td>{formatDate(pmt.paid_on)}</td>
+                      <td className="exec-num">{formatMoney(pmt.amount)}</td>
+                      <td>{pmt.method || "—"}</td>
+                      <td>
+                        {pmt.note || "—"}
+                        {pmt.reverses_id ? " (قيد عكسي)" : pmt.is_reversed ? " (ملغاة)" : ""}
                       </td>
-                      <td>{m.decision_ref || "—"}</td>
                     </tr>
                   ))}
                 </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        {/* 4. الاستحقاقات والمدفوعات */}
-        <div className="statement-section">
-          <h4>2. الاستحقاقات والمدفوعات</h4>
-          {pEntitlements.length === 0 ? (
-            <p className="statement-empty">
-              لا توجد استحقاقات مسجلة لهذا الشريك في الفترة المحددة.
-            </p>
-          ) : (
-            <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>السنة</th>
-                    <th>المصدر</th>
-                    <th>المستحق</th>
-                    <th>المدفوع</th>
-                    <th>المتبقي</th>
+                <tfoot>
+                  <tr className="exec-tfoot-row">
+                    <td colSpan={2}>
+                      <strong>إجمالي الدفعات المسددة</strong>
+                    </td>
+                    <td className="exec-num">
+                      <strong>{formatMoney(stmt.payments_summary.total_payments)}</strong>
+                    </td>
+                    <td colSpan={2} />
                   </tr>
-                </thead>
-                <tbody>
-                  {pEntitlements.map((e: any, idx: number) => {
-                    const amt = Number(e.amount ?? e.total_amount ?? 0);
-                    const paid =
-                      Number(e.paid ?? e.paid_amount ?? 0) +
-                      Number(e.reinvested ?? 0);
-                    const rem =
-                      e.remaining !== undefined
-                        ? Number(e.remaining)
-                        : Math.max(0, amt - paid);
-                    return (
-                      <tr key={e.id ?? idx}>
-                        <td>{e.fiscal_year || e.fiscal_year_label || fiscalYearLabel || "—"}</td>
-                        <td>{e.kind_display || e.subsidiary_name || e.source || "—"}</td>
-                        <td className="exec-num">{formatMoney(amt)}</td>
-                        <td className="exec-num">{formatMoney(paid)}</td>
-                        <td className="exec-num">{formatMoney(rem)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
+                </tfoot>
               </table>
             </div>
           )}
         </div>
 
-        {/* 5. الزكاة والتتبع */}
-        <footer className="statement-footer">
-          <div className="alert-info" style={{ marginBottom: "0.5rem" }}>
-            تنبيه شرعي: الزكاة يخرجها الشريك بنفسه خارج النظام؛ الأرقام المعروضة للعلم فقط.
-          </div>
+        {/* 6. التذييل وخانة التوقيع */}
+        <footer className="stmt-pb-signatures">
           <div className="statement-trace">
-            آخر تحديث للبيانات: {issuedOn} · المرجع: {statementNo} · جميع الأرقام مستخرجة مباشرة من السجلات الإلحاقية.
+            شركات Group KDS — وثيقة مستخرجة من السجلات الرسمية · المرجع: {stmt.statement_number}
+          </div>
+          <div className="stmt-pb-sig-box">
+            <div className="stmt-pb-sig-line" />
+            <div>توقيع الإدارة والختم</div>
           </div>
         </footer>
       </section>

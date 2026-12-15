@@ -2442,6 +2442,34 @@ def reports_view(request: Request, report_type: str) -> Response:
 
 
 @api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def partner_statement_view(request: Request) -> Response:
+    """Return simplified, exact Decimal partner account statement for a fiscal year."""
+    from apps.reports.services import get_partner_statement_data
+
+    raw_part_id = (request.query_params.get("participation_id") or "").strip()
+    if not raw_part_id or not raw_part_id.isdigit():
+        return Response(
+            {"detail": "يرجى تحديد معرّف الشريك المطلوب استخراج كشف حسابه."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    part_id = int(raw_part_id)
+    get_object_or_404(Participation, pk=part_id)
+
+    raw_fy_id = (request.query_params.get("fiscal_year_id") or "").strip()
+    fy_id = int(raw_fy_id) if raw_fy_id.isdigit() else None
+    fy_label = (request.query_params.get("fiscal_year") or "").strip() or None
+
+    data = get_partner_statement_data(
+        participation_id=part_id,
+        fiscal_year_id=fy_id,
+        fiscal_year_label=fy_label,
+    )
+    return Response(data)
+
+
+@api_view(["GET"])
 @permission_classes([IsAuthenticated, IsAdminRole])
 def company_archive_check_view(request: Request, company_id: int) -> Response:
     """Return archive readiness blockers and assets summary for a company (admin only)."""

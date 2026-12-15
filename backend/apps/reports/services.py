@@ -1,5 +1,6 @@
 """Services for dashboard summary and the 13 reports with Excel/PDF export."""
 
+from datetime import date
 from decimal import Decimal
 from io import BytesIO, StringIO
 from pathlib import Path
@@ -7,7 +8,7 @@ from typing import Any
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db.models import Q, Sum
+from django.db.models import Prefetch, Q, Sum
 
 from apps.assets.models import Asset, DepreciationEntry
 from apps.budgets.models import Budget, CompanyResult
@@ -25,7 +26,13 @@ from apps.companies.models import Company, Participation
 from apps.core.exceptions import RuleNotFoundError
 from apps.core.models import FiscalYear
 from apps.core.services import get_rule
-from apps.distributions.models import DistributionLine, Entitlement, EntitlementChoice, Payment
+from apps.distributions.models import (
+    Distribution,
+    DistributionLine,
+    Entitlement,
+    EntitlementChoice,
+    Payment,
+)
 from apps.distributions.services import (
     compute_withdraw_deadline_for_entitlement,
     prefetch_withdraw_deadline_rules,
@@ -33,7 +40,8 @@ from apps.distributions.services import (
 from apps.loans.models import IntercompanyLoan, LoanRepayment
 from apps.loans.services import get_loan_remaining_balance
 from apps.zakat.models import ZakatCalculation
-from calc.rounding import round_money
+from calc.rounding import round_money, round_ratio
+from calc.time_weight import compute_movement_days_and_weight
 
 ZERO = Decimal("0.00")
 
@@ -1204,3 +1212,344 @@ def export_report_to_pdf(report_data: dict[str, Any]) -> bytes:
 
     doc.build(elements)
     return buf.getvalue()
+
+
+PAYMENT_METHOD_LABELS_AR: dict[str, str] = {
+    "bank": "تحويل بنكي",
+    "bank_transfer": "تحويل بنكي",
+    "transfer": "تحويل بنكي",
+    "cash": "نقداً",
+    "check": "شيك",
+    "cheque": "شيك",
+    "ccp": "حساب بريدي",
+}
+
+PARTICIPATION_KIND_LABELS_AR: dict[str, str] = {
+    Participation.Kind.EFFORT_AND_MONEY: "شريك جهد ومال",
+    Participation.Kind.MONEY_ONLY: "شريك بالمال",
+    Participation.Kind.EFFORT_ONLY: "شريك بالجهد",
+}
+
+
+def _localize_payment_method(raw: str | None) -> str:
+    """Return an Arabic label for known English payment method codes, preserving Arabic text."""
+    text = (raw or "").strip()
+    if not text:
+        return "—"
+    return PAYMENT_METHOD_LABELS_AR.get(text.lower(), text)
+
+
+def get_partner_statement_data(
+    *,
+    participation_id: int,
+    fiscal_year_id: int | None = None,
+    fiscal_year_label: str | None = None,
+) -> dict[str, Any]:
+    """Build simplified, exact Decimal partner account statement for a fiscal year."""
+    participation = Participation.objects.select_related("person").get(pk=participation_id)
+    person = participation.person
+
+    today = date.today()
+    fy: FiscalYear | None = None
+    if fiscal_year_id is not None:
+        fy = FiscalYear.objects.filter(pk=fiscal_year_id).first()
+    elif fiscal_year_label:
+        fy = FiscalYear.objects.filter(label=fiscal_year_label).first()
+    else:
+        fy = (
+            FiscalYear.objects.filter(start_date__lte=today, end_date__gte=today)
+            .order_by("-start_date")
+            .first()
+            or FiscalYear.objects.order_by("-start_date").first()
+        )
+
+    if fy is not None:
+        year_start = fy.start_date
+        year_end = fy.end_date
+        fy_label = fy.label
+        fy_pk: int | None = fy.pk
+    else:
+        yr = (
+            int(fiscal_year_label)
+            if fiscal_year_label and fiscal_year_label.isdigit() and len(fiscal_year_label) == 4
+            else today.year
+        )
+        year_start = date(yr, 1, 1)
+        year_end = date(yr, 12, 31)
+        fy_label = str(yr)
+        fy_pk = None
+
+    days_in_year = (year_end - year_start).days + 1
+
+    # 1. Capital movements (allocated/invested capital up to year_end)
+    allocs = list(
+        AllocationMovement.objects.select_related("operation")
+        .filter(
+            participation=participation,
+            effective_on__lte=year_end,
+        )
+        .order_by("effective_on", "id")
+    )
+
+    opening_capital = round_money(
+        sum((am.amount for am in allocs if am.effective_on <= year_start), ZERO)
+    )
+
+    # Group mid-year allocation movements by operation_id so internal reallocations net to 0
+    midyear_by_op: dict[int, Decimal] = {}
+    for am in allocs:
+        if year_start < am.effective_on <= year_end:
+            midyear_by_op[am.operation_id] = midyear_by_op.get(am.operation_id, ZERO) + am.amount
+
+    midyear_additions = round_money(
+        sum((amt for amt in midyear_by_op.values() if amt > ZERO), ZERO)
+    )
+    midyear_withdrawals = round_money(
+        sum((-amt for amt in midyear_by_op.values() if amt < ZERO), ZERO)
+    )
+    invested_capital = round_money(opening_capital + midyear_additions - midyear_withdrawals)
+    unallocated_capital = get_participant_unallocated_balance(participation, as_of=year_end)
+
+    # Time-weighted average capital in DZD (no intermediate rounding)
+    weighted_dinar_days = ZERO
+    for am in allocs:
+        active_days, _ = compute_movement_days_and_weight(
+            effective_on=am.effective_on,
+            year_start=year_start,
+            year_end=year_end,
+        )
+        if active_days > 0:
+            weighted_dinar_days += am.amount * Decimal(active_days)
+
+    weighted_capital_exact = (
+        weighted_dinar_days / Decimal(days_in_year) if days_in_year > 0 else ZERO
+    )
+    weighted_capital = round_money(weighted_capital_exact)
+    has_midyear_movements = midyear_additions > ZERO or midyear_withdrawals > ZERO
+
+    # 2. Profits & losses from approved distributions in this fiscal year
+    money_profit_gross = ZERO
+    loss_share = ZERO
+    effort_profit = ZERO
+    if fy is not None:
+        dist_lines = list(
+            DistributionLine.objects.filter(
+                participation=participation,
+                distribution__status=Distribution.Status.APPROVED,
+                distribution__company_result__budget__fiscal_year=fy,
+                distribution__company_result__budget__status=Budget.Status.APPROVED,
+            )
+        )
+        money_profit_gross = round_money(
+            sum(
+                (line.share_amount for line in dist_lines if line.component == DistributionLine.Component.MONEY),
+                ZERO,
+            )
+        )
+        loss_share = round_money(
+            sum(
+                (line.share_amount for line in dist_lines if line.component == DistributionLine.Component.LOSS),
+                ZERO,
+            )
+        )
+        effort_profit = round_money(
+            sum(
+                (line.share_amount for line in dist_lines if line.component == DistributionLine.Component.EFFORT),
+                ZERO,
+            )
+        )
+
+    money_profit = round_money(money_profit_gross + loss_share)
+    total_result = round_money(money_profit + effort_profit)
+
+    # Financial return (%) = money_profit / weighted_capital_exact * 100
+    if weighted_capital_exact > ZERO:
+        financial_return_ratio = round_ratio(money_profit / weighted_capital_exact)
+        financial_return_pct = round_money((money_profit * Decimal("100")) / weighted_capital_exact)
+    else:
+        financial_return_ratio = Decimal("0.00000000")
+        financial_return_pct = ZERO
+
+    # 3. Grand total = invested capital + total result (matches Zakat own_funds)
+    grand_total = round_money(invested_capital + total_result)
+
+    # 4. Zakat (informational only, never deducted from new_capital)
+    zakat_payload: dict[str, Any] | None = None
+    if fy is not None:
+        zakat_calc = (
+            ZakatCalculation.objects.filter(
+                person=person,
+                fiscal_year=fy,
+            )
+            .exclude(status=ZakatCalculation.Status.SUPERSEDED)
+            .order_by("-version")
+            .first()
+        )
+        if zakat_calc is not None:
+            zakat_payload = {
+                "id": zakat_calc.pk,
+                "status": zakat_calc.status,
+                "status_display": zakat_calc.get_status_display(),
+                "own_funds": str(zakat_calc.own_funds),
+                "non_zakat_share": str(zakat_calc.non_zakat_share),
+                "base": str(zakat_calc.base),
+                "nisab": str(zakat_calc.nisab) if zakat_calc.nisab is not None else None,
+                "rate": str(zakat_calc.rate),
+                "due": str(zakat_calc.due),
+                "advances_share": str(zakat_calc.advances_share),
+                "carried_in": str(zakat_calc.carried_in),
+                "remaining": str(zakat_calc.remaining),
+                "carried_out": str(zakat_calc.carried_out),
+            }
+
+    # 5. Payments table & programmed payments (EntitlementChoice withdraw_amount + actual Payment rows)
+    payment_rows: list[dict[str, Any]] = []
+    total_payments = ZERO
+    total_programmed_payments = ZERO
+    total_reinvested = ZERO
+    total_entitled_positive = ZERO
+
+    if fy is not None:
+        entitlements = list(
+            Entitlement.objects.filter(
+                participation=participation,
+                fiscal_year=fy,
+            )
+            .select_related(
+                "distribution_line__distribution__company_result__budget__subsidiary",
+            )
+            .prefetch_related(
+                Prefetch("payments", queryset=Payment.objects.order_by("paid_on", "id")),
+                Prefetch("choices", queryset=EntitlementChoice.objects.order_by("decided_at", "id")),
+            )
+            .order_by("id")
+        )
+        all_payments: list[tuple[Payment, Entitlement]] = []
+        reversed_ids: set[int] = set()
+        for ent in entitlements:
+            ent_choices = list(ent.choices.all())
+            ent_payments = list(ent.payments.all())
+
+            ent_reinv = round_money(sum((c.reinvest_amount for c in ent_choices), ZERO))
+            ent_withdraw_chosen = round_money(sum((c.withdraw_amount for c in ent_choices), ZERO))
+            ent_paid = round_money(sum((p.amount for p in ent_payments), ZERO))
+
+            if ent.amount > ZERO:
+                total_entitled_positive = round_money(total_entitled_positive + ent.amount)
+                if ent_choices:
+                    first_choice_at = ent_choices[0].decided_at
+                    paid_before = round_money(
+                        sum(
+                            (p.amount for p in ent_payments if p.created_at < first_choice_at),
+                            ZERO,
+                        )
+                    )
+                    paid_after = round_money(ent_paid - paid_before)
+                    ent_programmed = round_money(
+                        min(
+                            max(ZERO, ent.amount - ent_reinv),
+                            paid_before + max(paid_after, ent_withdraw_chosen),
+                        )
+                    )
+                else:
+                    ent_programmed = ent_paid
+                total_programmed_payments = round_money(total_programmed_payments + ent_programmed)
+
+            total_reinvested = round_money(total_reinvested + ent_reinv)
+            for pmt in ent_payments:
+                all_payments.append((pmt, ent))
+                if pmt.reverses_id is not None:
+                    reversed_ids.add(pmt.reverses_id)
+
+        all_payments.sort(key=lambda pair: (pair[0].paid_on, pair[0].pk))
+        for pmt, ent in all_payments:
+            total_payments = round_money(total_payments + pmt.amount)
+            sub_name = (
+                ent.distribution_line.distribution.company_result.budget.subsidiary.name
+                if ent.distribution_line_id is not None
+                else ""
+            )
+            payment_rows.append(
+                {
+                    "id": pmt.pk,
+                    "entitlement_id": ent.pk,
+                    "paid_on": pmt.paid_on.isoformat(),
+                    "amount": str(pmt.amount),
+                    "method": _localize_payment_method(pmt.method),
+                    "note": pmt.note or "",
+                    "subsidiary_name": sub_name,
+                    "reverses_id": pmt.reverses_id,
+                    "is_reversed": pmt.reverses_id is not None or pmt.pk in reversed_ids,
+                }
+            )
+
+    remaining_programmed_payments = round_money(
+        max(ZERO, total_programmed_payments - total_payments)
+    )
+    remaining_entitlement = round_money(
+        max(ZERO, total_entitled_positive - total_payments - total_reinvested)
+    )
+
+    # 6. New capital = grand_total - total_programmed_payments (Zakat is NOT deducted)
+    new_capital = round_money(grand_total - total_programmed_payments)
+
+    has_effort = participation.kind in {
+        Participation.Kind.EFFORT_ONLY,
+        Participation.Kind.EFFORT_AND_MONEY,
+    }
+    has_money = participation.kind in {
+        Participation.Kind.MONEY_ONLY,
+        Participation.Kind.EFFORT_AND_MONEY,
+    }
+
+    return {
+        "statement_number": f"ST-{fy_label}-{participation.pk:04d}",
+        "issued_on": today.isoformat(),
+        "fiscal_year": {
+            "id": fy_pk,
+            "label": fy_label,
+            "start_date": year_start.isoformat(),
+            "end_date": year_end.isoformat(),
+            "days_count": days_in_year,
+        },
+        "participant": {
+            "id": participation.pk,
+            "person_id": person.pk,
+            "full_name": person.full_name,
+            "kind": participation.kind,
+            "kind_display": PARTICIPATION_KIND_LABELS_AR.get(participation.kind, "شريك"),
+            "has_effort": has_effort,
+            "has_money": has_money,
+            "started_on": participation.started_on.isoformat(),
+        },
+        "capital": {
+            "opening_capital": str(opening_capital),
+            "midyear_additions": str(midyear_additions),
+            "midyear_withdrawals": str(midyear_withdrawals),
+            "invested_capital": str(invested_capital),
+            "weighted_capital": str(weighted_capital),
+            "has_midyear_movements": has_midyear_movements,
+            "unallocated_capital": str(unallocated_capital),
+        },
+        "profits": {
+            "money_profit": str(money_profit),
+            "money_profit_gross": str(money_profit_gross),
+            "loss_share": str(loss_share),
+            "financial_return_pct": str(financial_return_pct),
+            "financial_return_ratio": str(financial_return_ratio),
+            "effort_profit": str(effort_profit),
+            "total_result": str(total_result),
+        },
+        "grand_total": str(grand_total),
+        "zakat": zakat_payload,
+        "new_capital": str(new_capital),
+        "payments_summary": {
+            "total_entitled": str(total_entitled_positive),
+            "total_programmed_payments": str(total_programmed_payments),
+            "total_payments": str(total_payments),
+            "remaining_programmed_payments": str(remaining_programmed_payments),
+            "total_reinvested": str(total_reinvested),
+            "remaining_entitlement": str(remaining_entitlement),
+        },
+        "payments": payment_rows,
+    }

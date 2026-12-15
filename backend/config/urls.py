@@ -130,6 +130,7 @@ urlpatterns = [
     path("api/zakat/approve/", api.zakat_approve_view, name="api-zakat-approve"),
     path("api/zakat/advances/", api.zakat_advance_view, name="api-zakat-advances"),
     path("api/reports/<str:report_type>/", api.reports_view, name="api-reports"),
+    path("api/partner-statement/", api.partner_statement_view, name="api-partner-statement"),
     path("api/imports/", api.imports_view, name="api-imports"),
     path("api/imports/excel/template/", api.imports_excel_template_view, name="api-imports-excel-template"),
     path("api/imports/excel/parse/", api.imports_excel_parse_view, name="api-imports-excel-parse"),
