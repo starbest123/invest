@@ -355,3 +355,39 @@ class TestAppUserAndPermissionsMatrix:
         out = StringIO()
         call_command("check_approver_separation", stdout=out)
         assert "OK" in out.getvalue()
+
+    def test_users_view_enforces_password_strength(
+        self, auth_setup: dict[str, object]
+    ) -> None:
+        """POST /api/users/ must reject weak passwords via Django password validators."""
+        from django.contrib.auth import get_user_model
+
+        admin = auth_setup["admin"]
+        person = create_person(full_name="شريك جهد جديد")
+        client = APIClient()
+        client.force_authenticate(user=admin)  # type: ignore[arg-type]
+
+        for weak_pw in ("123", "12345678", "password123"):
+            res = client.post(
+                "/api/users/",
+                {
+                    "username": "new_effort_partner",
+                    "password": weak_pw,
+                    "person_id": person.pk,
+                },
+                format="json",
+            )
+            assert res.status_code == 400
+            assert not get_user_model().objects.filter(username="new_effort_partner").exists()
+
+        ok = client.post(
+            "/api/users/",
+            {
+                "username": "new_effort_partner",
+                "password": "KdsPartner#2026!",
+                "person_id": person.pk,
+            },
+            format="json",
+        )
+        assert ok.status_code == 201
+        assert get_user_model().objects.filter(username="new_effort_partner").exists()

@@ -827,3 +827,22 @@ def test_excel_commit_rejects_duplicates_and_parent_conflicts():
         format="json",
     )
     assert resp_dup_eff.status_code == 400
+
+
+@pytest.mark.django_db
+def test_excel_parse_rejects_file_larger_than_5mb():
+    """POST /api/imports/excel/parse/ must reject uploads exceeding 5 MB."""
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    admin = _make_admin("admin_big_xlsx")
+    client = APIClient()
+    client.force_authenticate(user=admin)
+
+    oversized = SimpleUploadedFile(
+        "huge.xlsx",
+        b"0" * (5 * 1024 * 1024 + 1),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    resp = client.post("/api/imports/excel/parse/", {"file": oversized}, format="multipart")
+    assert resp.status_code == 400
+    assert "5 ميغابايت" in resp.json().get("detail", "")

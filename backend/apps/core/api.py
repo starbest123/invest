@@ -1523,6 +1523,9 @@ def imports_excel_template_view(request: Request) -> Response:
     return resp  # type: ignore[return-value]
 
 
+MAX_EXCEL_UPLOAD_BYTES = 5 * 1024 * 1024
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsAdminRole])
 def imports_excel_parse_view(request: Request) -> Response:
@@ -1533,6 +1536,11 @@ def imports_excel_parse_view(request: Request) -> Response:
     if uploaded is None:
         return Response(
             {"detail": "يرجى إرفاق ملف Excel (.xlsx)."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if (getattr(uploaded, "size", 0) or 0) > MAX_EXCEL_UPLOAD_BYTES:
+        return Response(
+            {"detail": "حجم ملف Excel يتجاوز الحد الأقصى المسموح به (5 ميغابايت)."},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -2353,13 +2361,23 @@ def users_view(request: Request) -> Response:
 
     try:
         from django.contrib.auth import get_user_model
+        from django.contrib.auth.password_validation import validate_password
+        from django.core.exceptions import ValidationError as DjangoValidationError
 
+        User = get_user_model()
         username = str(request.data.get("username", "")).strip()
         password = str(request.data.get("password", ""))
         if not username or not password:
             raise ValueError("اسم المستخدم وكلمة المرور مطلوبان.")
-        if get_user_model().objects.filter(username=username).exists():
+        if User.objects.filter(username=username).exists():
             raise ValueError(f"اسم المستخدم '{username}' مستخدم مسبقاً.")
+        try:
+            validate_password(password, user=User(username=username))
+        except DjangoValidationError as exc:
+            return Response(
+                {"detail": " ".join(exc.messages)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         person_id = request.data.get("person_id")
         person = get_object_or_404(Person, pk=int(person_id)) if person_id else None
         if person is None:
