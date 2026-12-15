@@ -890,15 +890,6 @@ def approve_fiscal_year_zakat(
                     if adv_p_line is not None:
                         adv_p_line.amount = round_money(adv_p_line.amount + unsettled)
                         adv_p_line.save(update_fields=["amount"])
-
-                if next_budget is not None:
-                    adv_z_line = BudgetLine.objects.filter(
-                        budget=next_budget,
-                        item_id="adv_zakat",
-                    ).first()
-                    if adv_z_line is not None and adv_z_line.amount > ZERO:
-                        adv_z_line.amount = max(ZERO, round_money(adv_z_line.amount - alloc.amount))
-                        adv_z_line.save(update_fields=["amount"])
                     refresh_derived_budget_lines(next_budget)
 
         # Carryover surplus to next fiscal year

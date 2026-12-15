@@ -11,6 +11,7 @@ from apps.assets.services import approve_asset, create_asset
 from apps.budgets.models import BudgetLine
 from apps.budgets.services import (
     approve_budget,
+    compute_budget_totals,
     create_budget,
     submit_budget,
     update_manual_budget_line,
@@ -425,3 +426,181 @@ class TestZakatModule:
         )
         assert len(calcs) == 2
         assert all(c.status == ZakatCalculation.Status.DRAFT for c in calcs)
+
+    def test_approve_2026_zakat_does_not_erode_2027_adv_zakat(
+        self,
+        zakat_setup: dict[str, object],
+    ) -> None:
+        """Approving 2026 zakat must not deduct 2026's advance from 2027's own adv_zakat line."""
+        sub: Company = zakat_setup["sub"]  # type: ignore[assignment]
+        fy_2026 = zakat_setup["fy_2026"]
+        fy_2027 = zakat_setup["fy_2027"]
+        partner_user = zakat_setup["partner_user"]
+        admin_user = zakat_setup["admin_user"]
+
+        _setup_budget_and_distribution_example_7_1(zakat_setup)
+        set_rule(
+            key="nisab",
+            value="600000.00",
+            effective_from=date(2026, 1, 1),
+            created_by=admin_user,
+        )
+
+        # 1) 2026 zakat advance of 10,000 DZD
+        record_zakat_advance(
+            fiscal_year=fy_2026,  # type: ignore[arg-type]
+            payer_subsidiary=sub,
+            amount=Decimal("10000.00"),
+            paid_on=date(2026, 6, 15),
+            actor=admin_user,
+        )
+
+        # 2) Early 2027: open 2027 draft budget and pay a NEW 2027 zakat advance of 15,000 DZD
+        b_2027 = create_budget(
+            subsidiary=sub,
+            fiscal_year=fy_2027,  # type: ignore[arg-type]
+            actor=partner_user,
+        )
+        record_zakat_advance(
+            fiscal_year=fy_2027,  # type: ignore[arg-type]
+            payer_subsidiary=sub,
+            amount=Decimal("15000.00"),
+            paid_on=date(2027, 2, 15),
+            actor=admin_user,
+        )
+        assert BudgetLine.objects.get(budget=b_2027, item_id="adv_zakat").amount == Decimal(
+            "15000.00"
+        )
+
+        # 3) Compute and approve 2026 zakat
+        compute_fiscal_year_zakat(
+            fiscal_year=fy_2026,  # type: ignore[arg-type]
+            actor=admin_user,
+        )
+        approve_fiscal_year_zakat(
+            fiscal_year=fy_2026,  # type: ignore[arg-type]
+            actor=admin_user,
+        )
+
+        # 2027's own adv_zakat (15,000) must remain intact and NOT be reduced by 2026's 10,000
+        adv_zakat_2027 = BudgetLine.objects.get(budget=b_2027, item_id="adv_zakat")
+        assert adv_zakat_2027.amount == Decimal("15000.00")
+
+    def test_approve_2026_zakat_without_2027_advance_adds_only_uncovered_to_adv_partners(
+        self,
+        zakat_setup: dict[str, object],
+    ) -> None:
+        """No 2027 advance: 2027 adv_zakat stays 0, adv_partners gets uncovered portion only."""
+        sub: Company = zakat_setup["sub"]  # type: ignore[assignment]
+        fy_2026 = zakat_setup["fy_2026"]
+        fy_2027 = zakat_setup["fy_2027"]
+        partner_user = zakat_setup["partner_user"]
+        admin_user = zakat_setup["admin_user"]
+
+        _setup_budget_and_distribution_example_7_1(zakat_setup)
+        set_rule(
+            key="nisab",
+            value="600000.00",
+            effective_from=date(2026, 1, 1),
+            created_by=admin_user,
+        )
+
+        # 2026 advance = 25,000; X has 200,000 entitlement, pays out 190,000 -> 10,000 remaining
+        # Uncovered portion = 25,000 - 10,000 = 15,000
+        record_zakat_advance(
+            fiscal_year=fy_2026,  # type: ignore[arg-type]
+            payer_subsidiary=sub,
+            amount=Decimal("25000.00"),
+            paid_on=date(2026, 7, 1),
+            actor=admin_user,
+        )
+        ent_x = Entitlement.objects.get(
+            fiscal_year=fy_2026,  # type: ignore[arg-type]
+            kind=Entitlement.Kind.NORMAL,
+        )
+        record_payment(
+            entitlement=ent_x,
+            amount=Decimal("190000.00"),
+            paid_on=date(2026, 12, 31),
+            created_by=admin_user,
+        )
+
+        # 2027 draft budget with NO 2027 zakat advance
+        b_2027 = create_budget(
+            subsidiary=sub,
+            fiscal_year=fy_2027,  # type: ignore[arg-type]
+            actor=partner_user,
+        )
+        assets_before = compute_budget_totals(budget=b_2027).total_assets
+
+        compute_fiscal_year_zakat(
+            fiscal_year=fy_2026,  # type: ignore[arg-type]
+            actor=admin_user,
+        )
+        approve_fiscal_year_zakat(
+            fiscal_year=fy_2026,  # type: ignore[arg-type]
+            actor=admin_user,
+        )
+
+        adv_zakat_2027 = BudgetLine.objects.get(budget=b_2027, item_id="adv_zakat")
+        adv_partners_2027 = BudgetLine.objects.get(budget=b_2027, item_id="adv_partners")
+        assets_after = compute_budget_totals(budget=b_2027).total_assets
+
+        assert adv_zakat_2027.amount == Decimal("0.00")
+        assert adv_partners_2027.amount == Decimal("15000.00")
+        assert assets_after == assets_before + Decimal("15000.00")
+
+    def test_approve_2026_zakat_fully_covered_by_entitlements_leaves_2027_budget_untouched(
+        self,
+        zakat_setup: dict[str, object],
+    ) -> None:
+        """When positive entitlements cover the full advance, 2027 adv_partners/adv_zakat stay 0."""
+        sub: Company = zakat_setup["sub"]  # type: ignore[assignment]
+        part_x: Participation = zakat_setup["part_x"]  # type: ignore[assignment]
+        fy_2026 = zakat_setup["fy_2026"]
+        fy_2027 = zakat_setup["fy_2027"]
+        partner_user = zakat_setup["partner_user"]
+        admin_user = zakat_setup["admin_user"]
+
+        _setup_budget_and_distribution_example_7_1(zakat_setup)
+        set_rule(
+            key="nisab",
+            value="600000.00",
+            effective_from=date(2026, 1, 1),
+            created_by=admin_user,
+        )
+
+        # 2026 advance = 10,000; X has 200,000 unpaid normal entitlement (fully covers 10,000)
+        record_zakat_advance(
+            fiscal_year=fy_2026,  # type: ignore[arg-type]
+            payer_subsidiary=sub,
+            amount=Decimal("10000.00"),
+            paid_on=date(2026, 6, 15),
+            actor=admin_user,
+        )
+        b_2027 = create_budget(
+            subsidiary=sub,
+            fiscal_year=fy_2027,  # type: ignore[arg-type]
+            actor=partner_user,
+        )
+        assets_before = compute_budget_totals(budget=b_2027).total_assets
+
+        compute_fiscal_year_zakat(
+            fiscal_year=fy_2026,  # type: ignore[arg-type]
+            actor=admin_user,
+        )
+        approve_fiscal_year_zakat(
+            fiscal_year=fy_2026,  # type: ignore[arg-type]
+            actor=admin_user,
+        )
+
+        settlement_ent = Entitlement.objects.get(
+            participation=part_x,
+            kind=Entitlement.Kind.ZAKAT_ADVANCE_SETTLEMENT,
+        )
+        assert settlement_ent.amount == Decimal("-10000.00")
+        assert BudgetLine.objects.get(budget=b_2027, item_id="adv_partners").amount == Decimal(
+            "0.00"
+        )
+        assert BudgetLine.objects.get(budget=b_2027, item_id="adv_zakat").amount == Decimal("0.00")
+        assert compute_budget_totals(budget=b_2027).total_assets == assets_before
