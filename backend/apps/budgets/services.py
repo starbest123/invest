@@ -121,7 +121,7 @@ def _apply_post_approval_budget_correction(
     from apps.distributions.models import Distribution, Entitlement
     from apps.distributions.services import (
         approve_distribution,
-        get_entitlement_remaining_balance,
+        get_bucket_summary,
         prepare_distribution,
         review_distribution,
     )
@@ -197,6 +197,16 @@ def _apply_post_approval_budget_correction(
         if ref_line is None and orig_ent is not None:
             ref_line = orig_ent.distribution_line
 
+        debt_before = ZERO
+        if diff_amt < ZERO and current_budget is not None:
+            bucket_before, _ = get_bucket_summary(
+                participation_id=pid,
+                subsidiary_id=new_budget.subsidiary_id,
+                fiscal_year_id=fy.pk,
+            )
+            if bucket_before is not None:
+                debt_before = bucket_before.partner_debt
+
         Entitlement.objects.create(
             distribution_line=ref_line,
             participation_id=pid,
@@ -207,19 +217,14 @@ def _apply_post_approval_budget_correction(
         )
 
         if diff_amt < ZERO and current_budget is not None:
-            pos_ents = Entitlement.objects.filter(
+            bucket_after, _ = get_bucket_summary(
                 participation_id=pid,
-                kind=Entitlement.Kind.NORMAL,
-                amount__gt=ZERO,
-                distribution_line__distribution__company_result__budget__subsidiary=new_budget.subsidiary,
+                subsidiary_id=new_budget.subsidiary_id,
+                fiscal_year_id=fy.pk,
             )
-            available_ent = sum(
-                (get_entitlement_remaining_balance(e) for e in pos_ents),
-                ZERO,
-            )
-            needed = abs(diff_amt)
-            if available_ent < needed:
-                uncovered = round_money(needed - available_ent)
+            debt_after = bucket_after.partner_debt if bucket_after is not None else abs(diff_amt)
+            uncovered = max(ZERO, round_money(debt_after - debt_before))
+            if uncovered > ZERO:
                 adv_p_line = BudgetLine.objects.filter(
                     budget=current_budget,
                     item_id="adv_partners",

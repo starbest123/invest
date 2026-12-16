@@ -2358,7 +2358,9 @@ def entitlements_list_view(request: Request) -> Response:
 
     from apps.distributions.models import EntitlementChoice
     from apps.distributions.services import (
+        compute_entitlement_buckets,
         compute_withdraw_deadline_for_entitlement,
+        get_entitlement_subsidiary_q,
         prefetch_withdraw_deadline_rules,
     )
     from calc.rounding import round_money
@@ -2383,15 +2385,18 @@ def entitlements_list_view(request: Request) -> Response:
     if fy_param:
         ent_qs = ent_qs.filter(fiscal_year__label=fy_param)
     if comp_param.isdigit():
-        ent_qs = ent_qs.filter(
-            distribution_line__distribution__company_result__budget__subsidiary_id=int(comp_param)
-        )
+        ent_qs = ent_qs.filter(get_entitlement_subsidiary_q(int(comp_param)))
     ents = list(ent_qs)
 
     reinv_by_ent: dict[int, Decimal] = {}
+    paid_by_ent: dict[int, Decimal] = {}
     prefetched_rules = None
     payments_by_ent: dict[int, list[Payment]] = {}
     reversed_payment_ids: set[int] = set()
+    buckets = {}
+    row_rem: dict[int, Decimal] = {}
+    row_debt: dict[int, Decimal] = {}
+    sub_map: dict[int, tuple[int | None, str, bool]] = {}
 
     if ents:
         ent_ids = [e.pk for e in ents]
@@ -2405,16 +2410,26 @@ def entitlements_list_view(request: Request) -> Response:
         for e in ents:
             ent_payments = list(e.payments.all())
             payments_by_ent[e.pk] = ent_payments
+            paid_by_ent[e.pk] = round_money(sum((p.amount for p in ent_payments), zero))
             for p in ent_payments:
                 if p.reverses_id is not None:
                     reversed_payment_ids.add(p.reverses_id)
+        buckets, row_rem, row_debt, sub_map = compute_entitlement_buckets(
+            ents,
+            paid_by_ent=paid_by_ent,
+            reinv_by_ent=reinv_by_ent,
+        )
 
     rows = []
     for e in ents:
         ent_payments = payments_by_ent.get(e.pk, [])
-        paid = round_money(sum((p.amount for p in ent_payments), zero))
+        paid = paid_by_ent.get(e.pk, zero)
         reinvested = reinv_by_ent.get(e.pk, zero)
-        remaining = zero if e.amount <= zero else round_money(e.amount - paid - reinvested)
+        remaining = row_rem.get(e.pk, zero)
+        partner_debt = row_debt.get(e.pk, zero)
+        sub_id, sub_name, sub_is_active = sub_map.get(e.pk, (None, "", True))
+        bkey = (e.participation_id, sub_id, e.fiscal_year_id)
+        bucket = buckets.get(bkey)
         deadline = compute_withdraw_deadline_for_entitlement(
             e,
             prefetched_rules=prefetched_rules,
@@ -2437,25 +2452,17 @@ def entitlements_list_view(request: Request) -> Response:
                     if e.distribution_line_id is not None
                     else ""
                 ),
-                "subsidiary_id": (
-                    e.distribution_line.distribution.company_result.budget.subsidiary.pk
-                    if e.distribution_line_id is not None
-                    else None
-                ),
-                "subsidiary_name": (
-                    e.distribution_line.distribution.company_result.budget.subsidiary.name
-                    if e.distribution_line_id is not None
-                    else ""
-                ),
-                "subsidiary_is_active": (
-                    e.distribution_line.distribution.company_result.budget.subsidiary.is_active
-                    if e.distribution_line_id is not None
-                    else True
-                ),
+                "subsidiary_id": sub_id,
+                "subsidiary_name": sub_name,
+                "subsidiary_is_active": sub_is_active,
                 "amount": str(e.amount),
                 "paid": str(paid),
                 "reinvested": str(reinvested),
                 "remaining": str(remaining),
+                "partner_debt": str(partner_debt),
+                "bucket_net_entitled": str(bucket.net_entitled) if bucket is not None else str(e.amount),
+                "bucket_payable_remaining": str(bucket.payable_remaining) if bucket is not None else str(remaining),
+                "bucket_partner_debt": str(bucket.partner_debt) if bucket is not None else str(partner_debt),
                 "deadline": deadline.isoformat(),
                 "payments": [
                     {

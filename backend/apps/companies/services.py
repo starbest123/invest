@@ -76,7 +76,10 @@ def get_company_archive_readiness(*, company: Company) -> dict[str, Any]:
     from apps.capital.services import get_subsidiary_allocation_balance
     from apps.core.models import FiscalYear
     from apps.distributions.models import Distribution, Entitlement
-    from apps.distributions.services import get_entitlement_remaining_balance
+    from apps.distributions.services import (
+        compute_entitlement_buckets,
+        get_entitlement_subsidiary_q,
+    )
     from apps.loans.models import IntercompanyLoan
     from apps.loans.services import get_loan_remaining_balance
     from apps.assets.services import compute_asset_state_for_year
@@ -180,24 +183,36 @@ def get_company_archive_readiness(*, company: Company) -> dict[str, Any]:
         Entitlement.objects.select_related(
             "participation__person",
             "fiscal_year",
+            "distribution_line__distribution__company_result__budget__subsidiary",
         )
-        .filter(
-            distribution_line__distribution__company_result__budget__subsidiary=company,
-            amount__gt=Decimal("0.00"),
-        )
+        .filter(get_entitlement_subsidiary_q(company.pk))
         .order_by("id")
     )
-    for ent in entitlements:
-        rem = round_money(get_entitlement_remaining_balance(ent))
-        if rem > Decimal("0.00"):
-            blockers.append(
-                {
-                    "kind": "entitlement",
-                    "label": f"استحقاق غير مسوّى للشريك {ent.participation.person.full_name} (سنة {ent.fiscal_year.label}): {rem:,.2f} د.ج",
-                    "amount": str(rem),
-                    "screen": "S10",
-                }
-            )
+    if entitlements:
+        buckets, _, _, _ = compute_entitlement_buckets(entitlements)
+        part_names = {e.participation_id: e.participation.person.full_name for e in entitlements}
+        fy_labels = {e.fiscal_year_id: e.fiscal_year.label for e in entitlements}
+        for (part_id, _, fy_id), bucket in buckets.items():
+            pname = part_names.get(part_id, f"#{part_id}")
+            fy_label = fy_labels.get(fy_id, f"#{fy_id}")
+            if bucket.payable_remaining > Decimal("0.00"):
+                blockers.append(
+                    {
+                        "kind": "entitlement",
+                        "label": f"استحقاق غير مسوّى للشريك {pname} (سنة {fy_label}): {bucket.payable_remaining:,.2f} د.ج",
+                        "amount": str(bucket.payable_remaining),
+                        "screen": "S10",
+                    }
+                )
+            elif bucket.partner_debt > Decimal("0.00"):
+                blockers.append(
+                    {
+                        "kind": "entitlement_debt",
+                        "label": f"دين غير مسوّى على الشريك {pname} (سنة {fy_label}): {bucket.partner_debt:,.2f} د.ج",
+                        "amount": str(bucket.partner_debt),
+                        "screen": "S10",
+                    }
+                )
 
     latest_fy = FiscalYear.objects.order_by("-start_date").first()
     today = timezone.now().date()

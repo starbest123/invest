@@ -102,6 +102,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const pendingEntNum = Number(dashboard?.cards?.pending_entitlements ?? 0);
   const totalEntNum = Number(dashboard?.cards?.total_entitled ?? 0);
   const totalPaidNum = Number(dashboard?.cards?.total_paid ?? 0);
+  const totalReinvestedNum = Number(dashboard?.cards?.total_reinvested ?? 0);
+  const partnerDebtsNum = Number(dashboard?.cards?.partner_debts ?? 0);
 
   const allCompanyResults: any[] = dashboard?.company_results ?? [];
   const isScopedSub = Boolean(globalSubId && globalSubId !== "all");
@@ -433,6 +435,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               {pendingEntNum > 0 ? "غير مسحوب" : "مسوّى"}
             </span>
             <span>المدفوع: {formatNumber(totalPaidNum)} د.ج</span>
+            {partnerDebtsNum > 0 && (
+              <span className="exec-pill is-neg">
+                ديون على الشركاء: {formatNumber(partnerDebtsNum)} د.ج
+              </span>
+            )}
             <button
               type="button"
               className="exec-src-btn"
@@ -441,9 +448,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   title: "الاستحقاقات القائمة",
                   value: formatDzd(pendingEntNum),
                   formula:
-                    `إجمالي المستحق (${formatDzd(totalEntNum)}) مطروحاً منه المدفوع والمعاد ضخه (${formatDzd(totalPaidNum)}).`,
+                    `صافي المستحق (الموجب + السالب: ${formatDzd(totalEntNum)}) مطروحاً منه المدفوع (${formatDzd(totalPaidNum)}) والمُعاد ضخه (${formatDzd(totalReinvestedNum)})${partnerDebtsNum > 0 ? ` — مع ديون مستقلة على الشركاء بقيمة ${formatDzd(partnerDebtsNum)}` : ""}.`,
                   tables: [
-                    "سجل الاستحقاقات السنوية المعتمدة",
+                    "سجل الاستحقاقات السنوية المعتمدة (مقاصة داخل نفس الشريك والشركة والسنة)",
                     "سجل المدفوعات وإعادة الضخ",
                   ],
                 })

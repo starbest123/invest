@@ -160,4 +160,106 @@ describe("Phase 3 Batch 2 — Distributions & Entitlements UX", () => {
     expect(within(payDialog).getByText(/مبلغ الدفعة يتجاوز المتبقي/)).toBeInTheDocument();
     expect(within(payDialog).getByRole("button", { name: "تأكيد الدفع" })).toBeDisabled();
   });
+
+  it("EntitlementsScreen shows subsidiary name, netted summary totals (pos+neg), and independent partner debt badge", () => {
+    const ents = [
+      {
+        id: 201,
+        participation_id: 1,
+        participant_name: "مصباح ياسين",
+        fiscal_year: "2025",
+        kind: "correction_diff",
+        kind_display: "فرق نسخة تصحيحية",
+        distribution_id: 1,
+        component: "money",
+        subsidiary_id: 4,
+        subsidiary_name: "5G",
+        subsidiary_is_active: true,
+        amount: "100000.00",
+        paid: "0.00",
+        reinvested: "0.00",
+        remaining: "80000.00",
+        partner_debt: "0.00",
+        deadline: "2027-01-12",
+        payments: [],
+      },
+      {
+        id: 202,
+        participation_id: 1,
+        participant_name: "مصباح ياسين",
+        fiscal_year: "2025",
+        kind: "correction_diff",
+        kind_display: "فرق نسخة تصحيحية",
+        distribution_id: 6,
+        component: "money",
+        subsidiary_id: 4,
+        subsidiary_name: "5G",
+        subsidiary_is_active: true,
+        amount: "-20000.00",
+        paid: "0.00",
+        reinvested: "0.00",
+        remaining: "0.00",
+        partner_debt: "0.00",
+        deadline: "2027-01-12",
+        payments: [],
+      },
+      {
+        id: 203,
+        participation_id: 2,
+        participant_name: "شريك مدين",
+        fiscal_year: "2025",
+        kind: "zakat_advance_settlement",
+        kind_display: "تسوية تسبيق زكاة",
+        distribution_id: null,
+        component: "",
+        subsidiary_id: 2,
+        subsidiary_name: "KDS",
+        subsidiary_is_active: true,
+        amount: "-5000.00",
+        paid: "0.00",
+        reinvested: "0.00",
+        remaining: "0.00",
+        partner_debt: "5000.00",
+        deadline: "2027-01-13",
+        payments: [],
+      },
+    ];
+
+    render(
+      <EntitlementsScreen
+        guard={makeGuard()}
+        isAdmin={true}
+        entitlements={ents}
+        choiceEntId=""
+        setChoiceEntId={vi.fn()}
+        choiceWithdraw=""
+        setChoiceWithdraw={vi.fn()}
+        choiceReinvest=""
+        setChoiceReinvest={vi.fn()}
+        clearMessages={vi.fn()}
+        token="tok"
+        setSuccessMsg={vi.fn()}
+        setEntitlements={vi.fn()}
+        setErrorMsg={vi.fn()}
+        payAmount=""
+        setPayAmount={vi.fn()}
+        payDate="2026-12-16"
+        setPayDate={vi.fn()}
+        payEntId=""
+        setPayEntId={vi.fn()}
+        reversePaymentTarget={null}
+        setReversePaymentTarget={vi.fn()}
+        reversePaymentReason=""
+        setReversePaymentReason={vi.fn()}
+      />
+    );
+
+    // Summary badges: total_entitled = 100k - 20k - 5k = 75k; remaining = 80k; debt = 5k
+    expect(screen.getByText(/إجمالي المستحق:/)).toHaveTextContent("75,000.00");
+    expect(screen.getByText(/المتبقي القابل للسحب:/)).toHaveTextContent("80,000.00");
+    expect(screen.getByText(/ديون على الشركاء:/)).toHaveTextContent("5,000.00");
+    expect(screen.getByText("KDS")).toBeInTheDocument();
+    expect(screen.getByText("مُقاصّ")).toBeInTheDocument();
+    expect(screen.getByText("دين على الشريك")).toBeInTheDocument();
+  });
 });

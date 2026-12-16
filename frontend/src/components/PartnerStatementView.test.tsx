@@ -346,4 +346,30 @@ describe("PartnerStatementView", () => {
     expect(printSpy).toHaveBeenCalledTimes(1);
     printSpy.mockRestore();
   });
+
+  it("displays independent partner debt chip with subsidiary breakdown when partner_debt > 0", () => {
+    const withDebt: PartnerStatementData = {
+      ...EFFORT_AND_MONEY_STATEMENT,
+      payments_summary: {
+        ...EFFORT_AND_MONEY_STATEMENT.payments_summary,
+        partner_debt: "20000.00",
+        subsidiary_debts: [
+          { subsidiary_id: 2, subsidiary_name: "SUB_ONE", amount: "20000.00" },
+        ],
+      },
+    };
+
+    render(
+      <PartnerStatementView
+        participants={[{ id: 1, full_name: "أحمد بن علي", kind: "effort_and_money" }]}
+        selectedParticipantId="1"
+        onSelectParticipant={vi.fn()}
+        initialStatement={withDebt}
+      />
+    );
+
+    const debtChip = screen.getByText(/دين مستحق على الشريك:/);
+    expect(debtChip).toHaveTextContent("20,000.00");
+    expect(debtChip).toHaveTextContent("SUB_ONE");
+  });
 });

@@ -110,6 +110,27 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
     ? entitlements.filter((e) => String(e.distribution_id ?? "") === filterDistributionId)
     : entitlements;
 
+  const summaryTotalEntitled = visibleEntitlements.reduce(
+    (s, e) => s + Number(e.amount || 0),
+    0
+  );
+  const summaryTotalPaid = visibleEntitlements.reduce(
+    (s, e) => s + Number(e.paid || 0),
+    0
+  );
+  const summaryTotalReinvested = visibleEntitlements.reduce(
+    (s, e) => s + Number(e.reinvested || 0),
+    0
+  );
+  const summaryTotalRemaining = visibleEntitlements.reduce(
+    (s, e) => s + Number(e.remaining || 0),
+    0
+  );
+  const summaryTotalDebts = visibleEntitlements.reduce(
+    (s, e) => s + Number(e.partner_debt || 0),
+    0
+  );
+
   const modalWNum = Number(modalWithdraw || 0);
   const modalRNum = Number(modalReinvest || 0);
   const modalChoiceRem = Number(choiceModalEnt?.remaining || 0);
@@ -172,7 +193,39 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
       )}
 
       <div className="panel entitlements-cards-panel">
-        <h3>جدول الاستحقاقات</h3>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "0.75rem",
+            marginBottom: "0.75rem",
+          }}
+        >
+          <h3 style={{ margin: 0 }}>جدول الاستحقاقات</h3>
+          {visibleEntitlements.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", fontSize: "0.85rem" }}>
+              <span className="badge badge-draft">
+                إجمالي المستحق: <bdi className="num-bidi">{formatDzd(summaryTotalEntitled)}</bdi>
+              </span>
+              <span className="badge badge-draft">
+                المدفوع: <bdi className="num-bidi">{formatDzd(summaryTotalPaid)}</bdi>
+              </span>
+              <span className="badge badge-draft">
+                المُعاد ضخه: <bdi className="num-bidi">{formatDzd(summaryTotalReinvested)}</bdi>
+              </span>
+              <span className="badge badge-approved">
+                المتبقي القابل للسحب: <bdi className="num-bidi">{formatDzd(summaryTotalRemaining)}</bdi>
+              </span>
+              {summaryTotalDebts > 0 && (
+                <span className="badge badge-incomplete">
+                  ديون على الشركاء: <bdi className="num-bidi">{formatDzd(summaryTotalDebts)}</bdi>
+                </span>
+              )}
+            </div>
+          )}
+        </div>
         <DataTable
           caption="استحقاقات الشركاء"
           loading={loading}
@@ -180,6 +233,7 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
           onRetry={onRetry}
           head={<>
               <th>الشريك</th>
+              <th>الشركة</th>
               <th>السنة</th>
               <th>المصدر</th>
               <th>النوع</th>
@@ -190,7 +244,7 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
               <th>موعد السحب</th>
               {isAdmin && <th>الإجراءات</th>}
 
-          </>} colSpan={isAdmin ? 10 : 9}>
+          </>} colSpan={isAdmin ? 11 : 10}>
             {visibleEntitlements.map((e) => {
               const daysLeft = e.deadline
                 ? Math.ceil(
@@ -199,11 +253,14 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                   )
                 : null;
               const remNum = Number(e.remaining || 0);
+              const amtNum = Number(e.amount || 0);
+              const debtNum = Number(e.partner_debt || 0);
               return (
                 <tr key={e.id}>
                   <td data-label="الشريك">
                     <strong>{e.participant_name}</strong>
                   </td>
+                  <td data-label="الشركة">{e.subsidiary_name || "—"}</td>
                   <td data-label="السنة">{e.fiscal_year}</td>
                   <td data-label="المصدر">
                     <span className={`badge ${e.component === "effort" ? "badge-submitted" : "badge-draft"}`}>
@@ -219,7 +276,13 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                   <td data-label="المدفوع"><bdi className="num-bidi">{formatDzd(e.paid)}</bdi></td>
                   <td data-label="المُعاد ضخه"><bdi className="num-bidi">{formatDzd(e.reinvested)}</bdi></td>
                   <td data-label="المتبقي">
-                    <strong><bdi className="num-bidi">{formatDzd(e.remaining)}</bdi></strong>
+                    {debtNum > 0 ? (
+                      <span className="badge badge-incomplete">
+                        دين عليه: <bdi className="num-bidi">{formatDzd(debtNum)}</bdi>
+                      </span>
+                    ) : (
+                      <strong><bdi className="num-bidi">{formatDzd(e.remaining)}</bdi></strong>
+                    )}
                   </td>
                   <td data-label="موعد السحب">
                     <div>{formatDate(e.deadline)}</div>
@@ -257,6 +320,10 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                             دفع
                           </button>
                         </div>
+                      ) : debtNum > 0 ? (
+                        <span className="badge badge-incomplete">دين على الشريك</span>
+                      ) : amtNum < 0 ? (
+                        <span className="muted">مُقاصّ</span>
                       ) : (
                         <span className="muted">مسوّى</span>
                       )}

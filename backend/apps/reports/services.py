@@ -34,7 +34,9 @@ from apps.distributions.models import (
     Payment,
 )
 from apps.distributions.services import (
+    compute_entitlement_buckets,
     compute_withdraw_deadline_for_entitlement,
+    get_entitlement_subsidiary_q,
     prefetch_withdraw_deadline_rules,
 )
 from apps.loans.models import IntercompanyLoan, LoanRepayment
@@ -131,31 +133,29 @@ def get_dashboard_summary(
         allocated_balance = get_total_allocated_balance()
         unallocated_balance = get_total_unallocated_balance()
 
-    ent_qs = Entitlement.objects.filter(amount__gt=ZERO)
+    ent_qs = Entitlement.objects.select_related(
+        "distribution_line__distribution__company_result__budget__subsidiary",
+    ).all()
     if selected_fy is not None:
         ent_qs = ent_qs.filter(fiscal_year=selected_fy)
     if selected_sub is not None:
-        ent_qs = ent_qs.filter(
-            distribution_line__distribution__company_result__budget__subsidiary=selected_sub
+        ent_qs = ent_qs.filter(get_entitlement_subsidiary_q(selected_sub.pk))
+    all_entitlements = list(ent_qs)
+    if all_entitlements:
+        buckets, _, _, _ = compute_entitlement_buckets(all_entitlements)
+        total_entitled = round_money(sum((b.net_entitled for b in buckets.values()), ZERO))
+        total_paid = round_money(sum((b.total_paid for b in buckets.values()), ZERO))
+        total_reinvested = round_money(sum((b.total_reinvested for b in buckets.values()), ZERO))
+        total_pending_entitlements = round_money(
+            sum((b.payable_remaining for b in buckets.values()), ZERO)
         )
-    pos_entitlements = list(ent_qs)
-    total_entitled = round_money(sum((e.amount for e in pos_entitlements), ZERO))
-    if pos_entitlements:
-        ent_ids = [e.pk for e in pos_entitlements]
-        total_paid = round_money(
-            Payment.objects.filter(entitlement_id__in=ent_ids).aggregate(s=Sum("amount"))["s"]
-            or ZERO
-        )
-        total_reinvested = round_money(
-            EntitlementChoice.objects.filter(entitlement_id__in=ent_ids).aggregate(
-                s=Sum("reinvest_amount")
-            )["s"]
-            or ZERO
-        )
-        total_pending_entitlements = round_money(total_entitled - total_paid - total_reinvested)
+        total_partner_debts = round_money(sum((b.partner_debt for b in buckets.values()), ZERO))
     else:
+        total_entitled = ZERO
         total_paid = ZERO
+        total_reinvested = ZERO
         total_pending_entitlements = ZERO
+        total_partner_debts = ZERO
 
     cr_qs = CompanyResult.objects.select_related(
         "budget__subsidiary", "budget__fiscal_year"
@@ -226,6 +226,10 @@ def get_dashboard_summary(
         alerts.append(
             f"توجد استحقاقات معلقة بقيمة {total_pending_entitlements:,.2f} د.ج لم تُسحب ولم يُعَد ضخها بعد."
         )
+    if total_partner_debts > ZERO:
+        alerts.append(
+            f"توجد ديون مستحقة على شركاء بقيمة {total_partner_debts:,.2f} د.ج ناتجة عن فروقات تصحيح أو تسويات زكاة غير مغطاة."
+        )
 
     if unallocated_balance > ZERO:
         alerts.append(
@@ -290,7 +294,9 @@ def get_dashboard_summary(
             "unallocated_balance": str(unallocated_balance),
             "total_entitled": str(total_entitled),
             "total_paid": str(total_paid),
+            "total_reinvested": str(total_reinvested),
             "pending_entitlements": str(total_pending_entitlements),
+            "partner_debts": str(total_partner_debts),
             "pending_approvals_count": len(pending_items),
         },
         "pending_approvals": pending_items,
@@ -622,17 +628,22 @@ def generate_report_data(
         qs = Entitlement.objects.select_related(
             "participation__person",
             "fiscal_year",
-            "distribution_line__distribution",
+            "distribution_line__distribution__company_result__budget__subsidiary",
         ).order_by("id")
         if participation_id:
             qs = qs.filter(participation_id=participation_id)
         if fiscal_year_id:
             qs = qs.filter(fiscal_year_id=fiscal_year_id)
+        if company_id:
+            qs = qs.filter(get_entitlement_subsidiary_q(company_id))
 
         ents = list(qs)
         paid_by_ent: dict[int, Decimal] = {}
         reinv_by_ent: dict[int, Decimal] = {}
         prefetched_rules = None
+        row_rem: dict[int, Decimal] = {}
+        row_debt: dict[int, Decimal] = {}
+        sub_map: dict[int, tuple[int | None, str, bool]] = {}
         if ents:
             ent_ids = [ent.pk for ent in ents]
             paid_by_ent = {
@@ -648,20 +659,29 @@ def generate_report_data(
                 .annotate(s=Sum("reinvest_amount"))
             }
             prefetched_rules = prefetch_withdraw_deadline_rules()
+            _, row_rem, row_debt, sub_map = compute_entitlement_buckets(
+                ents,
+                paid_by_ent=paid_by_ent,
+                reinv_by_ent=reinv_by_ent,
+            )
 
         rows = []
         total_ent = ZERO
         total_paid = ZERO
         total_reinv = ZERO
         total_rem = ZERO
+        total_debt = ZERO
         for ent in ents:
             paid = paid_by_ent.get(ent.pk, ZERO)
             reinv = reinv_by_ent.get(ent.pk, ZERO)
-            rem = ZERO if ent.amount <= ZERO else round_money(ent.amount - paid - reinv)
+            rem = row_rem.get(ent.pk, ZERO)
+            debt = row_debt.get(ent.pk, ZERO)
+            sub_name = sub_map.get(ent.pk, (None, "", True))[1] or "—"
             total_ent = round_money(total_ent + ent.amount)
             total_paid = round_money(total_paid + paid)
             total_reinv = round_money(total_reinv + reinv)
             total_rem = round_money(total_rem + rem)
+            total_debt = round_money(total_debt + debt)
             deadline = compute_withdraw_deadline_for_entitlement(
                 ent,
                 prefetched_rules=prefetched_rules,
@@ -670,12 +690,14 @@ def generate_report_data(
                 {
                     "id": ent.pk,
                     "participant": ent.participation.person.full_name,
+                    "subsidiary": sub_name,
                     "fiscal_year": ent.fiscal_year.label,
                     "kind": ent.get_kind_display(),
                     "amount": str(ent.amount),
                     "paid": str(paid),
                     "reinvested": str(reinv),
                     "remaining": str(rem),
+                    "partner_debt": str(debt),
                     "deadline": deadline.isoformat(),
                 }
             )
@@ -684,12 +706,14 @@ def generate_report_data(
             "title": title,
             "columns": [
                 {"key": "participant", "label": "الشريك"},
+                {"key": "subsidiary", "label": "الشركة"},
                 {"key": "fiscal_year", "label": "السنة"},
                 {"key": "kind", "label": "النوع"},
                 {"key": "amount", "label": "المستحق (د.ج)"},
                 {"key": "paid", "label": "المدفوع (د.ج)"},
                 {"key": "reinvested", "label": "المُعاد ضخه (د.ج)"},
                 {"key": "remaining", "label": "المتبقي (د.ج)"},
+                {"key": "partner_debt", "label": "دين على الشريك (د.ج)"},
                 {"key": "deadline", "label": "موعد السحب"},
             ],
             "rows": rows,
@@ -698,6 +722,7 @@ def generate_report_data(
                 "total_paid": str(total_paid),
                 "total_reinvested": str(total_reinv),
                 "total_remaining": str(total_rem),
+                "total_partner_debts": str(total_debt),
             },
         }
 
@@ -1411,7 +1436,10 @@ def get_partner_statement_data(
     total_payments = ZERO
     total_programmed_payments = ZERO
     total_reinvested = ZERO
-    total_entitled_positive = ZERO
+    total_entitled_net = ZERO
+    remaining_entitlement = ZERO
+    partner_debt = ZERO
+    subsidiary_debts: list[dict[str, Any]] = []
 
     if fy is not None:
         entitlements = list(
@@ -1430,6 +1458,10 @@ def get_partner_statement_data(
         )
         all_payments: list[tuple[Payment, Entitlement]] = []
         reversed_ids: set[int] = set()
+        paid_by_ent: dict[int, Decimal] = {}
+        reinv_by_ent: dict[int, Decimal] = {}
+        programmed_by_ent: dict[int, Decimal] = {}
+
         for ent in entitlements:
             ent_choices = list(ent.choices.all())
             ent_payments = list(ent.payments.all())
@@ -1437,9 +1469,10 @@ def get_partner_statement_data(
             ent_reinv = round_money(sum((c.reinvest_amount for c in ent_choices), ZERO))
             ent_withdraw_chosen = round_money(sum((c.withdraw_amount for c in ent_choices), ZERO))
             ent_paid = round_money(sum((p.amount for p in ent_payments), ZERO))
+            paid_by_ent[ent.pk] = ent_paid
+            reinv_by_ent[ent.pk] = ent_reinv
 
             if ent.amount > ZERO:
-                total_entitled_positive = round_money(total_entitled_positive + ent.amount)
                 if ent_choices:
                     first_choice_at = ent_choices[0].decided_at
                     paid_before = round_money(
@@ -1457,7 +1490,9 @@ def get_partner_statement_data(
                     )
                 else:
                     ent_programmed = ent_paid
-                total_programmed_payments = round_money(total_programmed_payments + ent_programmed)
+                programmed_by_ent[ent.pk] = ent_programmed
+            else:
+                programmed_by_ent[ent.pk] = ZERO
 
             total_reinvested = round_money(total_reinvested + ent_reinv)
             for pmt in ent_payments:
@@ -1465,14 +1500,44 @@ def get_partner_statement_data(
                 if pmt.reverses_id is not None:
                     reversed_ids.add(pmt.reverses_id)
 
+        buckets, _, _, sub_map = compute_entitlement_buckets(
+            entitlements,
+            paid_by_ent=paid_by_ent,
+            reinv_by_ent=reinv_by_ent,
+        )
+        total_entitled_net = round_money(sum((b.net_entitled for b in buckets.values()), ZERO))
+        remaining_entitlement = round_money(
+            sum((b.payable_remaining for b in buckets.values()), ZERO)
+        )
+        partner_debt = round_money(sum((b.partner_debt for b in buckets.values()), ZERO))
+        subsidiary_debts = [
+            {
+                "subsidiary_id": b.subsidiary_id,
+                "subsidiary_name": b.subsidiary_name,
+                "amount": str(b.partner_debt),
+            }
+            for b in buckets.values()
+            if b.partner_debt > ZERO
+        ]
+
+        # Cap programmed payments per (participation, subsidiary, fy) bucket so
+        # un-paid withdrawal choices do not exceed the bucket's net entitled minus reinvested.
+        programmed_by_bucket: dict[tuple[int, int | None, int], Decimal] = {}
+        for ent in entitlements:
+            sub_id = sub_map.get(ent.pk, (None, "", True))[0]
+            bkey = (ent.participation_id, sub_id, ent.fiscal_year_id)
+            programmed_by_bucket[bkey] = round_money(
+                programmed_by_bucket.get(bkey, ZERO) + programmed_by_ent.get(ent.pk, ZERO)
+            )
+        for bkey, b in buckets.items():
+            raw_prog = programmed_by_bucket.get(bkey, ZERO)
+            cap = max(b.total_paid, max(ZERO, round_money(b.net_entitled - b.total_reinvested)))
+            total_programmed_payments = round_money(total_programmed_payments + min(raw_prog, cap))
+
         all_payments.sort(key=lambda pair: (pair[0].paid_on, pair[0].pk))
         for pmt, ent in all_payments:
             total_payments = round_money(total_payments + pmt.amount)
-            sub_name = (
-                ent.distribution_line.distribution.company_result.budget.subsidiary.name
-                if ent.distribution_line_id is not None
-                else ""
-            )
+            sub_name = sub_map.get(ent.pk, (None, "", True))[1]
             payment_rows.append(
                 {
                     "id": pmt.pk,
@@ -1489,9 +1554,6 @@ def get_partner_statement_data(
 
     remaining_programmed_payments = round_money(
         max(ZERO, total_programmed_payments - total_payments)
-    )
-    remaining_entitlement = round_money(
-        max(ZERO, total_entitled_positive - total_payments - total_reinvested)
     )
 
     # 6. New capital = grand_total - total_programmed_payments (Zakat is NOT deducted)
@@ -1548,12 +1610,14 @@ def get_partner_statement_data(
         "zakat": zakat_payload,
         "new_capital": str(new_capital),
         "payments_summary": {
-            "total_entitled": str(total_entitled_positive),
+            "total_entitled": str(total_entitled_net),
             "total_programmed_payments": str(total_programmed_payments),
             "total_payments": str(total_payments),
             "remaining_programmed_payments": str(remaining_programmed_payments),
             "total_reinvested": str(total_reinvested),
             "remaining_entitlement": str(remaining_entitlement),
+            "partner_debt": str(partner_debt),
+            "subsidiary_debts": subsidiary_debts,
         },
         "payments": payment_rows,
     }

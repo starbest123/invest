@@ -16,7 +16,7 @@ from apps.core.exceptions import RuleNotFoundError
 from apps.core.models import FiscalYear, RuleSet
 from apps.core.services import audit, create_fiscal_year, get_rule
 from apps.distributions.models import Distribution, DistributionLine, Entitlement
-from apps.distributions.services import get_entitlement_remaining_balance
+from apps.distributions.services import get_bucket_summary
 from calc.rounding import distribute_rounded, round_money
 from calc.zakat import PartnerZakatInput, compute_group_zakat
 
@@ -852,7 +852,23 @@ def approve_fiscal_year_zakat(
                     continue
 
                 payer_sub = alloc.advance.payer_subsidiary
-                Entitlement.objects.get_or_create(
+                next_budget = Budget.objects.filter(
+                    subsidiary=payer_sub,
+                    fiscal_year=next_fy,
+                    status__in=[Budget.Status.DRAFT, Budget.Status.SUBMITTED],
+                ).first()
+
+                debt_before = ZERO
+                if next_budget is not None:
+                    bucket_before, _ = get_bucket_summary(
+                        participation_id=part.pk,
+                        subsidiary_id=payer_sub.pk,
+                        fiscal_year_id=fiscal_year.pk,
+                    )
+                    if bucket_before is not None:
+                        debt_before = bucket_before.partner_debt
+
+                _, created_settlement = Entitlement.objects.get_or_create(
                     zakat_advance_allocation_id=alloc.pk,
                     defaults={
                         "distribution_line": None,
@@ -863,34 +879,23 @@ def approve_fiscal_year_zakat(
                     },
                 )
 
-                # Check if partner has sufficient positive remaining entitlement in payer_sub
-                pos_ents = Entitlement.objects.filter(
-                    participation=part,
-                    kind=Entitlement.Kind.NORMAL,
-                    amount__gt=ZERO,
-                    distribution_line__distribution__company_result__budget__subsidiary=payer_sub,
-                )
-                available_ent = sum(
-                    (get_entitlement_remaining_balance(e) for e in pos_ents),
-                    ZERO,
-                )
-
-                next_budget = Budget.objects.filter(
-                    subsidiary=payer_sub,
-                    fiscal_year=next_fy,
-                    status__in=[Budget.Status.DRAFT, Budget.Status.SUBMITTED],
-                ).first()
-
-                if available_ent < alloc.amount and next_budget is not None:
-                    unsettled = round_money(alloc.amount - available_ent)
-                    adv_p_line = BudgetLine.objects.filter(
-                        budget=next_budget,
-                        item_id="adv_partners",
-                    ).first()
-                    if adv_p_line is not None:
-                        adv_p_line.amount = round_money(adv_p_line.amount + unsettled)
-                        adv_p_line.save(update_fields=["amount"])
-                    refresh_derived_budget_lines(next_budget)
+                if created_settlement and next_budget is not None:
+                    bucket_after, _ = get_bucket_summary(
+                        participation_id=part.pk,
+                        subsidiary_id=payer_sub.pk,
+                        fiscal_year_id=fiscal_year.pk,
+                    )
+                    debt_after = bucket_after.partner_debt if bucket_after is not None else alloc.amount
+                    unsettled = max(ZERO, round_money(debt_after - debt_before))
+                    if unsettled > ZERO:
+                        adv_p_line = BudgetLine.objects.filter(
+                            budget=next_budget,
+                            item_id="adv_partners",
+                        ).first()
+                        if adv_p_line is not None:
+                            adv_p_line.amount = round_money(adv_p_line.amount + unsettled)
+                            adv_p_line.save(update_fields=["amount"])
+                        refresh_derived_budget_lines(next_budget)
 
         # Carryover surplus to next fiscal year
         if calc_obj.carried_out > ZERO:

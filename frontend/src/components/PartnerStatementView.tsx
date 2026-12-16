@@ -79,6 +79,12 @@ export interface PartnerStatementData {
     remaining_programmed_payments?: string;
     total_reinvested: string;
     remaining_entitlement: string;
+    partner_debt?: string;
+    subsidiary_debts?: {
+      subsidiary_id: number | null;
+      subsidiary_name: string;
+      amount: string;
+    }[];
   };
   payments: PartnerStatementPayment[];
 }
@@ -147,13 +153,21 @@ function buildFallbackStatement(
   const payments: PartnerStatementPayment[] = [];
   let totalPaid = 0;
   let totalReinv = 0;
-  let totalEntPos = 0;
+  let totalEntNet = 0;
+  const bucketMap = new Map<
+    string,
+    { subId: number | null; subName: string; net: number; paid: number; reinv: number }
+  >();
   for (const e of pEnts) {
     const amt = Number(e.amount ?? 0);
-    if (amt > 0) totalEntPos += amt;
-    totalReinv += Number(e.reinvested ?? 0);
+    const reinv = Number(e.reinvested ?? 0);
+    totalEntNet += amt;
+    totalReinv += reinv;
+    let entPaid = 0;
     for (const p of e.payments ?? []) {
-      totalPaid += Number(p.amount ?? 0);
+      const pAmt = Number(p.amount ?? 0);
+      entPaid += pAmt;
+      totalPaid += pAmt;
       payments.push({
         id: p.id,
         entitlement_id: e.id,
@@ -164,6 +178,35 @@ function buildFallbackStatement(
         subsidiary_name: e.subsidiary_name || "",
         reverses_id: p.reverses_id ?? null,
         is_reversed: Boolean(p.is_reversed),
+      });
+    }
+    const subKey = `${e.subsidiary_id ?? e.subsidiary_name ?? ""}::${e.fiscal_year ?? ""}`;
+    const existing = bucketMap.get(subKey) ?? {
+      subId: e.subsidiary_id ?? null,
+      subName: e.subsidiary_name || "",
+      net: 0,
+      paid: 0,
+      reinv: 0,
+    };
+    existing.net += amt;
+    existing.paid += entPaid;
+    existing.reinv += reinv;
+    bucketMap.set(subKey, existing);
+  }
+  let remainingEntTotal = 0;
+  let partnerDebtTotal = 0;
+  const subsidiaryDebts: { subsidiary_id: number | null; subsidiary_name: string; amount: string }[] = [];
+  for (const b of bucketMap.values()) {
+    const netRem = b.net - b.paid - b.reinv;
+    if (netRem > 0) {
+      remainingEntTotal += netRem;
+    } else if (netRem < 0) {
+      const d = Math.abs(netRem);
+      partnerDebtTotal += d;
+      subsidiaryDebts.push({
+        subsidiary_id: b.subId,
+        subsidiary_name: b.subName,
+        amount: d.toFixed(2),
       });
     }
   }
@@ -210,12 +253,14 @@ function buildFallbackStatement(
     zakat: null,
     new_capital: newCapital.toFixed(2),
     payments_summary: {
-      total_entitled: totalEntPos.toFixed(2),
+      total_entitled: totalEntNet.toFixed(2),
       total_programmed_payments: totalPaid.toFixed(2),
       total_payments: totalPaid.toFixed(2),
       remaining_programmed_payments: "0.00",
       total_reinvested: totalReinv.toFixed(2),
-      remaining_entitlement: Math.max(0, totalEntPos - totalPaid - totalReinv).toFixed(2),
+      remaining_entitlement: remainingEntTotal.toFixed(2),
+      partner_debt: partnerDebtTotal.toFixed(2),
+      subsidiary_debts: subsidiaryDebts,
     },
     payments,
   };
@@ -430,6 +475,8 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
       Math.max(0, totalProgrammedNum - totalPaymentsNum),
   );
   const remainingProfitNum = Number(stmt.payments_summary.remaining_entitlement);
+  const partnerDebtNum = Number(stmt.payments_summary.partner_debt ?? 0);
+  const subsidiaryDebtsList = stmt.payments_summary.subsidiary_debts ?? [];
   const unallocatedNum = Number(stmt.capital.unallocated_capital ?? 0);
   const hasEffort = stmt.participant.has_effort;
   const hasMidyear = stmt.capital.has_midyear_movements;
@@ -628,6 +675,16 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
                   المتبقي من أرباح السنة: <strong>{formatMoney(remainingProfitNum)}</strong>
                 </span>
               ) : null}
+              {partnerDebtNum > 0 && (
+                <span className="statement-remaining-chip" style={{ color: "var(--color-danger, #b91c1c)" }}>
+                  دين مستحق على الشريك: <strong>{formatMoney(partnerDebtNum)}</strong>
+                  {subsidiaryDebtsList.length > 0
+                    ? ` (${subsidiaryDebtsList
+                        .map((d) => `${d.subsidiary_name || "فرعية"}: ${formatMoney(d.amount)}`)
+                        .join(" · ")})`
+                    : ""}
+                </span>
+              )}
             </div>
           </div>
 
