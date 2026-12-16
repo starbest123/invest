@@ -1,9 +1,11 @@
-import React, { useEffect } from "react";
+import React, { useId } from "react";
+import { useDialogA11y } from "../../hooks/useDialogA11y";
 
 export interface ConfirmDialogProps {
   open: boolean;
   title: string;
   description?: string;
+  error?: string;
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: "primary" | "warning" | "danger";
@@ -21,6 +23,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   open,
   title,
   description,
+  error = "",
   confirmLabel = "تأكيد",
   cancelLabel = "إلغاء",
   tone = "primary",
@@ -33,14 +36,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   onCancel,
   children,
 }) => {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) onCancel();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, busy, onCancel]);
+  const cardRef = useDialogA11y(open, onCancel, busy);
+  const reasonId = useId();
 
   if (!open) return null;
 
@@ -60,6 +57,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       }}
     >
       <div
+        ref={cardRef}
         className="detail-modal-card ui-confirm-card"
         role="dialog"
         aria-modal="true"
@@ -79,19 +77,23 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           </button>
         </div>
 
+        {error && (
+          <div className="alert-error modal-inline-error" role="alert">
+            {error}
+          </div>
+        )}
+
         {description && (
-          <p style={{ margin: "0.5rem 0 0.75rem", color: "var(--color-on-surface-variant)" }}>
-            {description}
-          </p>
+          <p className="ui-confirm-desc">{description}</p>
         )}
 
         {children}
 
         {requireReason && onReasonChange && (
           <div className="form-field" style={{ marginTop: "0.75rem" }}>
-            <label htmlFor="ui-confirm-reason">{reasonLabel}</label>
+            <label htmlFor={reasonId}>{reasonLabel}</label>
             <textarea
-              id="ui-confirm-reason"
+              id={reasonId}
               rows={3}
               value={reason}
               onChange={(e) => onReasonChange(e.target.value)}

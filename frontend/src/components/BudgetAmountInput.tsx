@@ -8,6 +8,7 @@ import {
 export interface BudgetAmountInputProps {
   id?: string;
   ariaLabel: string;
+  ariaDescribedBy?: string;
   value: string;
   disabled?: boolean;
   className?: string;
@@ -19,6 +20,7 @@ export interface BudgetAmountInputProps {
 export const BudgetAmountInput: React.FC<BudgetAmountInputProps> = ({
   id,
   ariaLabel,
+  ariaDescribedBy,
   value,
   disabled = false,
   className = "",
@@ -126,14 +128,15 @@ export const BudgetAmountInput: React.FC<BudgetAmountInputProps> = ({
       id={id}
       ref={inputRef}
       aria-label={ariaLabel}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={ariaDescribedBy || undefined}
       type="text"
       inputMode="decimal"
       dir="ltr"
       placeholder="0"
       disabled={disabled}
       value={displayValue}
-      className={`${className}${error ? " input-error" : ""}`.trim()}
-      style={{ textAlign: "left" }}
+      className={`budget-amount-input ${className}${error ? " input-invalid" : ""}`.trim()}
       onChange={handleChange}
       onPaste={handlePaste}
       onKeyDown={onKeyDown}

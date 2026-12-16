@@ -75,6 +75,7 @@ export const SessionExpiryDialog: React.FC<SessionExpiryDialogProps> = ({
             <input
               id="session-username"
               type="text"
+              dir="ltr"
               autoComplete="username"
               value={usernameInput}
               onChange={(event) => {
@@ -96,6 +97,7 @@ export const SessionExpiryDialog: React.FC<SessionExpiryDialogProps> = ({
               id="session-password"
               ref={passwordRef}
               type="password"
+              dir="ltr"
               autoComplete="current-password"
               value={passwordInput}
               onChange={(event) => {

@@ -44,6 +44,9 @@ export interface ParticipantsScreenProps {
   participants: any[];
   stakeholderTab: "capital" | "sweat";
   setStakeholderTab: React.Dispatch<React.SetStateAction<"capital" | "sweat">>;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
 }
 
 export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
@@ -74,13 +77,19 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
   participants,
   stakeholderTab,
   setStakeholderTab,
+  loading = false,
+  error = null,
+  onRetry,
 }) => {
   const [nameError, setNameError] = useState("");
+  const [createDrawerError, setCreateDrawerError] = useState("");
+  const [rebalanceDrawerError, setRebalanceDrawerError] = useState("");
   const [showCreateDrawer, setShowCreateDrawer] = useState(false);
   const [showRebalanceDrawer, setShowRebalanceDrawer] = useState(false);
 
   const prefillRebalanceForSub = (subId: string) => {
     setRebalanceSubId(subId);
+    setRebalanceDrawerError("");
     const activeRows: { participation_id: string; effort_ratio: string }[] = [];
     for (const p of participants) {
       for (const ea of p.effort_assignments ?? []) {
@@ -94,7 +103,7 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
     }
     if (activeRows.length > 0) {
       setRebalanceRows(activeRows);
-    } else if (rebalanceRows.length === 0) {
+    } else {
       setRebalanceRows([{ participation_id: "", effort_ratio: "1.00000000" }]);
     }
   };
@@ -106,9 +115,17 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
   const selectedRebalanceSub = subsidiaries.find((s) => String(s.id) === rebalanceSubId);
   const isRebalanceSubArchived = selectedRebalanceSub?.is_active === false;
   const hasEmptyRebalancePartner = rebalanceRows.some((r) => !r.participation_id);
+  const nonEmptyIds = rebalanceRows.map((r) => r.participation_id).filter(Boolean);
+  const hasDuplicateRebalancePartner = new Set(nonEmptyIds).size !== nonEmptyIds.length;
+  const hasInvalidRowRatio = rebalanceRows.some((r) => {
+    const n = Number(r.effort_ratio || 0);
+    return !Number.isFinite(n) || n <= 0 || n > 1;
+  });
   const effortReasons = [
     ...(isEffortSum100 ? [] : ["يجب أن يكون مجموع نسب الجهد 100.00% بالضبط."]),
     ...(hasEmptyRebalancePartner ? ["اختر شريك الجهد في كل سطر."] : []),
+    ...(hasDuplicateRebalancePartner ? ["لا يمكن تكرار نفس شريك الجهد في أكثر من سطر."] : []),
+    ...(hasInvalidRowRatio ? ["يجب أن تكون نسبة كل شريك أكبر من 0% ولا تتجاوز 100%."] : []),
     ...(rebalanceSubId ? [] : ["اختر الشركة الفرعية."]),
     ...(rebalanceDate ? [] : ["أدخل تاريخ السريان."]),
     ...(isRebalanceSubArchived ? ["الشركة مؤرشفة — ألغِ الأرشفة أولاً."] : []),
@@ -131,6 +148,7 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
               onClick={() => {
                 clearMessages();
                 setNameError("");
+                setCreateDrawerError("");
                 setShowCreateDrawer(true);
               }}
             >
@@ -222,6 +240,8 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
           open={showCreateDrawer}
           onClose={() => setShowCreateDrawer(false)}
           title="تسجيل مشارك جديد في الشركة الأم"
+          error={createDrawerError}
+          busy={guard.isBusy("participant-create")}
         >
           <div className="form-row">
             <div className="form-field">
@@ -284,9 +304,11 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
                   );
                   setSuccessMsg("تم تسجيل المشارك بنجاح.");
                   setPartName("");
+                  setCreateDrawerError("");
                   setShowCreateDrawer(false);
                   await loadCommonData(token);
                 } catch (err: any) {
+                  setCreateDrawerError(err?.message || "تعذر تسجيل المشارك.");
                   setErrorMsg(err.message);
                 }
               })
@@ -304,6 +326,8 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
           open={showRebalanceDrawer}
           onClose={() => setShowRebalanceDrawer(false)}
           title="إعادة موازنة نسب شركاء الجهد"
+          error={rebalanceDrawerError}
+          busy={guard.isBusy("effort-rebalance")}
         >
           <div className={isEffortSum100 ? "alert-info" : "alert-error"}>
             مجموع نسب شركاء الجهد الحالي: {formatRatioPercent(effortSum)}{" "}
@@ -400,6 +424,8 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
               disabled={
                 !isEffortSum100 ||
                 hasEmptyRebalancePartner ||
+                hasDuplicateRebalancePartner ||
+                hasInvalidRowRatio ||
                 !rebalanceSubId ||
                 !rebalanceDate ||
                 isRebalanceSubArchived ||
@@ -409,6 +435,7 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
               onClick={() =>
                 guard.run("effort-rebalance", async () => {
                 clearMessages();
+                setRebalanceDrawerError("");
                 try {
                   await apiFetch(
                     `/api/companies/${rebalanceSubId}/effort/`,
@@ -426,6 +453,7 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
                   setShowRebalanceDrawer(false);
                   await loadCommonData(token);
                 } catch (err: any) {
+                  setRebalanceDrawerError(err?.message || "تعذر حفظ نسب الجهد.");
                   setErrorMsg(err.message);
                 }
               })
@@ -440,9 +468,11 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
 
       {/* Tabs: Investors vs Effort Partners */}
       <div className="panel">
-        <div className="tabs-bar" role="tablist">
+        <div className="tabs-bar" role="tablist" aria-label="تصنيف المشاركين">
           <button
             type="button"
+            role="tab"
+            aria-selected={stakeholderTab === "capital"}
             className={`tab-btn ${stakeholderTab === "capital" ? "active" : ""}`}
             onClick={() => setStakeholderTab("capital")}
           >
@@ -450,6 +480,8 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={stakeholderTab === "sweat"}
             className={`tab-btn ${stakeholderTab === "sweat" ? "active" : ""}`}
             onClick={() => setStakeholderTab("sweat")}
           >
@@ -462,6 +494,9 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
           <DataTable
             caption="المشاركون بالمال"
             colSpan={5}
+            loading={loading}
+            error={error}
+            onRetry={onRetry}
             isEmpty={participants.length === 0}
             emptyMessage="لا يوجد مشاركون مسجلون بعد."
             head={
@@ -488,7 +523,7 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
                         : "شريك جهد ومال"}
                     </span>
                   </td>
-                  <td data-label="رأس المال الحالي">{formatDzd(p.current_capital ?? "0.00")}</td>
+                  <td data-label="رأس المال الحالي"><bdi className="num-bidi">{formatDzd(p.current_capital ?? "0.00")}</bdi></td>
                   <td data-label="نسبة المجمّع">{p.pool_percent ? `${p.pool_percent}%` : "0.00%"}</td>
                   <td data-label="تاريخ البداية">{formatDate(p.started_on)}</td>
                 </tr>
@@ -500,6 +535,9 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
           <DataTable
             caption="شركاء الجهد"
             colSpan={4}
+            loading={loading}
+            error={error}
+            onRetry={onRetry}
             isEmpty={participants.filter((p) => p.kind !== "money_only").length === 0}
             emptyMessage="لا يوجد شركاء جهد مسجلون بعد."
             head={

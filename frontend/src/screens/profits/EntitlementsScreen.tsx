@@ -10,6 +10,7 @@ import { BudgetAmountInput } from "../../components/BudgetAmountInput";
 import { DateField } from "../../components/DateField";
 import { formatDate } from "../../utils/format";
 import { DataTable } from "../../components/DataTable";
+import { useDialogA11y } from "../../hooks/useDialogA11y";
 
 export interface EntitlementsScreenProps {
   guard: SubmitGuard;
@@ -17,6 +18,9 @@ export interface EntitlementsScreenProps {
   entitlements: any[];
   filterDistributionId?: string | null;
   onClearDistributionFilter?: () => void;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   choiceEntId: string;
   setChoiceEntId: React.Dispatch<React.SetStateAction<string>>;
   choiceWithdraw: string;
@@ -67,17 +71,40 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
   setReversePaymentReason,
   filterDistributionId = null,
   onClearDistributionFilter,
+  loading = false,
+  error = null,
+  onRetry,
 }) => {
   const [choiceModalEnt, setChoiceModalEnt] = React.useState<any | null>(null);
   const [modalWithdraw, setModalWithdraw] = React.useState("");
   const [modalReinvest, setModalReinvest] = React.useState("");
   const [modalWithdrawErr, setModalWithdrawErr] = React.useState("");
   const [modalReinvestErr, setModalReinvestErr] = React.useState("");
+  const [choiceApiErr, setChoiceApiErr] = React.useState("");
 
   const [payModalEnt, setPayModalEnt] = React.useState<any | null>(null);
   const [modalPayAmt, setModalPayAmt] = React.useState("");
   const [modalPayDate, setModalPayDate] = React.useState(payDate);
+  const [modalPayMethod, setModalPayMethod] = React.useState("تحويل بنكي");
   const [modalPayErr, setModalPayErr] = React.useState("");
+  const [payApiErr, setPayApiErr] = React.useState("");
+
+  const choiceBusy = Boolean(
+    choiceModalEnt && guard.isBusy(`entitlement-choice-${choiceModalEnt.id}`)
+  );
+  const payBusy = Boolean(
+    payModalEnt && guard.isBusy(`payment-create-${payModalEnt.id}`)
+  );
+  const choiceDialogRef = useDialogA11y(
+    Boolean(choiceModalEnt),
+    () => setChoiceModalEnt(null),
+    choiceBusy
+  );
+  const payDialogRef = useDialogA11y(
+    Boolean(payModalEnt),
+    () => setPayModalEnt(null),
+    payBusy
+  );
 
   const visibleEntitlements = filterDistributionId
     ? entitlements.filter((e) => String(e.distribution_id ?? "") === filterDistributionId)
@@ -101,6 +128,7 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
     setModalReinvest("");
     setModalWithdrawErr("");
     setModalReinvestErr("");
+    setChoiceApiErr("");
   };
 
   const openPayModal = (e: any) => {
@@ -108,7 +136,9 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
     setPayModalEnt(e);
     setModalPayAmt(String(e.remaining ?? "0"));
     setModalPayDate(payDate);
+    setModalPayMethod("تحويل بنكي");
     setModalPayErr("");
+    setPayApiErr("");
   };
 
   return (
@@ -143,7 +173,12 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
 
       <div className="panel entitlements-cards-panel">
         <h3>جدول الاستحقاقات</h3>
-        <DataTable caption="استحقاقات الشركاء" head={<>
+        <DataTable
+          caption="استحقاقات الشركاء"
+          loading={loading}
+          error={error}
+          onRetry={onRetry}
+          head={<>
               <th>الشريك</th>
               <th>السنة</th>
               <th>المصدر</th>
@@ -171,7 +206,7 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                   </td>
                   <td data-label="السنة">{e.fiscal_year}</td>
                   <td data-label="المصدر">
-                    <span className="badge badge-draft">
+                    <span className={`badge ${e.component === "effort" ? "badge-submitted" : "badge-draft"}`}>
                       {e.component === "effort"
                         ? "جهد"
                         : e.component === "money"
@@ -180,11 +215,11 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                     </span>
                   </td>
                   <td data-label="النوع">{e.kind_display}</td>
-                  <td data-label="المستحق">{formatDzd(e.amount)}</td>
-                  <td data-label="المدفوع">{formatDzd(e.paid)}</td>
-                  <td data-label="المُعاد ضخه">{formatDzd(e.reinvested)}</td>
+                  <td data-label="المستحق"><bdi className="num-bidi">{formatDzd(e.amount)}</bdi></td>
+                  <td data-label="المدفوع"><bdi className="num-bidi">{formatDzd(e.paid)}</bdi></td>
+                  <td data-label="المُعاد ضخه"><bdi className="num-bidi">{formatDzd(e.reinvested)}</bdi></td>
                   <td data-label="المتبقي">
-                    <strong>{formatDzd(e.remaining)}</strong>
+                    <strong><bdi className="num-bidi">{formatDzd(e.remaining)}</bdi></strong>
                   </td>
                   <td data-label="موعد السحب">
                     <div>{formatDate(e.deadline)}</div>
@@ -204,7 +239,7 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                     )}
                   </td>
                   {isAdmin && (
-                    <td data-label="الإجراءات">
+                    <td data-label="الإجراءات" data-export-ignore="true">
                       {remNum > 0 ? (
                         <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
                           <button
@@ -239,9 +274,10 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
         <div
           className="detail-modal-backdrop"
           role="presentation"
-          onClick={() => !guard.isBusy(`entitlement-choice-${choiceModalEnt.id}`) && setChoiceModalEnt(null)}
+          onClick={() => !choiceBusy && setChoiceModalEnt(null)}
         >
           <div
+            ref={choiceDialogRef}
             className="detail-modal-card wizard-modal-card"
             role="dialog"
             aria-modal="true"
@@ -255,16 +291,49 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                   {choiceModalEnt.component === "effort" ? "جهد" : choiceModalEnt.component === "money" ? "مال" : choiceModalEnt.kind_display})
                 </h3>
                 <div className="muted">
-                  سنة {choiceModalEnt.fiscal_year} — المتبقي: {formatDzd(choiceModalEnt.remaining)}
+                  سنة {choiceModalEnt.fiscal_year} — المتبقي: <bdi className="num-bidi">{formatDzd(choiceModalEnt.remaining)}</bdi>
                 </div>
               </div>
               <button
                 type="button"
                 className="filters-close-btn"
+                disabled={choiceBusy}
                 onClick={() => setChoiceModalEnt(null)}
                 aria-label="إغلاق"
               >
                 ✕
+              </button>
+            </div>
+            {choiceApiErr && (
+              <div className="alert-error modal-inline-error" role="alert">
+                {choiceApiErr}
+              </div>
+            )}
+            <div className="quick-choice-bar">
+              <button
+                type="button"
+                className="btn btn-secondary btn-small"
+                onClick={() => {
+                  setModalWithdraw(String(choiceModalEnt.remaining ?? "0"));
+                  setModalReinvest("0");
+                  setModalWithdrawErr("");
+                  setModalReinvestErr("");
+                }}
+              >
+                سحب كامل المتبقي
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-small"
+                disabled={choiceModalEnt.subsidiary_is_active === false}
+                onClick={() => {
+                  setModalWithdraw("0");
+                  setModalReinvest(String(choiceModalEnt.remaining ?? "0"));
+                  setModalWithdrawErr("");
+                  setModalReinvestErr("");
+                }}
+              >
+                إعادة ضخ كامل المتبقي
               </button>
             </div>
             <div className="form-row">
@@ -366,7 +435,7 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                       setChoiceModalEnt(null);
                       setEntitlements(await apiFetch("/api/entitlements/", {}, token));
                     } catch (err: any) {
-                      setErrorMsg(err.message);
+                      setChoiceApiErr(err?.message || "تعذر حفظ التوجيه.");
                     }
                   })
                 }
@@ -383,9 +452,10 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
         <div
           className="detail-modal-backdrop"
           role="presentation"
-          onClick={() => !guard.isBusy(`payment-create-${payModalEnt.id}`) && setPayModalEnt(null)}
+          onClick={() => !payBusy && setPayModalEnt(null)}
         >
           <div
+            ref={payDialogRef}
             className="detail-modal-card wizard-modal-card"
             role="dialog"
             aria-modal="true"
@@ -399,18 +469,24 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                   {payModalEnt.component === "effort" ? "جهد" : payModalEnt.component === "money" ? "مال" : payModalEnt.kind_display})
                 </h3>
                 <div className="muted">
-                  سنة {payModalEnt.fiscal_year} — المتبقي: {formatDzd(payModalEnt.remaining)}
+                  سنة {payModalEnt.fiscal_year} — المتبقي: <bdi className="num-bidi">{formatDzd(payModalEnt.remaining)}</bdi>
                 </div>
               </div>
               <button
                 type="button"
                 className="filters-close-btn"
+                disabled={payBusy}
                 onClick={() => setPayModalEnt(null)}
                 aria-label="إغلاق"
               >
                 ✕
               </button>
             </div>
+            {payApiErr && (
+              <div className="alert-error modal-inline-error" role="alert">
+                {payApiErr}
+              </div>
+            )}
             <div className="form-row">
               <div className="form-field">
                 <label htmlFor="modal-pay-amount">مبلغ الدفعة (د.ج)</label>
@@ -441,6 +517,19 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                 value={modalPayDate}
                 onChange={setModalPayDate}
               />
+              <div className="form-field">
+                <label htmlFor="modal-pay-method">طريقة الدفع</label>
+                <select
+                  id="modal-pay-method"
+                  value={modalPayMethod}
+                  onChange={(ev) => setModalPayMethod(ev.target.value)}
+                >
+                  <option value="تحويل بنكي">تحويل بنكي</option>
+                  <option value="نقداً">نقداً</option>
+                  <option value="شيك">شيك</option>
+                  <option value="مقاصة داخلية">مقاصة داخلية</option>
+                </select>
+              </div>
             </div>
             {(modalPayExceeds || (modalPayInvalidAmt && !modalPayErr)) && (
               <div className="field-error" role="alert" style={{ marginBottom: "0.75rem" }}>
@@ -481,7 +570,7 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                             entitlement_id: Number(payModalEnt.id),
                             amount: modalPayAmt,
                             paid_on: modalPayDate,
-                            method: "تحويل بنكي",
+                            method: modalPayMethod,
                           }),
                         },
                         token
@@ -490,7 +579,7 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                       setPayModalEnt(null);
                       setEntitlements(await apiFetch("/api/entitlements/", {}, token));
                     } catch (err: any) {
-                      setErrorMsg(err.message);
+                      setPayApiErr(err?.message || "تعذر تسجيل الدفعة.");
                     }
                   })
                 }
@@ -542,7 +631,12 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
 
       <div className="panel entitlements-cards-panel">
         <h3>سجل الدفعات المسددة التفصيلي</h3>
-        <DataTable caption="دفعات الاستحقاقات" head={<>
+        <DataTable
+          caption="دفعات الاستحقاقات"
+          loading={loading}
+          error={error}
+          onRetry={onRetry}
+          head={<>
               <th>الشريك</th>
               <th>السنة</th>
               <th>المبلغ</th>
@@ -551,13 +645,13 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
               <th>الحالة</th>
               {isAdmin && <th>الإجراء</th>}
 
-          </>} colSpan={7}>
-            {entitlements.flatMap((e) =>
+          </>} colSpan={isAdmin ? 7 : 6}>
+            {visibleEntitlements.flatMap((e) =>
               (e.payments || []).map((p: any) => (
                 <tr key={p.id}>
                   <td data-label="الشريك">{e.participant_name}</td>
                   <td data-label="السنة">{e.fiscal_year}</td>
-                  <td data-label="المبلغ">{formatDzd(p.amount)}</td>
+                  <td data-label="المبلغ"><bdi className="num-bidi">{formatDzd(p.amount)}</bdi></td>
                   <td data-label="تاريخ الدفع">{formatDate(p.paid_on)}</td>
                   <td data-label="الطريقة">{p.method || "—"}</td>
                   <td data-label="الحالة">
@@ -570,12 +664,12 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                     )}
                   </td>
                   {isAdmin && (
-                    <td data-label="الإجراء">
+                    <td data-label="الإجراء" data-export-ignore="true">
                       {!p.is_reversed && Number(p.amount) > 0 && (
                         <>
                           <button
                             type="button"
-                            className="btn btn-warning"
+                            className="btn btn-danger-outline btn-small"
                             disabled={e.subsidiary_is_active === false}
                             title={
                               e.subsidiary_is_active === false

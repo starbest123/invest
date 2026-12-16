@@ -31,8 +31,11 @@ import { GlobalSearchModal } from "./components/GlobalSearchModal";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { FiltersProvider } from "./context/FiltersContext";
 import { SessionExpiryDialog } from "./components/SessionExpiryDialog";
+import { ChangePasswordModal } from "./components/ChangePasswordModal";
+import { Toast } from "./components/ui/Toast";
 import { Sidebar } from "./components/layout/Sidebar";
 import { TopBar } from "./components/layout/TopBar";
+import { buildHashForRoute, parseHashRoute } from "./utils/hashRouter";
 import { LoginScreen } from "./screens/auth/LoginScreen";
 import { BudgetDetailScreen } from "./screens/budgets/BudgetDetailScreen";
 import { BudgetsScreen } from "./screens/budgets/BudgetsScreen";
@@ -85,7 +88,13 @@ export const App: React.FC<{
   initialUser?: AuthUser | null;
   initialToken?: string | null;
   initialScreen?: ScreenKey;
-}> = ({ initialUser = null, initialToken = null, initialScreen = "S02" }) => {
+}> = ({ initialUser = null, initialToken = null, initialScreen }) => {
+  const hashRoutingEnabled = initialScreen === undefined;
+  const initialHashRoute = React.useMemo(
+    () => (hashRoutingEnabled ? parseHashRoute(window.location.hash) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
   const [user, setUser] = useState<AuthUser | null>(initialUser);
   const userRef = useRef<AuthUser | null>(initialUser);
   useEffect(() => {
@@ -95,13 +104,25 @@ export const App: React.FC<{
   // D3 — the session may end while a long form is open: the page stays mounted
   // and a sign-in dialog is shown above it.
   const [sessionExpired, setSessionExpired] = useState<boolean>(false);
-  const [screen, setScreen] = useState<ScreenKey>(initialScreen);
+  const [screen, setScreen] = useState<ScreenKey>(
+    initialScreen ?? initialHashRoute?.screen ?? "S02"
+  );
+  const pendingHashBudgetIdRef = useRef<number | null>(
+    initialHashRoute?.budgetId ?? null
+  );
   const [errorMsg, setErrorMsg] = useState<string>("");
   // A4 — one loading flag for the data screen currently being fetched.
   const [screenLoading, setScreenLoading] = useState<boolean>(false);
+  const [screenError, setScreenError] = useState<string | null>(null);
+  const [screenReloadKey, setScreenReloadKey] = useState<number>(0);
   const [commonDataReady, setCommonDataReady] = useState<boolean>(false);
   const [successMsg, setSuccessMsg] = useState<string>("");
   const submitGuard = useSubmitGuard();
+  const retryScreen = () => {
+    setScreenError(null);
+    setErrorMsg("");
+    setScreenReloadKey((k) => k + 1);
+  };
 
   // Top Bar global filters & Maker-Checker notifications popover
   const [globalFyLabel, setGlobalFyLabel] = useState<string>("");
@@ -109,6 +130,7 @@ export const App: React.FC<{
   const [globalSubId, setGlobalSubId] = useState<string>("all");
   const [showNotifPanel, setShowNotifPanel] = useState<boolean>(false);
   const [showGlobalSearch, setShowGlobalSearch] = useState<boolean>(false);
+  const [showChangePassword, setShowChangePassword] = useState<boolean>(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -141,7 +163,12 @@ export const App: React.FC<{
   const [budgetFilterFy, setBudgetFilterFy] = useState<string>("");
   const [budgetFilterStatus, setBudgetFilterStatus] = useState<string>("");
   const [auditFilterObject, setAuditFilterObject] = useState<string>("");
+  const [auditFilterActor, setAuditFilterActor] = useState<string>("");
+  const [auditFilterDateFrom, setAuditFilterDateFrom] = useState<string>("");
+  const [auditFilterDateTo, setAuditFilterDateTo] = useState<string>("");
   const [auditPage, setAuditPage] = useState<number>(1);
+  const [auditServerTotal, setAuditServerTotal] = useState<number | undefined>(undefined);
+  const [auditObjectTypes, setAuditObjectTypes] = useState<string[] | undefined>(undefined);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [showConsistencyDetails, setShowConsistencyDetails] = useState<boolean>(false);
   const [profitsSectionTab, setProfitsSectionTab] = useState<"distributions" | "entitlements">("distributions");
@@ -539,6 +566,12 @@ export const App: React.FC<{
     setSelectedReportType("companies");
     setAuditLogs([]);
     setSelectedAuditDiff(null);
+    setAuditServerTotal(undefined);
+    setAuditObjectTypes(undefined);
+    setAuditFilterActor("");
+    setAuditFilterDateFrom("");
+    setAuditFilterDateTo("");
+    setShowChangePassword(false);
     setSettingsList([]);
     setStakeholderTab("capital");
     setCapitalActionTab("add");
@@ -711,31 +744,48 @@ export const App: React.FC<{
     return `/api/reports/${reportKey}/${qs ? `?${qs}` : ""}`;
   };
 
+  const buildGlobalFilterQuery = (opts: { includeFy?: boolean; includeCompany?: boolean } = {}) => {
+    const params = new URLSearchParams();
+    if (opts.includeFy !== false && globalFyLabel) params.set("fiscal_year", globalFyLabel);
+    if (opts.includeCompany !== false && globalSubId && globalSubId !== "all") {
+      params.set("company_id", globalSubId);
+    }
+    const qs = params.toString();
+    return qs ? `?${qs}` : "";
+  };
+
   const waitingForCommonData = screen === "S02" && !commonDataReady;
 
   useEffect(() => {
-    if (!user || sessionExpired || waitingForCommonData) return;
+    if (!user || sessionExpired || waitingForCommonData || screen === "S15") return;
     const controller = new AbortController();
     const fetchOpts: RequestInit = { signal: controller.signal };
     const fetchScreenData = async () => {
       setScreenLoading(true);
+      setScreenError(null);
       try {
         if (screen === "S02") {
-          const params = new URLSearchParams();
-          if (globalFyLabel) params.set("fiscal_year", globalFyLabel);
-          if (globalSubId && globalSubId !== "all") params.set("company_id", globalSubId);
-          const qs = params.toString();
-          setDashboard(await apiFetch(`/api/dashboard/${qs ? `?${qs}` : ""}`, fetchOpts, token));
+          const qs = buildGlobalFilterQuery();
+          const [dashData, budgetRows] = await Promise.all([
+            apiFetch(`/api/dashboard/${qs}`, fetchOpts, token),
+            apiFetch<any[]>(`/api/budgets/${qs}`, fetchOpts, token).catch(() => null),
+          ]);
+          if (controller.signal.aborted) return;
+          setDashboard(dashData);
+          if (Array.isArray(budgetRows)) {
+            setBudgets(budgetRows);
+          }
         } else if (screen === "S05") {
-          const capQs = globalFyLabel ? `?fiscal_year=${encodeURIComponent(globalFyLabel)}` : "";
+          const capQs = buildGlobalFilterQuery({ includeCompany: false });
           setCapitalOverview(await apiFetch(`/api/capital/${capQs}`, fetchOpts, token));
-          setBudgets(await apiFetch("/api/budgets/", fetchOpts, token));
+          setBudgets(await apiFetch(`/api/budgets/${buildGlobalFilterQuery()}`, fetchOpts, token));
         } else if (screen === "S06") {
-          setBudgets(await apiFetch("/api/budgets/", fetchOpts, token));
+          setBudgets(await apiFetch(`/api/budgets/${buildGlobalFilterQuery()}`, fetchOpts, token));
         } else if (screen === "S09" || screen === "S10") {
-          setDistributions(await apiFetch("/api/distributions/", fetchOpts, token));
-          setBudgets(await apiFetch("/api/budgets/", fetchOpts, token));
-          const ents = await apiFetch<any[]>("/api/entitlements/", fetchOpts, token);
+          const qs = buildGlobalFilterQuery();
+          setDistributions(await apiFetch(`/api/distributions/${qs}`, fetchOpts, token));
+          setBudgets(await apiFetch(`/api/budgets/${qs}`, fetchOpts, token));
+          const ents = await apiFetch<any[]>(`/api/entitlements/${qs}`, fetchOpts, token);
           if (controller.signal.aborted) return;
           setEntitlements(ents);
           if (ents.length > 0) {
@@ -744,17 +794,14 @@ export const App: React.FC<{
           }
           if (screen === "S10") setProfitsSectionTab("entitlements");
         } else if (screen === "S11") {
-          const lns = await apiFetch<any[]>("/api/loans/", fetchOpts, token);
+          const lns = await apiFetch<any[]>(`/api/loans/${buildGlobalFilterQuery()}`, fetchOpts, token);
           if (controller.signal.aborted) return;
           setLoans(lns);
           if (lns.length > 0) {
             setRepayLoanId((prev) => prev || String(lns[0].id));
           }
         } else if (screen === "S12") {
-          const assetsQs = globalFyLabel
-            ? `?fiscal_year=${encodeURIComponent(globalFyLabel)}`
-            : "";
-          setAssets(await apiFetch(`/api/assets/${assetsQs}`, fetchOpts, token));
+          setAssets(await apiFetch(`/api/assets/${buildGlobalFilterQuery()}`, fetchOpts, token));
         } else if (screen === "S13") {
           const [zList, bList] = await Promise.all([
             apiFetch<any[]>("/api/zakat/", fetchOpts, token),
@@ -772,13 +819,6 @@ export const App: React.FC<{
           setReportData(
             await apiFetch(buildReportQuery(selectedReportType), fetchOpts, token)
           );
-        } else if (screen === "S15") {
-          const logs = await apiFetch<any[]>("/api/audit-logs/", fetchOpts, token);
-          if (controller.signal.aborted) return;
-          setAuditLogs(logs);
-          if (logs.length > 0) {
-            setSelectedAuditDiff(logs[0]);
-          }
         } else if (screen === "S16" || screen === "S17") {
           setSettingsList(await apiFetch("/api/settings/", fetchOpts, token));
           if (isAdmin) {
@@ -788,7 +828,9 @@ export const App: React.FC<{
         }
       } catch (err: any) {
         if (controller.signal.aborted) return;
-        setErrorMsg(err.message || "تعذر تحميل بيانات الشاشة.");
+        const msg = err?.message || "تعذر تحميل بيانات الشاشة.";
+        setScreenError(msg);
+        setErrorMsg(msg);
       } finally {
         if (!controller.signal.aborted) {
           setScreenLoading(false);
@@ -799,6 +841,7 @@ export const App: React.FC<{
     return () => controller.abort();
   }, [
     screen,
+    screenReloadKey,
     user,
     token,
     sessionExpired,
@@ -812,6 +855,69 @@ export const App: React.FC<{
     repFilterFy,
     repFilterKind,
     repFilterStatus,
+  ]);
+
+  // Dedicated server-side paginated fetch for S15 Audit Log (ISS-38)
+  useEffect(() => {
+    if (!user || sessionExpired || screen !== "S15") return;
+    const controller = new AbortController();
+    const fetchOpts: RequestInit = { signal: controller.signal };
+    const loadAudit = async () => {
+      setScreenLoading(true);
+      setScreenError(null);
+      try {
+        const params = new URLSearchParams();
+        params.set("paginated", "1");
+        params.set("page", String(auditPage));
+        params.set("page_size", "25");
+        if (auditFilterSearch.trim()) params.set("search", auditFilterSearch.trim());
+        if (auditFilterObject) params.set("object_type", auditFilterObject);
+        if (auditFilterActor.trim()) params.set("actor", auditFilterActor.trim());
+        if (auditFilterDateFrom) params.set("date_from", auditFilterDateFrom);
+        if (auditFilterDateTo) params.set("date_to", auditFilterDateTo);
+
+        const resp = await apiFetch<any>(`/api/audit-logs/?${params.toString()}`, fetchOpts, token);
+        if (controller.signal.aborted) return;
+        if (Array.isArray(resp)) {
+          setAuditLogs(resp);
+          setAuditServerTotal(undefined);
+          setAuditObjectTypes(undefined);
+        } else {
+          setAuditLogs(Array.isArray(resp?.results) ? resp.results : []);
+          setAuditServerTotal(typeof resp?.count === "number" ? resp.count : undefined);
+          setAuditObjectTypes(Array.isArray(resp?.object_types) ? resp.object_types : undefined);
+        }
+        setSelectedAuditDiff(null);
+      } catch (err: any) {
+        if (controller.signal.aborted) return;
+        const msg = err?.message || "تعذر تحميل سجل التدقيق.";
+        setScreenError(msg);
+        setErrorMsg(msg);
+      } finally {
+        if (!controller.signal.aborted) {
+          setScreenLoading(false);
+        }
+      }
+    };
+    const timer = window.setTimeout(() => {
+      void loadAudit();
+    }, auditFilterSearch || auditFilterActor ? 180 : 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    screen,
+    screenReloadKey,
+    user,
+    token,
+    sessionExpired,
+    auditPage,
+    auditFilterSearch,
+    auditFilterObject,
+    auditFilterActor,
+    auditFilterDateFrom,
+    auditFilterDateTo,
   ]);
 
   const hasUnsavedBudgetChanges =
@@ -835,6 +941,62 @@ export const App: React.FC<{
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [hasUnsavedBudgetChanges]);
+
+  // Lightweight Hash URL Routing (ISS-25) — active in production and when initialScreen is omitted
+  useEffect(() => {
+    if (!hashRoutingEnabled || !user) return;
+    const targetHash = buildHashForRoute(screen, screen === "S06" ? selectedBudget?.id : null);
+    if (window.location.hash !== targetHash) {
+      window.history.replaceState(null, "", targetHash);
+    }
+  }, [hashRoutingEnabled, user, screen, selectedBudget?.id]);
+
+  useEffect(() => {
+    if (!hashRoutingEnabled || !user) return;
+    const pendingId = pendingHashBudgetIdRef.current;
+    if (pendingId && screen === "S06" && !selectedBudget) {
+      pendingHashBudgetIdRef.current = null;
+      void (async () => {
+        try {
+          const detail: any = await apiFetch(`/api/budgets/${pendingId}/`, {}, token);
+          setSelectedBudget(detail);
+          const initialLines: Record<string, string> = {};
+          for (const l of detail?.lines || []) {
+            if (!l.is_derived) {
+              initialLines[l.code] = String(l.amount ?? "0.00");
+            }
+          }
+          setBudgetDraftLines(initialLines);
+        } catch (err: any) {
+          setErrorMsg(err?.message || "تعذر فتح الميزانية المطلوبة.");
+        }
+      })();
+    }
+  }, [hashRoutingEnabled, user, screen, selectedBudget, token]);
+
+  useEffect(() => {
+    if (!hashRoutingEnabled || !user) return;
+    const onHashChange = () => {
+      const parsed = parseHashRoute(window.location.hash);
+      if (!parsed) return;
+      if (parsed.screen !== screen && !confirmLeaveUnsavedBudget()) {
+        const currentHash = buildHashForRoute(screen, screen === "S06" ? selectedBudget?.id : null);
+        window.history.replaceState(null, "", currentHash);
+        return;
+      }
+      setScreen(parsed.screen);
+      if (parsed.screen === "S06" && parsed.budgetId) {
+        if (selectedBudget?.id !== parsed.budgetId) {
+          pendingHashBudgetIdRef.current = parsed.budgetId;
+          setSelectedBudget(null);
+        }
+      } else {
+        setSelectedBudget(null);
+      }
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, [hashRoutingEnabled, user, screen, selectedBudget?.id, hasUnsavedBudgetChanges]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -998,30 +1160,72 @@ export const App: React.FC<{
           globalSubId={globalSubId}
           setGlobalSubId={setGlobalSubId}
           subsidiaries={subsidiaries}
+          showNotifPanel={showNotifPanel}
           setShowNotifPanel={setShowNotifPanel}
           pendingCount={pendingCount}
           user={user}
           isAdmin={isAdmin}
           onOpenSearch={() => setShowGlobalSearch(true)}
+          onOpenChangePassword={() => {
+            clearMessages();
+            setShowChangePassword(true);
+          }}
         />
 
         <GlobalSearchModal
           open={showGlobalSearch}
           onClose={() => setShowGlobalSearch(false)}
-          setScreen={setScreen}
+          setScreen={(next) => {
+            if (!confirmLeaveUnsavedBudget()) return;
+            clearMessages();
+            setSelectedBudget(null);
+            if (next === "S09") setProfitsSectionTab("distributions");
+            if (next === "S10") setProfitsSectionTab("entitlements");
+            setScreen(next);
+          }}
+          isAdmin={isAdmin}
           companies={companies}
           participants={participants}
           budgets={budgets}
+          onOpenStatement={(participantId?: number | string) => {
+            if (!confirmLeaveUnsavedBudget()) return;
+            clearMessages();
+            if (participantId !== undefined) {
+              setRepFilterParticipant(String(participantId));
+            }
+            setReportsHubTab("statement");
+            setScreen("S14");
+          }}
+          onOpenBudget={(budgetId) => {
+            if (!confirmLeaveUnsavedBudget()) return;
+            clearMessages();
+            setScreen("S06");
+            void openBudgetDetail(budgetId);
+          }}
         />
 
         {/* Maker-Checker Notifications Popover */}
-        <NotificationsPopover
-          showNotifPanel={showNotifPanel}
-          setShowNotifPanel={setShowNotifPanel}
-          pendingCount={pendingCount}
-          pendingApprovals={pendingApprovals}
-          setScreen={setScreen}
-        />
+        {isAdmin && (
+          <NotificationsPopover
+            showNotifPanel={showNotifPanel}
+            setShowNotifPanel={setShowNotifPanel}
+            pendingCount={pendingCount}
+            pendingApprovals={pendingApprovals}
+            setScreen={setScreen}
+            onSelectApproval={(pa) => {
+              if (!confirmLeaveUnsavedBudget()) return;
+              clearMessages();
+              if (pa.kind === "budget" && pa.id) {
+                setScreen("S06");
+                void openBudgetDetail(pa.id);
+              } else {
+                setScreen(
+                  pa.kind === "loan" ? "S11" : pa.kind === "asset" ? "S12" : "S06"
+                );
+              }
+            }}
+          />
+        )}
 
         <main className="main-content">
           {errorMsg && (
@@ -1030,8 +1234,25 @@ export const App: React.FC<{
             </div>
           )}
           {successMsg && (
-            <div className="alert-info" role="status">
-              {successMsg}
+            <Toast
+              message={successMsg}
+              tone="success"
+              onDismiss={() => setSuccessMsg("")}
+            />
+          )}
+
+          {globalSubId !== "all" && (screen === "S03" || screen === "S04" || screen === "S15" || screen === "S16" || screen === "S17") && (
+            <div className="global-scope-note" role="note">
+              <span>
+                نطاق العرض: هذه الشاشة تعرض بيانات المجموعة بالكامل بغض النظر عن فلتر الشركة المختار في الشريط العلوي.
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-small"
+                onClick={() => setGlobalSubId("all")}
+              >
+                عرض كل الشركات
+              </button>
             </div>
           )}
 
@@ -1059,17 +1280,6 @@ export const App: React.FC<{
                   { key: "S04", label: "المشاركون ونسب الجهد" },
                 ],
               },
-              ...(isAdmin
-                ? [
-                    {
-                      keys: ["S16", "S17"] as ScreenKey[],
-                      tabs: [
-                        { key: "S16" as ScreenKey, label: "الإعدادات والقواعد" },
-                        { key: "S17" as ScreenKey, label: "السنوات والاستيراد والحسابات" },
-                      ],
-                    },
-                  ]
-                : []),
             ];
             const activeHub = hubGroups.find((g) => g.keys.includes(screen));
             if (!activeHub) return null;
@@ -1079,6 +1289,7 @@ export const App: React.FC<{
                   <button
                     key={tab.key}
                     type="button"
+                    aria-current={screen === tab.key ? "page" : undefined}
                     className={`btn ${screen === tab.key ? "" : "btn-secondary"}`}
                     onClick={() => {
                       if (!confirmLeaveUnsavedBudget()) return;
@@ -1096,7 +1307,7 @@ export const App: React.FC<{
             );
           })()}
 
-          <ErrorBoundary>
+          <ErrorBoundary key={screen} onRetry={retryScreen}>
           <React.Suspense
             fallback={
               <div className="panel" aria-live="polite">
@@ -1111,6 +1322,11 @@ export const App: React.FC<{
           {screen === "S02" && (
             <DashboardScreen
               loading={screenLoading}
+              error={screenError}
+              onRetry={retryScreen}
+              isAdmin={isAdmin}
+              partnerSubsidiaryIds={user.subsidiary_ids}
+              parentCompanyName={parentCompany?.name}
               globalFyLabel={globalFyLabel}
               globalSubId={globalSubId}
               dashboard={dashboard}
@@ -1130,6 +1346,9 @@ export const App: React.FC<{
           {screen === "S03" && (
             <CompaniesScreen
               guard={submitGuard}
+              loading={screenLoading}
+              error={screenError}
+              onRetry={retryScreen}
               parentCompany={parentCompany}
               participants={participants}
               isAdmin={isAdmin}
@@ -1168,6 +1387,9 @@ export const App: React.FC<{
           {screen === "S04" && (
             <ParticipantsScreen
               guard={submitGuard}
+              loading={screenLoading}
+              error={screenError}
+              onRetry={retryScreen}
               subsidiaries={activeSubsidiaries}
               isAdmin={isAdmin}
               partName={partName}
@@ -1203,6 +1425,9 @@ export const App: React.FC<{
           {screen === "S05" && (
             <CapitalScreen
               guard={submitGuard}
+              loading={screenLoading}
+              error={screenError}
+              onRetry={retryScreen}
               isAdmin={isAdmin}
               capitalActionTab={capitalActionTab}
               setCapitalActionTab={switchCapitalActionTab}
@@ -1280,6 +1505,10 @@ export const App: React.FC<{
               {!selectedBudget ? (
                 <BudgetsScreen
                   loading={screenLoading}
+                  error={screenError}
+                  onRetry={retryScreen}
+                  isAdmin={isAdmin}
+                  allowedSubsidiaryIds={user.subsidiary_ids}
                   guard={submitGuard}
                   newBudgetSubId={newBudgetSubId}
                   setNewBudgetSubId={setNewBudgetSubId}
@@ -1317,6 +1546,7 @@ export const App: React.FC<{
                   setDashboard={setDashboard}
                   setBudgets={setBudgets}
                   isAdmin={isAdmin}
+                  allowedSubsidiaryIds={user.subsidiary_ids}
                   showCorrectionDialog={showCorrectionDialog}
                   setShowCorrectionDialog={setShowCorrectionDialog}
                   correctionReason={correctionReason}
@@ -1328,6 +1558,7 @@ export const App: React.FC<{
                     if (!confirmLeaveUnsavedBudget()) return;
                     clearMessages();
                     setSelectedBudget(null);
+                    setProfitsSectionTab("distributions");
                     setScreen("S09");
                   }}
                 />
@@ -1341,6 +1572,9 @@ export const App: React.FC<{
           {(screen === "S09" || screen === "S10") && profitsSectionTab === "distributions" && (
             <DistributionsScreen
               guard={submitGuard}
+              loading={screenLoading}
+              error={screenError}
+              onRetry={retryScreen}
               pnlTab={pnlTab}
               setPnlTab={setPnlTab}
               isAdmin={isAdmin}
@@ -1357,7 +1591,9 @@ export const App: React.FC<{
               onOpenEntitlements={(distributionId) => {
                 setEntitlementFilterDistId(String(distributionId));
                 setProfitsSectionTab("entitlements");
+                setScreen("S10");
               }}
+              onOpenCapital={() => setScreen("S05")}
             />
           )}
 
@@ -1367,6 +1603,9 @@ export const App: React.FC<{
           {(screen === "S09" || screen === "S10") && profitsSectionTab === "entitlements" && (
             <EntitlementsScreen
               guard={submitGuard}
+              loading={screenLoading}
+              error={screenError}
+              onRetry={retryScreen}
               isAdmin={isAdmin}
               entitlements={entitlements}
               filterDistributionId={entitlementFilterDistId}
@@ -1401,6 +1640,10 @@ export const App: React.FC<{
           {screen === "S11" && (
             <LoansScreen
               guard={submitGuard}
+              loading={screenLoading}
+              error={screenError}
+              onRetry={retryScreen}
+              allowedSubsidiaryIds={user.subsidiary_ids}
               interCompanyTab={interCompanyTab}
               setInterCompanyTab={setInterCompanyTab}
               isAdmin={isAdmin}
@@ -1447,6 +1690,10 @@ export const App: React.FC<{
           {screen === "S12" && (
             <AssetsScreen
               guard={submitGuard}
+              loading={screenLoading}
+              error={screenError}
+              onRetry={retryScreen}
+              allowedSubsidiaryIds={user.subsidiary_ids}
               assets={assets}
               setAssets={setAssets}
               assetSubId={assetSubId}
@@ -1480,6 +1727,9 @@ export const App: React.FC<{
           {screen === "S13" && (
             <ZakatScreen
               guard={submitGuard}
+              loading={screenLoading}
+              error={screenError}
+              onRetry={retryScreen}
               isAdmin={isAdmin}
               token={token}
               fiscalYears={fiscalYears}
@@ -1547,6 +1797,9 @@ export const App: React.FC<{
 
           {screen === "S14" && (
             <ReportsScreen
+              loading={screenLoading}
+              error={screenError}
+              onRetry={retryScreen}
               buildReportQuery={buildReportQuery}
               selectedReportType={selectedReportType}
               setSelectedReportType={setSelectedReportType}
@@ -1578,11 +1831,37 @@ export const App: React.FC<{
           =================================================================== */}
           {screen === "S15" && (
             <AuditLogScreen
+              loading={screenLoading}
+              error={screenError}
+              onRetry={retryScreen}
               auditFilterSearch={auditFilterSearch}
-              setAuditFilterSearch={setAuditFilterSearch}
+              setAuditFilterSearch={(v) => {
+                setAuditFilterSearch(v);
+                setAuditPage(1);
+              }}
               auditFilterObject={auditFilterObject}
-              setAuditFilterObject={setAuditFilterObject}
+              setAuditFilterObject={(v) => {
+                setAuditFilterObject(v);
+                setAuditPage(1);
+              }}
+              auditFilterActor={auditFilterActor}
+              setAuditFilterActor={(v) => {
+                setAuditFilterActor(v);
+                setAuditPage(1);
+              }}
+              auditFilterDateFrom={auditFilterDateFrom}
+              setAuditFilterDateFrom={(v) => {
+                setAuditFilterDateFrom(v);
+                setAuditPage(1);
+              }}
+              auditFilterDateTo={auditFilterDateTo}
+              setAuditFilterDateTo={(v) => {
+                setAuditFilterDateTo(v);
+                setAuditPage(1);
+              }}
               auditLogs={auditLogs}
+              serverTotalCount={auditServerTotal}
+              serverObjectTypes={auditObjectTypes}
               selectedAuditDiff={selectedAuditDiff}
               setSelectedAuditDiff={setSelectedAuditDiff}
               auditPage={auditPage}
@@ -1593,10 +1872,23 @@ export const App: React.FC<{
           {/* ===================================================================
               S16 + S17 + P3-03. إدارة النظام (الإعدادات + السنوات والاستيراد + حسابات شركاء الجهد)
           =================================================================== */}
+          {(screen === "S16" || screen === "S17") && !isAdmin && (
+            <div className="screen-error-panel" role="alert">
+              <div className="screen-error-title">صلاحية غير متاحة</div>
+              <p className="screen-error-desc">
+                شاشة إدارة النظام مخصصة لمدير النظام فقط.
+              </p>
+              <button type="button" className="btn btn-secondary" onClick={() => setScreen("S02")}>
+                العودة إلى لوحة المتابعة
+              </button>
+            </div>
+          )}
+
           {(screen === "S16" || screen === "S17") && isAdmin && (
-            <div className="tabs-bar" style={{ marginBottom: "1rem" }}>
+            <div className="tabs-bar" aria-label="إدارة النظام" style={{ marginBottom: "1rem" }}>
               <button
                 type="button"
+                aria-pressed={adminSectionTab === "settings"}
                 className={`tab-btn ${adminSectionTab === "settings" ? "active" : ""}`}
                 onClick={() => setAdminSectionTab("settings")}
               >
@@ -1604,6 +1896,7 @@ export const App: React.FC<{
               </button>
               <button
                 type="button"
+                aria-pressed={adminSectionTab === "years"}
                 className={`tab-btn ${adminSectionTab === "years" ? "active" : ""}`}
                 onClick={() => setAdminSectionTab("years")}
               >
@@ -1611,6 +1904,7 @@ export const App: React.FC<{
               </button>
               <button
                 type="button"
+                aria-pressed={adminSectionTab === "users"}
                 className={`tab-btn ${adminSectionTab === "users" ? "active" : ""}`}
                 onClick={() => setAdminSectionTab("users")}
               >
@@ -1618,6 +1912,7 @@ export const App: React.FC<{
               </button>
               <button
                 type="button"
+                aria-pressed={adminSectionTab === "import"}
                 className={`tab-btn ${adminSectionTab === "import" ? "active" : ""}`}
                 onClick={() => setAdminSectionTab("import")}
               >
@@ -1629,6 +1924,9 @@ export const App: React.FC<{
           {(screen === "S16" || screen === "S17") && isAdmin && adminSectionTab === "settings" && (
             <AdminSettingsScreen
               guard={submitGuard}
+              loading={screenLoading}
+              error={screenError}
+              onRetry={retryScreen}
               token={token}
               settingsList={settingsList}
               setSettingsList={setSettingsList}
@@ -1641,6 +1939,21 @@ export const App: React.FC<{
               clearMessages={clearMessages}
               setSuccessMsg={setSuccessMsg}
               setErrorMsg={setErrorMsg}
+              onSystemReset={async () => {
+                setDashboard(null);
+                setCapitalOverview(null);
+                setBudgets([]);
+                setSelectedBudget(null);
+                setDistributions([]);
+                setEntitlements([]);
+                setLoans([]);
+                setAssets([]);
+                setZakatList([]);
+                setSelectedZakatCard(null);
+                setReportData(null);
+                setAuditLogs([]);
+                await loadCommonData(token ?? getAccessToken());
+              }}
             />
           )}
 
@@ -1667,6 +1980,9 @@ export const App: React.FC<{
           {(screen === "S16" || screen === "S17") && isAdmin && adminSectionTab === "users" && (
             <AdminUsersScreen
               guard={submitGuard}
+              loading={screenLoading}
+              error={screenError}
+              onRetry={retryScreen}
               token={token}
               participants={participants}
               appUsers={appUsers}
@@ -1686,6 +2002,18 @@ export const App: React.FC<{
           </ErrorBoundary>
         </main>
       </div>
+
+      <ChangePasswordModal
+        open={showChangePassword || Boolean(user.must_change_password)}
+        mandatory={Boolean(user.must_change_password)}
+        token={token}
+        onClose={() => setShowChangePassword(false)}
+        onSuccess={() => {
+          setShowChangePassword(false);
+          setUser((prev) => (prev ? { ...prev, must_change_password: false } : prev));
+          setSuccessMsg("تم تغيير كلمة المرور بنجاح.");
+        }}
+      />
 
       {sessionExpired && (
         <SessionExpiryDialog

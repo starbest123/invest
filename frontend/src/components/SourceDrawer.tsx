@@ -1,4 +1,5 @@
 import React from "react";
+import { useDialogA11y } from "../hooks/useDialogA11y";
 
 export interface SourceInfo {
   title: string;
@@ -14,22 +15,17 @@ export interface SourceDrawerProps {
 }
 
 export const SourceDrawer: React.FC<SourceDrawerProps> = ({ source, onClose }) => {
-  React.useEffect(() => {
-    if (!source) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [source, onClose]);
+  const drawerRef = useDialogA11y(Boolean(source), onClose);
 
   if (!source) return null;
 
   return (
     <div className="source-drawer-backdrop" onClick={onClose}>
-      <aside
+      <div
+        ref={drawerRef}
         className="source-drawer"
         role="dialog"
+        aria-modal="true"
         aria-label={`مصدر الرقم: ${source.title}`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -53,19 +49,19 @@ export const SourceDrawer: React.FC<SourceDrawerProps> = ({ source, onClose }) =
             <div className="source-section-title">المعادلة والمنهجية</div>
             <p className="source-section-text">{source.formula}</p>
           </div>
-          <div className="source-section">
-            <div className="source-section-title">الجداول والحقول المرجعية</div>
-            <ul className="source-table-list">
-              {source.tables.map((tbl, idx) => (
-                <li key={idx}>
-                  <code>{tbl}</code>
-                </li>
-              ))}
-            </ul>
-          </div>
+          {source.tables.length > 0 && (
+            <div className="source-section">
+              <div className="source-section-title">السجلات المرجعية</div>
+              <ul className="source-table-list">
+                {source.tables.map((tbl, idx) => (
+                  <li key={idx}>{tbl}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           {source.note && <div className="alert-info">{source.note}</div>}
         </div>
-      </aside>
+      </div>
     </div>
   );
 };

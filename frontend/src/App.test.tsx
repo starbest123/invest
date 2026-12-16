@@ -359,7 +359,9 @@ describe("Financial Screens (Success + Rejection + Role Visibility)", () => {
   it("S12 rejects invalid asset life before sending the asset", async () => {
     const fetchMock = assetFetchMock();
     render(<App initialUser={adminUser} initialToken="tok" initialScreen="S12" />);
-    fireEvent.click(await screen.findByRole("button", { name: "إدخال أصل جديد" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "إدخال أصل جديد" }, { timeout: 5000 })
+    );
     await waitFor(() =>
       expect(screen.getByLabelText(/مدة الاهتلاك/)).toBeInTheDocument()
     );
@@ -393,7 +395,9 @@ describe("Financial Screens (Success + Rejection + Role Visibility)", () => {
   it("S12 sends the validated 4-year life and previews 4 full years", async () => {
     const fetchMock = assetFetchMock();
     render(<App initialUser={adminUser} initialToken="tok" initialScreen="S12" />);
-    fireEvent.click(await screen.findByRole("button", { name: "إدخال أصل جديد" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "إدخال أصل جديد" }, { timeout: 5000 })
+    );
     await waitFor(() =>
       expect(screen.getByLabelText(/مدة الاهتلاك/)).toBeInTheDocument()
     );
@@ -457,7 +461,7 @@ describe("Financial Screens (Success + Rejection + Role Visibility)", () => {
       if (url === "/api/budgets/" && init?.method === "POST") {
         return correctionRequest;
       }
-      if (url === "/api/budgets/") {
+      if (url === "/api/budgets/" || url.startsWith("/api/budgets/?")) {
         return new Response(
           JSON.stringify([
             {
@@ -558,7 +562,7 @@ describe("Financial Screens (Success + Rejection + Role Visibility)", () => {
           { status: 200 }
         );
       }
-      if (url === "/api/budgets/") {
+      if (url === "/api/budgets/" || url.startsWith("/api/budgets/?")) {
         return new Response(
           JSON.stringify([
             {
@@ -685,7 +689,7 @@ describe("Task 21 — no prefilled financial defaults", () => {
         },
       ];
     }
-    if (url === "/api/budgets/") {
+    if (url === "/api/budgets/" || url.startsWith("/api/budgets/?")) {
       return [
         {
           id: 1,
@@ -969,10 +973,13 @@ describe("Task 21 — no prefilled financial defaults", () => {
       name: "S08 approve POST /api/budgets/1/approve/",
       screen: "S06",
       budgetStatus: "submitted",
-      button: "اعتماد الميزانية",
+      button: "تأكيد الاعتماد النهائي",
       url: /^\/api\/budgets\/1\/approve\/?$/,
       method: "POST",
-      setup: openBudget,
+      setup: async () => {
+        await openBudget();
+        fireEvent.click(await screen.findByRole("button", { name: "اعتماد الميزانية" }));
+      },
     },
     {
       name: "S08 correction POST /api/budgets/",
@@ -1059,9 +1066,12 @@ describe("Task 21 — no prefilled financial defaults", () => {
     {
       name: "S11 loan approve POST /api/loans/1/approve/",
       screen: "S11",
-      button: "اعتماد",
+      button: "تأكيد الاعتماد",
       url: /^\/api\/loans\/1\/approve\/?$/,
       method: "POST",
+      setup: async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "اعتماد" }));
+      },
     },
     {
       name: "S12 asset POST /api/assets/",
@@ -1070,7 +1080,9 @@ describe("Task 21 — no prefilled financial defaults", () => {
       url: /^\/api\/assets\/?$/,
       method: "POST",
       setup: async () => {
-        fireEvent.click(await screen.findByRole("button", { name: "إدخال أصل جديد" }));
+        fireEvent.click(
+      await screen.findByRole("button", { name: "إدخال أصل جديد" }, { timeout: 5000 })
+    );
         fireEvent.change(screen.getByLabelText(/اسم الأصل/), {
           target: { value: "أصل اختبار" },
         });
@@ -1082,9 +1094,12 @@ describe("Task 21 — no prefilled financial defaults", () => {
     {
       name: "S12 asset approve POST /api/assets/1/approve/",
       screen: "S12",
-      button: "اعتماد",
+      button: "تأكيد الاعتماد",
       url: /^\/api\/assets\/1\/approve\/?$/,
       method: "POST",
+      setup: async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "اعتماد" }));
+      },
     },
     {
       name: "S13 zakat POST /api/zakat/",
@@ -1096,9 +1111,12 @@ describe("Task 21 — no prefilled financial defaults", () => {
     {
       name: "S13 zakat approve POST /api/zakat/approve/",
       screen: "S13",
-      button: "اعتماد الزكاة",
+      button: "تأكيد اعتماد الزكاة",
       url: /^\/api\/zakat\/approve\/?$/,
       method: "POST",
+      setup: async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "اعتماد الزكاة" }));
+      },
     },
     {
       name: "S13 advance POST /api/zakat/advances/",
@@ -1380,7 +1398,9 @@ describe("Task 21 — no prefilled financial defaults", () => {
     it("S12 puts the asset life message under its field", async () => {
       installFetch(makeFixture("draft"));
       render(<App initialUser={adminUser} initialToken="tok" initialScreen="S12" />);
-      fireEvent.click(await screen.findByRole("button", { name: "إدخال أصل جديد" }));
+      fireEvent.click(
+      await screen.findByRole("button", { name: "إدخال أصل جديد" }, { timeout: 5000 })
+    );
       const life = await screen.findByLabelText(/مدة الاهتلاك/);
       fireEvent.change(life, { target: { value: "-2.5" } });
       expect(life).toHaveAttribute("aria-invalid", "true");

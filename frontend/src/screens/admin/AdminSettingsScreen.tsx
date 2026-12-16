@@ -80,6 +80,9 @@ export interface AdminSettingsScreenProps {
   setSuccessMsg: React.Dispatch<React.SetStateAction<string>>;
   setErrorMsg: React.Dispatch<React.SetStateAction<string>>;
   onSystemReset?: () => Promise<void> | void;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
 }
 
 export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
@@ -97,6 +100,9 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
   setSuccessMsg,
   setErrorMsg,
   onSystemReset,
+  loading = false,
+  error = null,
+  onRetry,
 }) => {
   const [pctInput, setPctInput] = useState("");
   const [mdMonth, setMdMonth] = useState("1");
@@ -105,6 +111,7 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
   const [resetMode, setResetMode] = useState<"operational" | "factory">("operational");
   const [resetPreview, setResetPreview] = useState<any | null>(null);
   const [resetPreviewLoading, setResetPreviewLoading] = useState(false);
+  const [resetPreviewError, setResetPreviewError] = useState("");
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [resetPassword, setResetPassword] = useState("");
   const [resetConfirmText, setResetConfirmText] = useState("");
@@ -113,6 +120,7 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
   const loadResetPreview = async (mode: "operational" | "factory") => {
     if (!token) return;
     setResetPreviewLoading(true);
+    setResetPreviewError("");
     try {
       const data = await apiFetch(
         `/api/admin/reset/preview/?mode=${mode}`,
@@ -120,8 +128,9 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
         token
       );
       setResetPreview(data);
-    } catch {
+    } catch (err: any) {
       setResetPreview(null);
+      setResetPreviewError(err?.message || "تعذر تحميل معاينة إعادة الضبط.");
     } finally {
       setResetPreviewLoading(false);
     }
@@ -158,10 +167,26 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
     return ruleVal;
   };
 
+  const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const parsedMonth = Number(mdMonth);
+  const parsedDay = Number(mdDay);
+  const maxDayForMonth =
+    Number.isInteger(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12
+      ? DAYS_IN_MONTH[parsedMonth - 1]
+      : 31;
+
   const hasValidValue = isMonthDay
-    ? Number(mdMonth) >= 1 && Number(mdMonth) <= 12 && Number(mdDay) >= 1 && Number(mdDay) <= 31
+    ? Number.isInteger(parsedMonth) &&
+      parsedMonth >= 1 &&
+      parsedMonth <= 12 &&
+      Number.isInteger(parsedDay) &&
+      parsedDay >= 1 &&
+      parsedDay <= maxDayForMonth
     : isRate
-      ? pctInput.trim() !== "" && !Number.isNaN(Number(pctInput)) && Number(pctInput) >= 0
+      ? pctInput.trim() !== "" &&
+        !Number.isNaN(Number(pctInput)) &&
+        Number(pctInput) >= 0 &&
+        Number(pctInput) <= 100
       : isGraceDays
         ? ruleVal.trim() !== "" && Number.isInteger(Number(ruleVal)) && Number(ruleVal) >= 0
         : ruleVal.trim() !== "";
@@ -258,8 +283,10 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
               <input
                 id="rule-val"
                 type="number"
+                dir="ltr"
                 step="0.01"
                 min="0"
+                max="100"
                 placeholder="مثال: 2.6"
                 value={pctInput}
                 onChange={(e) => {
@@ -332,6 +359,9 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
         <h3>سجل إصدارات الإعدادات</h3>
         <DataTable
           caption="إصدارات قواعد الإعدادات"
+          loading={loading}
+          error={error}
+          onRetry={onRetry}
           head={
             <>
               <th>المفتاح</th>
@@ -359,12 +389,12 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
         className="panel"
         style={{
           marginTop: "1.5rem",
-          borderColor: "var(--danger, #dc2626)",
+          borderColor: "var(--color-danger)",
           borderWidth: "1px",
           borderStyle: "solid",
         }}
       >
-        <h3 style={{ color: "var(--danger, #dc2626)" }}>
+        <h3 style={{ color: "var(--color-danger)" }}>
           منطقة الخطر — إعادة ضبط بيانات النظام
         </h3>
         <p className="page-subtitle">
@@ -373,13 +403,26 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
         </p>
 
         {resetPreview && resetPreview.allowed === false && (
-          <div className="alert error" role="alert" style={{ marginBottom: "1rem" }}>
+          <div className="alert-error" role="alert" style={{ marginBottom: "1rem" }}>
             إعادة ضبط البيانات معطّلة في هذه البيئة (ALLOW_SYSTEM_RESET=false).
           </div>
         )}
 
+        {resetPreviewError && (
+          <div className="alert-error" role="alert" style={{ marginBottom: "1rem", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+            <span>{resetPreviewError}</span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-small"
+              onClick={() => void loadResetPreview(resetMode)}
+            >
+              إعادة المحاولة
+            </button>
+          </div>
+        )}
+
         <div className="form-row">
-          <div className="field">
+          <div className="form-field">
             <label htmlFor="reset-mode">نمط إعادة الضبط</label>
             <select
               id="reset-mode"
@@ -400,7 +443,7 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
 
           <button
             type="button"
-            className="btn secondary"
+            className="btn btn-secondary"
             disabled={guard.isBusy("system-backup")}
             onClick={() =>
               guard.run("system-backup", async () => {
@@ -421,11 +464,11 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
 
           <button
             type="button"
-            className="btn"
-            style={{ backgroundColor: "var(--danger, #dc2626)", color: "#fff" }}
+            className="btn btn-danger"
             disabled={
               resetPreview?.allowed === false ||
               resetPreviewLoading ||
+              Boolean(resetPreviewError) ||
               guard.isBusy("system-reset")
             }
             onClick={() => {
@@ -484,7 +527,7 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
               قبل تنفيذ المسح.
             </p>
             <div className="form-row">
-              <div className="field">
+              <div className="form-field">
                 <label htmlFor="reset-reason">سبب إعادة الضبط (للتوثيق)</label>
                 <input
                   id="reset-reason"
@@ -494,16 +537,18 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
                   placeholder="مثال: تصفير بيانات التجربة"
                 />
               </div>
-              <div className="field">
+              <div className="form-field">
                 <label htmlFor="reset-password">كلمة مرور المدير</label>
                 <input
                   id="reset-password"
                   type="password"
+                  dir="ltr"
+                  autoComplete="current-password"
                   value={resetPassword}
                   onChange={(e) => setResetPassword(e.target.value)}
                 />
               </div>
-              <div className="field">
+              <div className="form-field">
                 <label htmlFor="reset-confirm-text">
                   اكتب عبارة التأكيد: <strong>{RESET_CONFIRMATION_TEXT}</strong>
                 </label>
@@ -517,8 +562,7 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
               </div>
               <button
                 type="button"
-                className="btn"
-                style={{ backgroundColor: "var(--danger, #dc2626)", color: "#fff" }}
+                className="btn btn-danger"
                 disabled={
                   !resetReason.trim() ||
                   !resetPassword ||

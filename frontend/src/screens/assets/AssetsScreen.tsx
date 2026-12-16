@@ -5,8 +5,10 @@ import { DateField } from "../../components/DateField";
 import { DataTable } from "../../components/DataTable";
 import { BudgetAmountInput } from "../../components/BudgetAmountInput";
 import { Drawer } from "../../components/ui/Drawer";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { formatDate } from "../../utils/format";
 import { formatDzd, FieldError, StatusBadge, SubmitReason } from "../../components/SharedComponents";
+import { useDialogA11y } from "../../hooks/useDialogA11y";
 
 const ASSET_LIFE_ERROR = "مدة الاهتلاك يجب أن تكون عدداً صحيحاً لا يقل عن سنة واحدة.";
 
@@ -45,6 +47,10 @@ export interface AssetsScreenProps {
   selectedAssetSchedule: any | null;
   setSelectedAssetSchedule: React.Dispatch<React.SetStateAction<any | null>>;
   isAdmin: boolean;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  allowedSubsidiaryIds?: number[];
 }
 
 export const AssetsScreen: React.FC<AssetsScreenProps> = ({
@@ -73,6 +79,10 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
   selectedAssetSchedule,
   setSelectedAssetSchedule,
   isAdmin,
+  loading = false,
+  error = null,
+  onRetry,
+  allowedSubsidiaryIds,
 }) => {
   const [addDrawerOpen, setAddDrawerOpen] = useState(false);
   const [addMethod, setAddMethod] = useState<"depreciation" | "market_value">("depreciation");
@@ -96,6 +106,28 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
   const [valAmountError, setValAmountError] = useState("");
   const [valNote, setValNote] = useState("");
   const [valError, setValError] = useState("");
+  const [approveAssetTarget, setApproveAssetTarget] = useState<any | null>(null);
+
+  const valBusy = Boolean(valuationAsset && guard.isBusy(`asset-val-${valuationAsset.id}`));
+  const valDialogRef = useDialogA11y(
+    Boolean(valuationAsset),
+    () => setValuationAsset(null),
+    valBusy
+  );
+  const scheduleDialogRef = useDialogA11y(
+    Boolean(selectedAssetSchedule),
+    () => setSelectedAssetSchedule(null)
+  );
+
+  const creatableSubsidiaries = React.useMemo(() => {
+    const activeSubs = subsidiaries.filter((s) => s.is_active !== false);
+    if (isAdmin || !allowedSubsidiaryIds) return activeSubs;
+    return activeSubs.filter((s) => allowedSubsidiaryIds.includes(s.id));
+  }, [subsidiaries, isAdmin, allowedSubsidiaryIds]);
+
+  const effectiveAssetSubId = creatableSubsidiaries.some((s) => String(s.id) === String(assetSubId))
+    ? assetSubId
+    : (creatableSubsidiaries[0] ? String(creatableSubsidiaries[0].id) : "");
 
   const buildAssetsUrl = () =>
     globalFyLabel ? `/api/assets/?fiscal_year=${encodeURIComponent(globalFyLabel)}` : "/api/assets/";
@@ -201,6 +233,9 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             clearMessages();
             setAddMethod("depreciation");
             setAddError("");
+            setAssetNameError("");
+            setAssetValueError("");
+            setAssetLifeError("");
             setAddDrawerOpen(true);
           }}
         >
@@ -214,34 +249,62 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
       </div>
 
       {/* 3 Asset Summary KPI Cards */}
-      <div className="card-grid">
-        <div className="card">
-          <div className="card-title">إجمالي القيمة الأصلية للأصول</div>
-          <div className="card-value">
-            {formatDzd(assets.reduce((acc, a) => acc + Number(a.original_value || 0), 0))}
+      {error && assets.length === 0 ? (
+        <div className="screen-error-panel" role="alert">
+          <div className="screen-error-title">تعذر تحميل بيانات الأصول</div>
+          <p className="screen-error-desc">{error}</p>
+          {onRetry && (
+            <button type="button" className="btn btn-secondary" onClick={onRetry}>
+              إعادة المحاولة
+            </button>
+          )}
+        </div>
+      ) : loading && assets.length === 0 ? (
+        <div className="card-grid" aria-busy="true" aria-label="جارٍ تحميل ملخص الأصول">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="card skeleton-card">
+              <div className="skeleton-line skeleton-line-sm" />
+              <div className="skeleton-line skeleton-line-lg" />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="card-grid">
+          <div className="card">
+            <div className="card-title">إجمالي القيمة الأصلية للأصول</div>
+            <div className="card-value">
+              <bdi className="num-bidi">
+                {formatDzd(assets.reduce((acc, a) => acc + Number(a.original_value || 0), 0))}
+              </bdi>
+            </div>
+          </div>
+          <div className="card">
+            <div className="card-title">إجمالي الاهتلاك المتراكم</div>
+            <div className="card-value" style={{ color: "var(--color-warning)" }}>
+              <bdi className="num-bidi">
+                {formatDzd(
+                  assets.reduce((acc, a) => acc + Number(a.accumulated_depreciation || 0), 0)
+                )}
+              </bdi>
+            </div>
+          </div>
+          <div className="card card-derived">
+            <div className="card-title">🔒 القيمة الصافية الحالية (تُغذي الميزانية)</div>
+            <div className="card-value">
+              <bdi className="num-bidi">
+                {formatDzd(assets.reduce((acc, a) => acc + Number(a.net_value || 0), 0))}
+              </bdi>
+            </div>
           </div>
         </div>
-        <div className="card">
-          <div className="card-title">إجمالي الاهتلاك المتراكم</div>
-          <div className="card-value" style={{ color: "#c05621" }}>
-            {formatDzd(
-              assets.reduce((acc, a) => acc + Number(a.accumulated_depreciation || 0), 0)
-            )}
-          </div>
-        </div>
-        <div className="card card-derived">
-          <div className="card-title">🔒 القيمة الصافية الحالية (تُغذي الميزانية)</div>
-          <div className="card-value">
-            {formatDzd(assets.reduce((acc, a) => acc + Number(a.net_value || 0), 0))}
-          </div>
-        </div>
-      </div>
+      )}
 
       {/* Add Asset Drawer */}
       <Drawer
         open={addDrawerOpen}
         onClose={() => setAddDrawerOpen(false)}
         title="إدخال أصل جديد"
+        busy={guard.isBusy("asset-create")}
       >
         {addError && (
           <div className="alert-error" role="alert" style={{ marginBottom: "0.75rem" }}>
@@ -253,10 +316,10 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             <label htmlFor="asset-sub">الشركة المالكة</label>
             <select
               id="asset-sub"
-              value={assetSubId}
+              value={effectiveAssetSubId}
               onChange={(e) => setAssetSubId(e.target.value)}
             >
-              {subsidiaries.map((s) => (
+              {creatableSubsidiaries.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>
@@ -393,7 +456,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                     {
                       method: "POST",
                       body: JSON.stringify({
-                        subsidiary_id: Number(assetSubId),
+                        subsidiary_id: Number(effectiveAssetSubId),
                         category: assetCat,
                         name: assetName.trim(),
                         original_value: assetValue,
@@ -406,7 +469,10 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                   );
                   setSuccessMsg("تم إدخال الأصل بنجاح.");
                   setAssetName("");
+                  setAssetValue("");
+                  setAssetDate("");
                   setAssetNameError("");
+                  setAssetValueError("");
                   setAddError("");
                   setAddDrawerOpen(false);
                   await reloadAssets();
@@ -590,9 +656,10 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
         <div
           className="detail-modal-backdrop"
           role="presentation"
-          onClick={() => setValuationAsset(null)}
+          onClick={() => !valBusy && setValuationAsset(null)}
         >
           <div
+            ref={valDialogRef}
             className="detail-modal-card wizard-modal-card"
             role="dialog"
             aria-modal="true"
@@ -606,6 +673,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
               <button
                 type="button"
                 className="filters-close-btn"
+                disabled={valBusy}
                 onClick={() => setValuationAsset(null)}
                 aria-label="إغلاق نافذة التقييم"
               >
@@ -643,6 +711,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                   id="val-amount"
                   ariaLabel="القيمة السوقية"
                   value={valAmount}
+                  disabled={isSelectedValFyLocked || valBusy}
                   error={valAmountError}
                   onChangeCanonical={(canonical, parseErr) => {
                     if (parseErr) {
@@ -667,6 +736,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                 <input
                   id="val-note"
                   value={valNote}
+                  disabled={isSelectedValFyLocked || valBusy}
                   onChange={(e) => setValNote(e.target.value)}
                 />
               </div>
@@ -770,6 +840,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
           onClick={() => setSelectedAssetSchedule(null)}
         >
           <div
+            ref={scheduleDialogRef}
             className="detail-modal-card wizard-modal-card"
             role="dialog"
             aria-modal="true"
@@ -833,6 +904,9 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
         <DataTable
           caption="سجل الأصول"
           colSpan={10}
+          loading={loading}
+          error={error}
+          onRetry={onRetry}
           isEmpty={assets.length === 0}
           emptyMessage="لا توجد أصول مسجلة بعد."
           head={
@@ -852,7 +926,11 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
         >
           {assets.map((a) => {
             const isMarket = a.valuation_method === "market_value";
-            const canEdit = isAdmin || !a.is_approved;
+            const hasSubAccess =
+              isAdmin ||
+              !allowedSubsidiaryIds ||
+              allowedSubsidiaryIds.includes(a.subsidiary_id);
+            const canEdit = isAdmin || (hasSubAccess && !a.is_approved);
             return (
               <tr key={a.id}>
                 <td data-label="الشركة المالكة">{a.subsidiary_name}</td>
@@ -860,7 +938,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                   <strong>{a.name}</strong>
                 </td>
                 <td data-label="التصنيف">{a.category}</td>
-                <td data-label="القيمة الأصلية">{formatDzd(a.original_value)}</td>
+                <td data-label="القيمة الأصلية"><bdi className="num-bidi">{formatDzd(a.original_value)}</bdi></td>
                 <td data-label="تاريخ الشراء">{formatDate(a.acquired_on)}</td>
                 <td data-label="التقييم / السنوات">
                   {isMarket ? (
@@ -873,16 +951,16 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                   {isMarket && Number(a.year_depreciation || 0) === 0 ? (
                     <span className="muted">—</span>
                   ) : (
-                    formatDzd(a.year_depreciation ?? "0.00")
+                    <bdi className="num-bidi">{formatDzd(a.year_depreciation ?? "0.00")}</bdi>
                   )}
                 </td>
                 <td data-label="القيمة الصافية">
-                  <strong>{formatDzd(a.net_value ?? a.original_value)}</strong>
+                  <strong><bdi className="num-bidi">{formatDzd(a.net_value ?? a.original_value)}</bdi></strong>
                   {isMarket && a.needs_valuation && !a.is_year_locked && (
                     <div
                       style={{
                         fontSize: "0.74rem",
-                        color: "#c05621",
+                        color: "var(--color-warning)",
                         marginTop: "0.15rem",
                       }}
                     >
@@ -893,18 +971,20 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                 <td data-label="الحالة">
                   <StatusBadge status={a.is_approved ? "approved" : "draft"} />
                 </td>
-                <td data-label="الإجراءات">
+                <td data-label="الإجراءات" data-export-ignore="true">
                   <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
                     {isMarket ? (
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        style={{ padding: "0.2rem 0.55rem", fontSize: "0.76rem" }}
-                        disabled={a.subsidiary_is_active === false}
-                        onClick={() => openValuationModal(a)}
-                      >
-                        تقييم السنة
-                      </button>
+                      hasSubAccess && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ padding: "0.2rem 0.55rem", fontSize: "0.76rem" }}
+                          disabled={a.subsidiary_is_active === false}
+                          onClick={() => openValuationModal(a)}
+                        >
+                          تقييم السنة
+                        </button>
+                      )
                     ) : (
                       (a.schedule ?? []).length > 0 && (
                         <button
@@ -948,22 +1028,10 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                               ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
                               : undefined
                           }
-                          onClick={() =>
-                            guard.run(`asset-approve-${a.id}`, async () => {
-                              clearMessages();
-                              try {
-                                await apiFetch(
-                                  `/api/assets/${a.id}/approve/`,
-                                  { method: "POST", body: JSON.stringify({}) },
-                                  token
-                                );
-                                setSuccessMsg("تم اعتماد الأصل الثابت بنجاح.");
-                                await reloadAssets();
-                              } catch (err: any) {
-                                setErrorMsg(err.message);
-                              }
-                            })
-                          }
+                          onClick={() => {
+                            clearMessages();
+                            setApproveAssetTarget(a);
+                          }}
                         >
                           اعتماد
                         </button>
@@ -984,6 +1052,38 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
           })}
         </DataTable>
       </div>
+      <ConfirmDialog
+        open={Boolean(approveAssetTarget)}
+        title="تأكيد اعتماد الأصل الثابت"
+        description={
+          approveAssetTarget
+            ? `هل تريد اعتماد الأصل «${approveAssetTarget.name}» التابع لشركة «${approveAssetTarget.subsidiary_name}» بقيمة أصلية ${formatDzd(approveAssetTarget.original_value)}؟ سيُدرج الأصل تلقائياً ضمن بنود الاستثمارات في الميزانية.`
+            : ""
+        }
+        confirmLabel="تأكيد الاعتماد"
+        tone="warning"
+        busy={Boolean(approveAssetTarget && guard.isBusy(`asset-approve-${approveAssetTarget.id}`))}
+        onCancel={() => setApproveAssetTarget(null)}
+        onConfirm={() => {
+          if (!approveAssetTarget) return;
+          const targetId = approveAssetTarget.id;
+          void guard.run(`asset-approve-${targetId}`, async () => {
+            clearMessages();
+            try {
+              await apiFetch(
+                `/api/assets/${targetId}/approve/`,
+                { method: "POST", body: JSON.stringify({}) },
+                token
+              );
+              setApproveAssetTarget(null);
+              setSuccessMsg("تم اعتماد الأصل الثابت بنجاح.");
+              await reloadAssets();
+            } catch (err: any) {
+              setErrorMsg(err.message);
+            }
+          });
+        }}
+      />
     </div>
   );
 };

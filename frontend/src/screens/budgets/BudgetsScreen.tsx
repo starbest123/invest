@@ -25,6 +25,10 @@ export interface BudgetsScreenProps {
   setBudgetFilterStatus: React.Dispatch<React.SetStateAction<string>>;
   budgets: any[];
   loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  isAdmin?: boolean;
+  allowedSubsidiaryIds?: number[];
 }
 
 export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
@@ -48,8 +52,33 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
   setBudgetFilterStatus,
   budgets,
   loading = false,
+  error = null,
+  onRetry,
+  isAdmin = true,
+  allowedSubsidiaryIds,
 }) => {
-  const missingIds = !Number(newBudgetSubId) || !Number(newBudgetFyId);
+  const creatableSubsidiaries = React.useMemo(() => {
+    const activeSubs = subsidiaries.filter((s) => s.is_active !== false);
+    if (isAdmin || !allowedSubsidiaryIds) return activeSubs;
+    return activeSubs.filter((s) => allowedSubsidiaryIds.includes(s.id));
+  }, [subsidiaries, isAdmin, allowedSubsidiaryIds]);
+
+  const effectiveSubId = creatableSubsidiaries.some((s) => String(s.id) === String(newBudgetSubId))
+    ? newBudgetSubId
+    : (creatableSubsidiaries[0] ? String(creatableSubsidiaries[0].id) : "");
+
+  const filteredBudgets = React.useMemo(
+    () =>
+      budgets.filter(
+        (b) =>
+          (!budgetFilterSubId || String(b.subsidiary_id) === budgetFilterSubId) &&
+          (!budgetFilterFy || String(b.fiscal_year) === budgetFilterFy) &&
+          (!budgetFilterStatus || b.status === budgetFilterStatus)
+      ),
+    [budgets, budgetFilterSubId, budgetFilterFy, budgetFilterStatus]
+  );
+
+  const missingIds = !Number(effectiveSubId) || !Number(newBudgetFyId);
   return (
     <>
       <div className="panel">
@@ -59,14 +88,19 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
             <label htmlFor="new-b-sub">الشركة الفرعية</label>
             <select
               id="new-b-sub"
-              value={newBudgetSubId}
+              value={effectiveSubId}
+              disabled={loading || creatableSubsidiaries.length === 0}
               onChange={(e) => setNewBudgetSubId(e.target.value)}
             >
-              {subsidiaries.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
+              {creatableSubsidiaries.length === 0 ? (
+                <option value="">لا توجد شركات فرعية متاحة</option>
+              ) : (
+                creatableSubsidiaries.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))
+              )}
             </select>
           </div>
           <div className="form-field">
@@ -74,6 +108,7 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
             <select
               id="new-b-fy"
               value={newBudgetFyId}
+              disabled={loading || fiscalYears.length === 0}
               onChange={(e) => setNewBudgetFyId(e.target.value)}
             >
               {fiscalYears.map((fy) => (
@@ -86,7 +121,7 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
           <button
             type="button"
             className="btn"
-            disabled={missingIds || guard.isBusy("budget-create")}
+            disabled={loading || Boolean(error) || missingIds || guard.isBusy("budget-create")}
             aria-describedby="budget-create-reason"
             onClick={() =>
               guard.run("budget-create", async () => {
@@ -101,7 +136,7 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
                   {
                     method: "POST",
                     body: JSON.stringify({
-                      subsidiary_id: Number(newBudgetSubId),
+                      subsidiary_id: Number(effectiveSubId),
                       fiscal_year_id: Number(newBudgetFyId),
                     }),
                   },
@@ -115,7 +150,7 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
               })
             }
           >
-            ميزانية جديدة
+            {guard.isBusy("budget-create") ? "جارٍ الإنشاء…" : "ميزانية جديدة"}
           </button>
         </div>
         <SubmitReason
@@ -176,14 +211,9 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
           caption="الميزانيات الختامية"
           colSpan={6}
           loading={loading}
-          isEmpty={
-            budgets.filter(
-              (b) =>
-                (!budgetFilterSubId || String(b.subsidiary_id) === budgetFilterSubId) &&
-                (!budgetFilterFy || String(b.fiscal_year) === budgetFilterFy) &&
-                (!budgetFilterStatus || b.status === budgetFilterStatus)
-            ).length === 0
-          }
+          error={error}
+          onRetry={onRetry}
+          isEmpty={filteredBudgets.length === 0}
           emptyMessage="لا توجد ميزانيات مطابقة للفلاتر المحددة."
           head={
             <>
@@ -196,14 +226,7 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
             </>
           }
         >
-            {budgets
-              .filter(
-                (b) =>
-                  (!budgetFilterSubId || String(b.subsidiary_id) === budgetFilterSubId) &&
-                  (!budgetFilterFy || String(b.fiscal_year) === budgetFilterFy) &&
-                  (!budgetFilterStatus || b.status === budgetFilterStatus)
-              )
-              .map((b) => (
+            {filteredBudgets.map((b) => (
               <tr key={b.id}>
                 <td>
                   <strong>{b.subsidiary_name}</strong>
@@ -214,7 +237,7 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
                 <td>
                   <StatusBadge status={b.status} />
                 </td>
-                <td>
+                <td data-export-ignore="true">
                   <button
                     type="button"
                     className="btn btn-secondary"

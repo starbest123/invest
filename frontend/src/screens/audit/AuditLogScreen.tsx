@@ -7,17 +7,30 @@ import {
 import { formatDate, formatDateTime } from "../../utils/format";
 import { DataTable } from "../../components/DataTable";
 import { AuditValueView } from "../../components/AuditValueView";
+import { DateField } from "../../components/DateField";
+import { useDialogA11y } from "../../hooks/useDialogA11y";
 
 export interface AuditLogScreenProps {
   auditFilterSearch: string;
   setAuditFilterSearch: React.Dispatch<React.SetStateAction<string>>;
   auditFilterObject: string;
   setAuditFilterObject: React.Dispatch<React.SetStateAction<string>>;
+  auditFilterActor?: string;
+  setAuditFilterActor?: React.Dispatch<React.SetStateAction<string>>;
+  auditFilterDateFrom?: string;
+  setAuditFilterDateFrom?: React.Dispatch<React.SetStateAction<string>>;
+  auditFilterDateTo?: string;
+  setAuditFilterDateTo?: React.Dispatch<React.SetStateAction<string>>;
   auditLogs: any[];
+  serverTotalCount?: number | null;
+  serverObjectTypes?: string[];
   selectedAuditDiff: any | null;
   setSelectedAuditDiff: React.Dispatch<React.SetStateAction<any | null>>;
   auditPage: number;
   setAuditPage: React.Dispatch<React.SetStateAction<number>>;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
 }
 
 export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({
@@ -25,19 +38,45 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({
   setAuditFilterSearch,
   auditFilterObject,
   setAuditFilterObject,
+  auditFilterActor,
+  setAuditFilterActor,
+  auditFilterDateFrom,
+  setAuditFilterDateFrom,
+  auditFilterDateTo,
+  setAuditFilterDateTo,
   auditLogs,
+  serverTotalCount = null,
+  serverObjectTypes,
   selectedAuditDiff,
   setSelectedAuditDiff,
   auditPage,
   setAuditPage,
+  loading = false,
+  error = null,
+  onRetry,
 }) => {
+  const diffDialogRef = useDialogA11y(
+    Boolean(selectedAuditDiff),
+    () => setSelectedAuditDiff(null)
+  );
   const pageSize = 25;
-  const visibleLogs = auditLogs.filter((log) => {
-    if (auditFilterObject && log.object_type !== auditFilterObject) return false;
-    if (!auditFilterSearch.trim()) return true;
-    const q = auditFilterSearch.trim().toLowerCase();
-    return auditSearchHaystack(log).includes(q);
-  });
+  const isServerPaged = serverTotalCount !== null && serverTotalCount !== undefined;
+  const visibleLogs = isServerPaged
+    ? auditLogs
+    : auditLogs.filter((log) => {
+        if (auditFilterObject && log.object_type !== auditFilterObject) return false;
+        if (!auditFilterSearch.trim()) return true;
+        const q = auditFilterSearch.trim().toLowerCase();
+        return auditSearchHaystack(log).includes(q);
+      });
+  const totalCount = isServerPaged ? serverTotalCount : visibleLogs.length;
+  const pagedLogs = isServerPaged
+    ? visibleLogs
+    : visibleLogs.slice((auditPage - 1) * pageSize, auditPage * pageSize);
+  const availableObjectTypes =
+    serverObjectTypes && serverObjectTypes.length > 0
+      ? serverObjectTypes
+      : Array.from(new Set(auditLogs.map((l) => l.object_type)));
 
   return (
             <div>
@@ -76,14 +115,52 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({
                       }}
                     >
                       <option value="">الكل</option>
-                      {Array.from(new Set(auditLogs.map((l) => l.object_type))).map((ot) => (
+                      {availableObjectTypes.map((ot) => (
                         <option key={ot} value={ot}>
                           {translateObjectType(ot)}
                         </option>
                       ))}
                     </select>
                   </div>
+                  {setAuditFilterDateFrom && (
+                    <DateField
+                      id="audit-date-from"
+                      label="من تاريخ"
+                      value={auditFilterDateFrom ?? ""}
+                      onChange={(val) => {
+                        setAuditFilterDateFrom(val);
+                        setAuditPage(1);
+                      }}
+                    />
+                  )}
+                  {setAuditFilterDateTo && (
+                    <DateField
+                      id="audit-date-to"
+                      label="إلى تاريخ"
+                      value={auditFilterDateTo ?? ""}
+                      onChange={(val) => {
+                        setAuditFilterDateTo(val);
+                        setAuditPage(1);
+                      }}
+                    />
+                  )}
                 </div>
+                {setAuditFilterActor && (
+                  <div className="form-row" style={{ marginTop: "0.5rem", marginBottom: 0 }}>
+                    <div className="form-field">
+                      <label htmlFor="audit-actor">فلتر الفاعل (اسم المستخدم)</label>
+                      <input
+                        id="audit-actor"
+                        value={auditFilterActor ?? ""}
+                        onChange={(e) => {
+                          setAuditFilterActor(e.target.value);
+                          setAuditPage(1);
+                        }}
+                        placeholder="مثال: admin"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Side-by-Side Diff Viewer Modal */}
@@ -94,6 +171,7 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({
                   onClick={() => setSelectedAuditDiff(null)}
                 >
                   <div
+                    ref={diffDialogRef}
                     className="detail-modal-card"
                     role="dialog"
                     aria-modal="true"
@@ -173,8 +251,11 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({
                 <DataTable
                   caption="سجل العمليات الموثّقة"
                   colSpan={8}
+                  loading={loading}
+                  error={error}
+                  onRetry={onRetry}
                   searchable={false}
-                  isEmpty={visibleLogs.length === 0}
+                  isEmpty={pagedLogs.length === 0}
                   emptyMessage="لا توجد عمليات مطابقة للفلاتر المحددة."
                   head={
                     <>
@@ -189,14 +270,9 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({
                     </>
                   }
                 >
-                    {(() => {
-                      const paged = visibleLogs.slice(
-                        (auditPage - 1) * pageSize,
-                        auditPage * pageSize
-                      );
-                      return paged.map((log) => (
+                    {pagedLogs.map((log) => (
                         <tr key={log.id}>
-                          <td data-label="التوقيت">{log.at?.slice(0, 19)}</td>
+                          <td data-label="التوقيت">{formatDateTime(log.at)}</td>
                           <td data-label="الفاعل">
                             <strong>{log.actor}</strong>
                           </td>
@@ -209,7 +285,7 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({
                           <td data-label="السبب">{log.reason}</td>
                           <td data-label="مرجع القرار">{log.decision_ref || "—"}</td>
                           <td data-label="تاريخ السريان">{formatDate(log.effective_on)}</td>
-                          <td data-label="المقارنة">
+                          <td data-label="المقارنة" data-export-ignore="true">
                             <button
                               type="button"
                               className="btn btn-secondary"
@@ -220,8 +296,7 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({
                             </button>
                           </td>
                         </tr>
-                      ));
-                    })()}
+                      ))}
                 </DataTable>
                 </div>
                 <div className="form-row" style={{ marginTop: "0.75rem", marginBottom: 0, justifyContent: "space-between", alignItems: "center" }}>
@@ -235,12 +310,12 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({
                   </button>
                   <span style={{ fontSize: "0.85rem" }}>
                     <span>صفحة {auditPage}</span>
-                    <span> · {visibleLogs.length} عملية</span>
+                    <span> · {totalCount} عملية</span>
                   </span>
                   <button
                     type="button"
                     className="btn btn-secondary"
-                    disabled={auditPage * pageSize >= visibleLogs.length}
+                    disabled={auditPage * pageSize >= totalCount}
                     onClick={() => setAuditPage((p) => p + 1)}
                   >
                     التالي

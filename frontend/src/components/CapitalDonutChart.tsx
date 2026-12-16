@@ -14,24 +14,32 @@ export interface CapitalDonutChartProps {
   onSelectSlice?: (id: string) => void;
 }
 
-const SLICE_COLORS = ["#1D4ED8", "#3B82F6", "#60A5FA", "#1E40AF", "#64748B"];
+const SLICE_COLORS = ["#1D4ED8", "#0D9488", "#7C3AED", "#0284C7", "#0F766E", "#475569"];
+
+function formatCompactDzd(amount: number): string {
+  if (amount >= 1_000_000) return `${(amount / 1_000_000).toFixed(2)} مليون`;
+  if (amount >= 1_000) return `${(amount / 1_000).toFixed(1)} ألف`;
+  return `${formatNumber(amount)} د.ج`;
+}
 
 export function buildCapitalSlices(
   subsidiaries: any[],
   unallocated: number,
 ): DonutSlice[] {
-  const list: DonutSlice[] = subsidiaries.map((sub, idx) => ({
-    id: String(sub.id),
-    label: sub.name,
-    value: Math.max(0, Number(sub.allocated_capital ?? 0)),
-    color: SLICE_COLORS[idx % SLICE_COLORS.length],
-  }));
+  const list: DonutSlice[] = subsidiaries
+    .filter((sub) => sub.is_active !== false || Number(sub.allocated_capital ?? 0) > 0)
+    .map((sub, idx) => ({
+      id: String(sub.id),
+      label: sub.name,
+      value: Math.max(0, Number(sub.allocated_capital ?? 0)),
+      color: SLICE_COLORS[idx % SLICE_COLORS.length],
+    }));
   if (unallocated > 0.005) {
     list.push({
       id: "unallocated",
       label: "غير مخصّص (الأم)",
       value: unallocated,
-      color: "#E2E8F0",
+      color: "#D97706",
     });
   }
   return list;
@@ -102,38 +110,44 @@ export const CapitalDonutChart: React.FC<CapitalDonutChartProps> = ({
             />
           ))}
         </svg>
-        <div className="donut-center">
+        <div className="donut-center" aria-live="polite">
           <span className="donut-center-label">
             {activeSlice ? activeSlice.label : "الإجمالي"}
           </span>
           <strong className="donut-center-val">
             {activeSlice
               ? `${(activeSlice.pct * 100).toFixed(1)}%`
-              : `${(safeTotal / 1_000_000).toFixed(2)} مليون`}
+              : formatCompactDzd(safeTotal)}
           </strong>
         </div>
       </div>
 
       <div className="donut-legend">
-        {segments.map((seg) => (
-          <button
-            key={seg.id}
-            type="button"
-            className={`donut-legend-row ${hoveredId === seg.id ? "is-hovered" : ""}`}
-            onMouseEnter={() => setHoveredId(seg.id)}
-            onMouseLeave={() => setHoveredId(null)}
-            onClick={() => {
-              if (onSelectSlice && seg.id !== "unallocated") onSelectSlice(seg.id);
-            }}
-          >
-            <span className="donut-swatch" style={{ background: seg.color }} />
-            <span className="donut-legend-name">{seg.label}</span>
-            <span className="donut-legend-pct">{(seg.pct * 100).toFixed(1)}%</span>
-            <strong className="donut-legend-amt" title={formatDzd(seg.value)}>
-              {formatNumber(seg.value)}
-            </strong>
-          </button>
-        ))}
+        {segments.map((seg) => {
+          const clickable = Boolean(onSelectSlice && seg.id !== "unallocated");
+          return (
+            <button
+              key={seg.id}
+              type="button"
+              disabled={!clickable}
+              className={`donut-legend-row ${hoveredId === seg.id ? "is-hovered" : ""}`}
+              onMouseEnter={() => setHoveredId(seg.id)}
+              onMouseLeave={() => setHoveredId(null)}
+              onFocus={() => setHoveredId(seg.id)}
+              onBlur={() => setHoveredId(null)}
+              onClick={() => {
+                if (clickable && onSelectSlice) onSelectSlice(seg.id);
+              }}
+            >
+              <span className="donut-swatch" style={{ background: seg.color }} />
+              <span className="donut-legend-name">{seg.label}</span>
+              <span className="donut-legend-pct">{(seg.pct * 100).toFixed(1)}%</span>
+              <strong className="donut-legend-amt" title={formatDzd(seg.value)}>
+                {formatNumber(seg.value)}
+              </strong>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

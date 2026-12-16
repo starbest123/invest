@@ -3,6 +3,7 @@ import { apiFetch } from "../../api";
 import { SubmitGuard } from "../../hooks/useSubmitGuard";
 import { formatDzd, StatusBadge } from "../../components/SharedComponents";
 import { DataTable } from "../../components/DataTable";
+import { useDialogA11y } from "../../hooks/useDialogA11y";
 
 export interface DistributionsScreenProps {
   guard: SubmitGuard;
@@ -20,6 +21,10 @@ export interface DistributionsScreenProps {
   setErrorMsg: React.Dispatch<React.SetStateAction<string>>;
   distributions: any[];
   onOpenEntitlements?: (distributionId: number) => void;
+  onOpenCapital?: () => void;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
 }
 
 export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
@@ -38,20 +43,47 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
   setErrorMsg,
   distributions,
   onOpenEntitlements,
+  onOpenCapital,
+  loading = false,
+  error = null,
+  onRetry,
 }) => {
   const [previewData, setPreviewData] = React.useState<any | null>(null);
+  const [previewModalError, setPreviewModalError] = React.useState<string>("");
   const [lastApprovedDistId, setLastApprovedDistId] = React.useState<number | null>(null);
+  const [lastApprovedIsLoss, setLastApprovedIsLoss] = React.useState(false);
+
+  const previewBusy = Boolean(
+    previewData && guard.isBusy(`distribution-approve-${previewData.budget_id}`)
+  );
+  const previewDialogRef = useDialogA11y(
+    Boolean(isAdmin && previewData),
+    () => {
+      setPreviewData(null);
+      setPreviewModalError("");
+    },
+    previewBusy
+  );
+
   const approvedBudgets = budgets.filter((b) => b.status === "approved");
   const hasApprovedBudget = approvedBudgets.length > 0;
   const hasAnyDist = distributions.length > 0;
   const hasApprovedDist = distributions.some((d) => d.status === "approved");
+  const hasPendingPreview = Boolean(previewData);
 
-  const step1 = hasApprovedBudget || hasApprovedDist ? "done" : "current";
-  const step2 = hasAnyDist ? "done" : hasApprovedBudget ? "current" : "";
-  const step3 = hasApprovedDist ? "done" : hasAnyDist ? "current" : "";
-  const step4 = hasApprovedDist ? "done" : hasAnyDist ? "current" : "";
+  const step1 = hasApprovedBudget || hasAnyDist ? "done" : "current";
+  const step2 = hasPendingPreview || hasAnyDist ? "done" : hasApprovedBudget ? "current" : "";
+  const step3 = hasApprovedDist ? "done" : hasPendingPreview ? "current" : "";
+  const step4 = hasApprovedDist ? "done" : "";
   const step5 = hasApprovedDist ? "done" : "";
   const step6 = hasApprovedDist ? "current" : "";
+
+  const filteredDistributions = distributions.filter((d) => {
+    const net = Number(d.net_result || 0);
+    if (pnlTab === "profit") return net >= 0;
+    if (pnlTab === "loss") return net < 0;
+    return true;
+  });
 
   const stepIcon = (st: string) =>
     st === "done" ? "✓" : st === "current" ? "●" : "○";
@@ -140,6 +172,7 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
                             },
                             token
                           );
+                          setPreviewModalError("");
                           setPreviewData(res);
                         } catch (err: any) {
                           setErrorMsg(err.message);
@@ -166,11 +199,13 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
       {isAdmin && previewData && (
         <div
           className="detail-modal-overlay"
-          onClick={() => !guard.isBusy(`distribution-approve-${previewData.budget_id}`) && setPreviewData(null)}
+          onClick={() => !previewBusy && (setPreviewData(null), setPreviewModalError(""))}
         >
           <div
+            ref={previewDialogRef}
             className="detail-modal-card wizard-modal-card"
             role="dialog"
+            aria-modal="true"
             aria-label={`معاينة توزيع ${previewData.subsidiary_name}`}
             onClick={(e) => e.stopPropagation()}
           >
@@ -181,17 +216,25 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
               <button
                 type="button"
                 className="filters-close-btn"
-                disabled={guard.isBusy(`distribution-approve-${previewData.budget_id}`)}
-                onClick={() => setPreviewData(null)}
+                disabled={previewBusy}
+                onClick={() => {
+                  setPreviewData(null);
+                  setPreviewModalError("");
+                }}
                 aria-label="إغلاق المعاينة"
               >
                 ✕
               </button>
             </div>
+            {previewModalError && (
+              <div className="alert-error modal-inline-error" role="alert">
+                {previewModalError}
+              </div>
+            )}
             <div className="alert-info" style={{ marginBottom: "0.75rem" }}>
-              النتيجة قبل المنح: <strong>{formatDzd(previewData.result_before_grants)}</strong> ·
-              المنح: <strong>{formatDzd(previewData.total_grants)}</strong> ·
-              الصافي الموزَّع: <strong>{formatDzd(previewData.net_result)}</strong>
+              النتيجة قبل المنح: <strong><bdi className="num-bidi">{formatDzd(previewData.result_before_grants)}</bdi></strong> ·
+              المنح: <strong><bdi className="num-bidi">{formatDzd(previewData.total_grants)}</bdi></strong> ·
+              الصافي الموزَّع: <strong><bdi className="num-bidi">{formatDzd(previewData.net_result)}</bdi></strong>
             </div>
             <DataTable
               caption="معاينة أنصبة الشركاء"
@@ -215,14 +258,14 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
                         l.component === "effort"
                           ? "badge-submitted"
                           : l.component === "loss"
-                            ? "badge-incomplete"
+                            ? "badge-loss"
                             : "badge-draft"
                       }`}
                     >
                       {l.component === "effort" ? "جهد" : l.component === "loss" ? "خسارة" : "مال"}
                     </span>
                   </td>
-                  <td><strong>{formatDzd(l.share_amount)}</strong></td>
+                  <td><strong><bdi className="num-bidi">{formatDzd(l.share_amount)}</bdi></strong></td>
                 </tr>
               ))}
             </DataTable>
@@ -230,18 +273,22 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
               <button
                 type="button"
                 className="btn btn-secondary"
-                disabled={guard.isBusy(`distribution-approve-${previewData.budget_id}`)}
-                onClick={() => setPreviewData(null)}
+                disabled={previewBusy}
+                onClick={() => {
+                  setPreviewData(null);
+                  setPreviewModalError("");
+                }}
               >
                 إلغاء
               </button>
               <button
                 type="button"
                 className="btn btn-success"
-                disabled={guard.isBusy(`distribution-approve-${previewData.budget_id}`)}
+                disabled={previewBusy}
                 onClick={() =>
                   guard.run(`distribution-approve-${previewData.budget_id}`, async () => {
                     clearMessages();
+                    setPreviewModalError("");
                     try {
                       const approvedRes = await apiFetch<{ distribution_id?: number; id?: number }>(
                         "/api/distributions/approve/",
@@ -254,11 +301,15 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
                         },
                         token
                       );
+                      const isLossDist = Number(previewData.net_result || 0) < 0;
                       setSuccessMsg(
-                        `تم اعتماد التوزيع وإنشاء الاستحقاقات لـ ${previewData.subsidiary_name} (${previewData.fiscal_year}).`
+                        isLossDist
+                          ? `تم اعتماد توزيع الخسارة لـ ${previewData.subsidiary_name} (${previewData.fiscal_year}) وتخفيض رأس المال وفق القواعد المعتمدة.`
+                          : `تم اعتماد التوزيع وإنشاء الاستحقاقات لـ ${previewData.subsidiary_name} (${previewData.fiscal_year}).`
                       );
                       const createdDistId = approvedRes?.distribution_id ?? approvedRes?.id ?? null;
                       setPreviewData(null);
+                      setPreviewModalError("");
                       const updatedDists = await apiFetch<any[]>("/api/distributions/", {}, token);
                       setDistributions(updatedDists);
                       const matchedDist =
@@ -266,6 +317,7 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
                         updatedDists.find((d) => d.budget_id === previewData.budget_id)?.id ??
                         null;
                       setLastApprovedDistId(matchedDist);
+                      setLastApprovedIsLoss(isLossDist);
                       const ents = await apiFetch<any[]>("/api/entitlements/", {}, token);
                       setEntitlements(ents);
                       if (ents.length > 0) {
@@ -273,12 +325,12 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
                         setChoiceEntId((prev) => prev || String(ents[0].id));
                       }
                     } catch (err: any) {
-                      setErrorMsg(err.message);
+                      setPreviewModalError(err?.message || "تعذر اعتماد التوزيع.");
                     }
                   })
                 }
               >
-                {guard.isBusy(`distribution-approve-${previewData.budget_id}`)
+                {previewBusy
                   ? "جارٍ الاعتماد…"
                   : "تأكيد واعتماد التوزيع"}
               </button>
@@ -287,7 +339,7 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
         </div>
       )}
 
-      {lastApprovedDistId !== null && onOpenEntitlements && (
+      {lastApprovedDistId !== null && !lastApprovedIsLoss && onOpenEntitlements && (
         <div className="alert-info" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
           <span>تم اعتماد التوزيع بنجاح. يمكنك الآن الانتقال مباشرة إلى استحقاقات هذا التوزيع لتوجيهها أو دفعها.</span>
           <button
@@ -300,14 +352,47 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
         </div>
       )}
 
-      {distributions
-        .filter((d) => {
-          const net = Number(d.net_result || 0);
-          if (pnlTab === "profit") return net >= 0;
-          if (pnlTab === "loss") return net < 0;
-          return true;
-        })
-        .map((d) => {
+      {lastApprovedDistId !== null && lastApprovedIsLoss && (
+        <div className="alert-warning" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
+          <span>تم اعتماد توزيع الخسارة وتحميلها على أصحاب المال دون إنشاء استحقاقات ربح.</span>
+          {onOpenCapital && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={onOpenCapital}
+            >
+              عرض أثر الخسارة في رأس المال
+            </button>
+          )}
+        </div>
+      )}
+
+      {error && distributions.length === 0 ? (
+        <div className="screen-error-panel" role="alert">
+          <div className="screen-error-title">تعذر تحميل التوزيعات</div>
+          <p className="screen-error-desc">{error}</p>
+          {onRetry && (
+            <button type="button" className="btn btn-secondary" onClick={onRetry}>
+              إعادة المحاولة
+            </button>
+          )}
+        </div>
+      ) : loading && distributions.length === 0 ? (
+        <div className="panel" aria-busy="true" aria-label="جارٍ تحميل التوزيعات">
+          <div className="table-loading-stack">
+            <div className="skeleton-line skeleton-line-lg" />
+            <div className="skeleton-line skeleton-line-md" />
+            <div className="skeleton-line skeleton-line-sm" />
+          </div>
+        </div>
+      ) : filteredDistributions.length === 0 ? (
+        <div className="panel">
+          <div className="empty-state-box">
+            لا توجد توزيعات مطابقة للتصفية الحالية.
+          </div>
+        </div>
+      ) : (
+      filteredDistributions.map((d) => {
           const isLoss = Number(d.net_result || 0) < 0;
           return (
             <div className="panel" key={d.id}>
@@ -350,15 +435,15 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
               <div className="card-grid" style={{ marginBottom: "0.75rem" }}>
                 <div className="card card-derived">
                   <div className="card-title">النتيجة قبل خصم المنح</div>
-                  <div className="card-value">{formatDzd(d.result_before_grants)}</div>
+                  <div className="card-value"><bdi className="num-bidi">{formatDzd(d.result_before_grants)}</bdi></div>
                 </div>
                 <div className="card card-derived">
                   <div className="card-title">إجمالي المنح المستقطعة</div>
-                  <div className="card-value">{formatDzd(d.grants_total)}</div>
+                  <div className="card-value"><bdi className="num-bidi">{formatDzd(d.grants_total)}</bdi></div>
                 </div>
                 <div className="card card-derived">
                   <div className="card-title">النتيجة الصافية الموزَّعة</div>
-                  <div className="card-value">{formatDzd(d.net_result)}</div>
+                  <div className="card-value"><bdi className="num-bidi">{formatDzd(d.net_result)}</bdi></div>
                 </div>
               </div>
 
@@ -374,7 +459,15 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
                         <strong>{line.participant_name}</strong>
                       </td>
                       <td>
-                        <span className="badge badge-draft">
+                        <span
+                          className={`badge ${
+                            line.component === "effort"
+                              ? "badge-submitted"
+                              : line.component === "loss"
+                                ? "badge-loss"
+                                : "badge-draft"
+                          }`}
+                        >
                           {line.component === "effort"
                             ? "جهد"
                             : line.component === "money"
@@ -382,14 +475,15 @@ export const DistributionsScreen: React.FC<DistributionsScreenProps> = ({
                             : "خسارة"}
                         </span>
                       </td>
-                      <td>{formatDzd(line.share_amount)}</td>
+                      <td><bdi className="num-bidi">{formatDzd(line.share_amount)}</bdi></td>
                     </tr>
                   ))}
 
               </DataTable>
             </div>
           );
-        })}
+        })
+      )}
     </div>
   );
 };

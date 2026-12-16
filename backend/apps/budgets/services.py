@@ -680,6 +680,44 @@ def submit_budget(
 
 
 @transaction.atomic
+def return_budget_to_draft(
+    *,
+    budget: Budget,
+    actor: Any,
+    reason: str,
+) -> Budget:
+    """Return a submitted budget back to draft so it can be edited before approval (admin only)."""
+    locked_budget = Budget.objects.select_for_update().get(pk=budget.pk)
+    _ensure_active_subsidiary_for_budget(locked_budget, "إعادة ميزانيتها للمسودة")
+    if not _is_admin_user(actor):
+        raise BudgetApprovalSeparationError("إعادة الميزانية للمسودة محصورة بمستخدم admin فقط.")
+    if locked_budget.status != Budget.Status.SUBMITTED:
+        raise BudgetValidationError("لا يمكن إعادة الميزانية للمسودة إلا إذا كانت في حالة مقدَّمة للاعتماد.")
+    clean_reason = str(reason or "").strip()
+    if not clean_reason:
+        raise BudgetValidationError("سبب إعادة الميزانية للمسودة إلزامي.")
+
+    locked_budget.status = Budget.Status.DRAFT
+    locked_budget.updated_by = actor
+    locked_budget.save(update_fields=["status", "updated_by", "updated_at"])
+
+    budget.status = locked_budget.status
+    budget.updated_by = locked_budget.updated_by
+    budget.updated_at = locked_budget.updated_at
+
+    audit(
+        actor=actor,
+        action="return_budget_to_draft",
+        obj=locked_budget,
+        old={"status": Budget.Status.SUBMITTED},
+        new={"status": Budget.Status.DRAFT},
+        reason=clean_reason,
+        effective_on=locked_budget.fiscal_year.end_date,
+    )
+    return locked_budget
+
+
+@transaction.atomic
 def approve_budget(
     *,
     budget: Budget,

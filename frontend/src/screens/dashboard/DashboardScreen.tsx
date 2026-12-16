@@ -15,6 +15,11 @@ import { GroupOrgMap } from "../../components/GroupOrgMap";
 
 export interface DashboardScreenProps {
   loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  isAdmin?: boolean;
+  partnerSubsidiaryIds?: number[];
+  parentCompanyName?: string;
   globalFyLabel: string;
   globalSubId?: string;
   dashboard: any;
@@ -29,6 +34,11 @@ export interface DashboardScreenProps {
 
 export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   loading = false,
+  error = "",
+  onRetry,
+  isAdmin = true,
+  partnerSubsidiaryIds,
+  parentCompanyName,
   globalFyLabel,
   globalSubId = "",
   dashboard,
@@ -61,6 +71,30 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       void openBudgetDetail(matching.id);
     }
   };
+
+  const isDataReady = Boolean(dashboard) && !loading;
+
+  if (error && !dashboard) {
+    return (
+      <div className="exec-dashboard">
+        <div className="page-header">
+          <div>
+            <h2>الرئيسية والمهام</h2>
+            <p className="page-subtitle">تعذر تحميل بيانات لوحة المتابعة من الخادم.</p>
+          </div>
+        </div>
+        <div className="panel screen-error-panel" role="alert">
+          <h3>تعذر تحميل لوحة المتابعة</h3>
+          <p>{error}</p>
+          {onRetry && (
+            <button type="button" className="btn" onClick={onRetry}>
+              إعادة المحاولة
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   const poolNum = Number(dashboard?.cards?.pool_balance ?? 0);
   const allocNum = Number(dashboard?.cards?.allocated_balance ?? 0);
@@ -135,7 +169,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     onAction?: () => void;
   }[] = [];
 
-  if (!globalFyLabel) {
+  if (!globalFyLabel && isAdmin) {
     actionableTasks.push({
       id: "missing-fy",
       tag: "إعداد",
@@ -146,45 +180,69 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     });
   }
 
-  for (let i = 0; i < pendingApprovals.length; i++) {
-    const item = pendingApprovals[i];
-    const targetScreen = (item.screen as ScreenKey) || "S06";
-    const onAction =
-      item.kind === "budget"
-        ? () => {
-            const subName = String(item.title ?? "").split("—")[1]?.trim() ?? "";
-            const fyPart = String(item.subtitle ?? "").split("·")[1]?.trim() ?? "";
-            const matchedBudget = budgets
-              .filter(
-                (b) =>
-                  (!subName || b.subsidiary_name === subName) &&
-                  (!fyPart || b.fiscal_year === fyPart) &&
-                  b.status !== "superseded"
-              )
-              .sort((a, b) => Number(b.version ?? 0) - Number(a.version ?? 0))[0];
-            setScreen("S06");
-            if (matchedBudget && openBudgetDetail) {
-              void openBudgetDetail(matchedBudget.id);
+  if (isAdmin) {
+    for (let i = 0; i < pendingApprovals.length; i++) {
+      const item = pendingApprovals[i];
+      const targetScreen = (item.screen as ScreenKey) || "S06";
+      const onAction =
+        item.kind === "budget"
+          ? () => {
+              const subName = String(item.title ?? "").split("—")[1]?.trim() ?? "";
+              const fyPart = String(item.subtitle ?? "").split("·")[1]?.trim() ?? "";
+              const matchedBudget = budgets
+                .filter(
+                  (b) =>
+                    (item.id && Number(b.id) === Number(item.id)) ||
+                    ((!subName || b.subsidiary_name === subName) &&
+                      (!fyPart || b.fiscal_year === fyPart) &&
+                      b.status !== "superseded")
+                )
+                .sort((a, b) => Number(b.version ?? 0) - Number(a.version ?? 0))[0];
+              setScreen("S06");
+              if (matchedBudget && openBudgetDetail) {
+                void openBudgetDetail(matchedBudget.id);
+              }
             }
-          }
-        : undefined;
-    actionableTasks.push({
-      id: `appr-${i}`,
-      tag: "اعتماد",
-      tagTone: "brass",
-      title: item.title || "معاملة بانتظار الاعتماد",
-      subtitle: item.subtitle || "مراجعة واعتماد المدير",
-      targetScreen,
-      onAction,
-    });
+          : undefined;
+      actionableTasks.push({
+        id: `appr-${i}`,
+        tag: "اعتماد",
+        tagTone: "brass",
+        title: item.title || "معاملة بانتظار الاعتماد",
+        subtitle: item.subtitle || "مراجعة واعتماد المدير",
+        targetScreen,
+        onAction,
+      });
+    }
+  } else if (partnerSubsidiaryIds && partnerSubsidiaryIds.length > 0) {
+    const partnerDrafts = budgets.filter(
+      (b) =>
+        partnerSubsidiaryIds.includes(Number(b.subsidiary_id)) &&
+        b.status === "draft" &&
+        (!globalFyLabel || b.fiscal_year === globalFyLabel)
+    );
+    for (const draft of partnerDrafts) {
+      actionableTasks.push({
+        id: `partner-draft-${draft.id}`,
+        tag: "مسودة",
+        tagTone: "warn",
+        title: `استكمال وتقديم ميزانية ${draft.subsidiary_name} (${draft.fiscal_year})`,
+        subtitle: "بانتظار إكمال البنود اليدوية وتقديمها لاعتماد المدير",
+        targetScreen: "S06",
+        onAction: () => {
+          setScreen("S06");
+          if (openBudgetDetail) void openBudgetDetail(draft.id);
+        },
+      });
+    }
   }
 
-  if (companyResults.length === 0 && subsidiaries.length > 0) {
+  if (isDataReady && companyResults.length === 0 && scopedSubsidiaries.length > 0) {
     actionableTasks.push({
       id: "budgets-empty",
       tag: "ميزانية",
       tagTone: "info",
-      title: `إدخال واعتماد ميزانيات الفرعيات (${subsidiaries.length} شركات)`,
+      title: `إدخال واعتماد ميزانيات الفرعيات (${scopedSubsidiaries.length} شركات)`,
       subtitle: "لم تُعتمد نتائج ختامية للسنة المحددة بعد",
       targetScreen: "S06",
       onAction: selectedSub ? () => openSubsidiaryBudget(String(selectedSub.id)) : undefined,
@@ -223,6 +281,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <button
             type="button"
             className="btn btn-secondary"
+            disabled={!isDataReady}
             onClick={() => setShowSimulator(true)}
           >
             محاكي الأرباح والتوزيع
@@ -234,24 +293,26 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           >
             التقارير وكشف الشريك
           </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => setScreen("S05")}
-          >
-            + إضافة رأس مال
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setScreen("S05")}
+            >
+              + إضافة رأس مال
+            </button>
+          )}
         </div>
       </div>
 
       {dashboard?.alerts?.map((al: string, idx: number) => (
-        <div key={idx} className="alert-warning">
+        <div key={idx} className="alert-warning" role="status">
           تنبيه: {al}
         </div>
       ))}
 
       {/* Urgent Tasks / Next-Step Strip at top of N01 */}
-      {actionableTasks.length > 0 && (
+      {isDataReady && actionableTasks.length > 0 && (
         <section className="urgent-tasks-strip" aria-label="المهام العاجلة">
           <div className="urgent-tasks-strip-head">
             <strong>مهام عاجلة تحتاج إجراءً ({actionableTasks.length})</strong>
@@ -276,7 +337,18 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         </section>
       )}
 
-      {/* 4 Executive KPI Cards */}
+      {/* 4 Executive KPI Cards — Skeleton while loading (never show fake 0.00!) */}
+      {!isDataReady ? (
+        <div className="card-grid exec-kpi-grid" aria-live="polite" aria-busy="true">
+          {[1, 2, 3, 4].map((idx) => (
+            <div key={idx} className="card exec-kpi-card skeleton-card">
+              <div className="skeleton-line skeleton-line-md" />
+              <div className="skeleton-line skeleton-line-lg" />
+              <div className="skeleton-line skeleton-line-md" />
+            </div>
+          ))}
+        </div>
+      ) : (
       <div className="card-grid exec-kpi-grid">
         <div className="card exec-kpi-card">
           <div className="exec-kpi-label">رأس المال المجمّع (الشركة الأم)</div>
@@ -319,7 +391,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             النتيجة الصافية {globalFyLabel || ""}
           </div>
           <div className="exec-kpi-value">
-            <span>{formatNumber(totalNetResult)}</span> <small>د.ج</small>
+            <bdi className="num-bidi">{formatNumber(totalNetResult)}</bdi> <small>د.ج</small>
           </div>
           <div className="exec-kpi-foot">
             <span className={`exec-pill ${companyResults.length > 0 ? (totalNetResult >= 0 ? "is-pos" : "is-neg") : "is-neutral"}`}>
@@ -417,7 +489,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           </div>
         </div>
       </div>
-
+      )}
       {/* Main Executive 2-Column Asymmetric Layout: Subsidiary Performance + Allocation Bars & Consistency */}
       <div className="exec-grid-2-1">
         <div className="panel exec-panel-flush">
@@ -425,12 +497,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             <div>
               <h3 style={{ margin: 0 }}>أداء الشركات الفرعية</h3>
               <span className="exec-card-sub">
-                رأس المال المخصّص والنتيجة بعد المنح وحصة المال — انقر على الشركة لفتح ميزانيتها
+                رأس المال المخصّص والنتيجة بعد المنح وحصة المال — انقر على اسم الشركة لفتح ميزانيتها
               </span>
             </div>
             <div className="exec-legend">
-              <span><i className="dot-emerald" /> حصة المال</span>
-              <span><i className="dot-brass" /> حصة الجهد</span>
+              <span><i className="dot-emerald" aria-hidden="true" /> حصة الجهد</span>
+              <span><i className="dot-blue" aria-hidden="true" /> حصة المال</span>
             </div>
           </div>
 
@@ -438,16 +510,18 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             caption="أداء الشركات الفرعية"
             colSpan={6}
             loading={loading}
+            error={error}
+            onRetry={onRetry}
             exportable={false}
             isEmpty={perfRows.length === 0}
             emptyMessage="لا توجد شركات فرعية مسجلة."
             head={
               <>
                 <th>الشركة</th>
-                <th>رأس المال المخصّص</th>
-                <th>النتيجة بعد المنح</th>
+                <th>المخصّص</th>
+                <th>الصافية</th>
                 <th>حصة المال</th>
-                <th>مردودية رأس المال</th>
+                <th>المردودية</th>
                 <th>الحالة</th>
               </>
             }
@@ -459,22 +533,39 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 onClick={() => openSubsidiaryBudget(String(sub.id))}
               >
                 <td>
-                  <div className="exec-sub-name">{sub.name}</div>
+                  <button
+                    type="button"
+                    className="row-select-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openSubsidiaryBudget(String(sub.id));
+                    }}
+                  >
+                    {sub.name}
+                  </button>
                   <div className="exec-sub-meta">
-                    حصة الجهد {formatRatioPercent(sub.effort_share || 0)} · المال{" "}
+                    جهد {formatRatioPercent(sub.effort_share || 0)} · مال{" "}
                     {formatRatioPercent(sub.money_share || 0)}
                   </div>
                 </td>
-                <td className="exec-num">{formatNumber(allocated)}</td>
+                <td className="exec-num"><bdi className="num-bidi">{formatNumber(allocated)}</bdi></td>
                 <td
                   className={`exec-num ${
                     netAfterGrants !== null && netAfterGrants < 0 ? "is-neg-text" : "is-strong-num"
                   }`}
                 >
-                  {netAfterGrants !== null ? formatNumber(netAfterGrants) : "—"}
+                  {netAfterGrants !== null ? (
+                    <bdi className="num-bidi">{formatNumber(netAfterGrants)}</bdi>
+                  ) : (
+                    "—"
+                  )}
                 </td>
                 <td className="exec-num">
-                  {moneyShareAmt !== null ? formatNumber(moneyShareAmt) : "—"}
+                  {moneyShareAmt !== null ? (
+                    <bdi className="num-bidi">{formatNumber(moneyShareAmt)}</bdi>
+                  ) : (
+                    "—"
+                  )}
                 </td>
                 <td className="exec-num">
                   {roiPct !== null ? `${roiPct.toFixed(2)}%` : "—"}
@@ -514,19 +605,25 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 التفاصيل
               </button>
             </div>
-            <CapitalDonutChart
-              slices={buildCapitalSlices(subsidiaries, unallocNum)}
-              total={poolNum}
-              onSelectSlice={(subId) => {
-                setNewBudgetSubId(subId);
-                setScreen("S06");
-              }}
-            />
-            <div className={`exec-balance-banner ${unallocNum === 0 ? "is-ok" : "is-warn"}`} style={{ marginTop: "0.75rem" }}>
-              {unallocNum === 0
-                ? "✓ مجموع التخصيصات يساوي رأس المال المجمّع تماماً."
-                : `رصيد غير مخصّص في صندوق الأم: ${formatDzd(unallocNum)}`}
-            </div>
+            {!isDataReady ? (
+              <div className="table-loading-stack" style={{ padding: "1.5rem 0" }} aria-live="polite">
+                <span className="table-spinner" aria-hidden="true" />
+                <span>جارٍ تحميل توزيع رأس المال…</span>
+              </div>
+            ) : (
+              <>
+                <CapitalDonutChart
+                  slices={buildCapitalSlices(scopedSubsidiaries, isScopedSub ? 0 : unallocNum)}
+                  total={isScopedSub ? totalSubAllocated : poolNum}
+                  onSelectSlice={(subId) => openSubsidiaryBudget(subId)}
+                />
+                <div className={`exec-balance-banner ${unallocNum === 0 ? "is-ok" : "is-warn"}`} style={{ marginTop: "0.75rem" }}>
+                  {unallocNum === 0
+                    ? "✓ مجموع التخصيصات يساوي رأس المال المجمّع تماماً."
+                    : `رصيد غير مخصّص في صندوق الأم: ${formatDzd(unallocNum)}`}
+                </div>
+              </>
+            )}
           </div>
 
           {/* 6 Periodic Consistency Checks */}
@@ -535,6 +632,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               <h3 style={{ margin: 0 }}>حالة الاتساق</h3>
               {loading && checks.length === 0 ? (
                 <span className="exec-pill is-neutral">جارٍ الفحص…</span>
+              ) : checks.length === 0 ? (
+                <span className="exec-pill is-neutral">بانتظار الفحص</span>
               ) : (
                 <span
                   className={`badge ${
@@ -560,6 +659,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 type="button"
                 className="exec-src-btn"
                 style={{ marginTop: "0.5rem" }}
+                aria-expanded={showConsistencyDetails}
                 onClick={() => setShowConsistencyDetails((v) => !v)}
               >
                 {showConsistencyDetails ? "إخفاء الجدول التفصيلي" : "عرض الجدول التفصيلي"}
@@ -708,10 +808,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             {orgMapOpen ? "إخفاء خريطة تدفق رأس المال" : "عرض خريطة تدفق رأس المال"}
           </button>
         </div>
-        {orgMapOpen && (
+        {orgMapOpen && isDataReady && (
           <GroupOrgMap
+            parentName={parentCompanyName}
             poolBalance={poolNum}
-            subsidiaries={subsidiaries}
+            unallocatedBalance={unallocNum}
+            subsidiaries={scopedSubsidiaries}
             onSelectSubsidiary={(subId) => openSubsidiaryBudget(subId)}
           />
         )}

@@ -1,5 +1,6 @@
 import React from "react";
 import { formatDzd, formatNumber } from "../utils/format";
+import { useDialogA11y } from "../hooks/useDialogA11y";
 
 export interface ProfitSimulatorModalProps {
   open: boolean;
@@ -25,19 +26,13 @@ export const ProfitSimulatorModal: React.FC<ProfitSimulatorModalProps> = ({
     setResultsMap(init);
   }, [open, subsidiaries]);
 
-  React.useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  const dialogRef = useDialogA11y(open, onClose);
 
   if (!open) return null;
 
   const applyPreset = (mode: "optimistic" | "conservative" | "loss") => {
     const next: Record<string, string> = {};
+    const lossTargetIdx = Math.min(2, Math.max(0, subsidiaries.length - 1));
     subsidiaries.forEach((s, idx) => {
       if (mode === "optimistic") {
         next[String(s.id)] = String(Math.round(Number(s.allocated_capital ?? 1000000) * 0.35));
@@ -45,7 +40,7 @@ export const ProfitSimulatorModal: React.FC<ProfitSimulatorModalProps> = ({
         next[String(s.id)] = String(Math.round(Number(s.allocated_capital ?? 1000000) * 0.14));
       } else {
         next[String(s.id)] =
-          idx === 2
+          idx === lossTargetIdx
             ? "-450000"
             : String(Math.round(Number(s.allocated_capital ?? 1000000) * 0.2));
       }
@@ -75,8 +70,10 @@ export const ProfitSimulatorModal: React.FC<ProfitSimulatorModalProps> = ({
   return (
     <div className="detail-modal-overlay" onClick={onClose}>
       <div
+        ref={dialogRef}
         className="detail-modal-card simulator-modal-card"
         role="dialog"
+        aria-modal="true"
         aria-label="محاكي الأرباح والتوزيع التفاعلي"
         onClick={(e) => e.stopPropagation()}
       >
@@ -114,6 +111,7 @@ export const ProfitSimulatorModal: React.FC<ProfitSimulatorModalProps> = ({
             <input
               id="sim-grant-pct"
               type="number"
+              dir="ltr"
               min="0"
               max="30"
               step="0.5"
@@ -163,6 +161,7 @@ export const ProfitSimulatorModal: React.FC<ProfitSimulatorModalProps> = ({
                   <td>
                     <input
                       type="number"
+                      dir="ltr"
                       step="10000"
                       className="sim-num-input"
                       value={resultsMap[String(sub.id)] ?? "0"}

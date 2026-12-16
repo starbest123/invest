@@ -3,6 +3,8 @@ import { apiFetch } from "../../api";
 import { SubmitGuard } from "../../hooks/useSubmitGuard";
 import { FieldError, StatusBadge } from "../../components/SharedComponents";
 import { DataTable } from "../../components/DataTable";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
+import { useDialogA11y } from "../../hooks/useDialogA11y";
 
 export interface AdminUsersScreenProps {
   guard: SubmitGuard;
@@ -19,6 +21,9 @@ export interface AdminUsersScreenProps {
   clearMessages: () => void;
   setSuccessMsg: React.Dispatch<React.SetStateAction<string>>;
   setErrorMsg: React.Dispatch<React.SetStateAction<string>>;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
 }
 
 export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
@@ -36,10 +41,34 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
   clearMessages,
   setSuccessMsg,
   setErrorMsg,
+  loading = false,
+  error = null,
+  onRetry,
 }) => {
   const [personError, setPersonError] = useState("");
   const [usernameError, setUsernameError] = useState("");
   const [passwordError, setPasswordError] = useState("");
+  const [toggleTarget, setToggleTarget] = useState<any | null>(null);
+  const [toggleReason, setToggleReason] = useState("");
+  const [toggleDialogErr, setToggleDialogErr] = useState("");
+  const [resetPwdTarget, setResetPwdTarget] = useState<any | null>(null);
+  const [resetPwdValue, setResetPwdValue] = useState("");
+  const [resetPwdReason, setResetPwdReason] = useState("");
+  const [resetPwdErr, setResetPwdErr] = useState("");
+
+  const resetPwdBusy = Boolean(
+    resetPwdTarget && guard.isBusy(`user-reset-pwd-${resetPwdTarget.id}`)
+  );
+  const resetPwdDialogRef = useDialogA11y(
+    Boolean(resetPwdTarget),
+    () => {
+      setResetPwdTarget(null);
+      setResetPwdValue("");
+      setResetPwdReason("");
+      setResetPwdErr("");
+    },
+    resetPwdBusy
+  );
 
   const linkedPersonIds = new Set(
     appUsers.map((au) => au.person_id).filter((id) => id !== null && id !== undefined)
@@ -120,6 +149,8 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
                     <input
                       id="new-user-password"
                       type="password"
+                      dir="ltr"
+                      autoComplete="new-password"
                       value={newUserPassword}
                       aria-invalid={passwordError ? true : undefined}
                       aria-describedby={passwordError ? "new-user-password-error" : undefined}
@@ -183,13 +214,19 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
 
               <div className="panel">
                 <h3>حسابات النظام الحالية</h3>
-                <DataTable caption="حسابات المستخدمين" head={<>
+                <DataTable
+                  caption="حسابات المستخدمين"
+                  loading={loading}
+                  error={error}
+                  onRetry={onRetry}
+                  head={<>
                       <th>اسم المستخدم</th>
                       <th>الدور</th>
                       <th>الشخص المرتبط</th>
                       <th>الحالة</th>
+                      <th data-export-ignore="true">الإجراءات</th>
 
-                  </>} colSpan={4}>
+                  </>} colSpan={5}>
                     {appUsers.map((au) => (
                       <tr key={au.id}>
                         <td dir="ltr" style={{ textAlign: "right" }}>
@@ -198,13 +235,206 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
                         <td>{au.role === "admin" ? "مدير النظام" : "شريك جهد"}</td>
                         <td>{au.person_name || "—"}</td>
                         <td>
-                          <StatusBadge status={au.is_active ? "active" : "superseded"} />
+                          <StatusBadge status={au.is_active ? "active" : "inactive"} />
+                        </td>
+                        <td data-export-ignore="true">
+                          {au.role !== "admin" ? (
+                            <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                              <button
+                                type="button"
+                                className={`btn btn-small ${au.is_active ? "btn-danger-outline" : "btn-secondary"}`}
+                                onClick={() => {
+                                  clearMessages();
+                                  setToggleReason("");
+                                  setToggleDialogErr("");
+                                  setToggleTarget(au);
+                                }}
+                              >
+                                {au.is_active ? "تعطيل" : "تفعيل"}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-small"
+                                onClick={() => {
+                                  clearMessages();
+                                  setResetPwdValue("");
+                                  setResetPwdReason("");
+                                  setResetPwdErr("");
+                                  setResetPwdTarget(au);
+                                }}
+                              >
+                                تعيين كلمة مرور
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
                         </td>
                       </tr>
                     ))}
 
                 </DataTable>
               </div>
+
+              <ConfirmDialog
+                open={Boolean(toggleTarget)}
+                title={
+                  toggleTarget?.is_active
+                    ? `تعطيل حساب: ${toggleTarget?.username ?? ""}`
+                    : `تفعيل حساب: ${toggleTarget?.username ?? ""}`
+                }
+                description={
+                  toggleTarget?.is_active
+                    ? "سيُمنع هذا الحساب من تسجيل الدخول حتى يُعاد تفعيله، مع الاحتفاظ بكافة سجلاته التاريخية."
+                    : "سيتمكن هذا الحساب من تسجيل الدخول مجدداً وفق صلاحيات شركاته المسندة."
+                }
+                confirmLabel={toggleTarget?.is_active ? "تأكيد التعطيل" : "تأكيد التفعيل"}
+                tone={toggleTarget?.is_active ? "danger" : "primary"}
+                requireReason={true}
+                reason={toggleReason}
+                onReasonChange={setToggleReason}
+                reasonLabel="سبب الإجراء (إلزامي للتوثيق)"
+                error={toggleDialogErr}
+                busy={Boolean(toggleTarget && guard.isBusy(`user-toggle-${toggleTarget.id}`))}
+                onCancel={() => {
+                  setToggleTarget(null);
+                  setToggleReason("");
+                  setToggleDialogErr("");
+                }}
+                onConfirm={() => {
+                  if (!toggleTarget) return;
+                  void guard.run(`user-toggle-${toggleTarget.id}`, async () => {
+                    clearMessages();
+                    setToggleDialogErr("");
+                    try {
+                      await apiFetch(
+                        `/api/users/${toggleTarget.id}/`,
+                        {
+                          method: "PATCH",
+                          body: JSON.stringify({
+                            is_active: !toggleTarget.is_active,
+                            reason: toggleReason.trim(),
+                          }),
+                        },
+                        token
+                      );
+                      setSuccessMsg(
+                        toggleTarget.is_active
+                          ? `تم تعطيل الحساب ${toggleTarget.username} بنجاح.`
+                          : `تم تفعيل الحساب ${toggleTarget.username} بنجاح.`
+                      );
+                      setToggleTarget(null);
+                      setToggleReason("");
+                      setAppUsers(await apiFetch("/api/users/", {}, token));
+                    } catch (err: any) {
+                      setToggleDialogErr(err?.message || "تعذر تحديث حالة الحساب.");
+                    }
+                  });
+                }}
+              />
+
+              {resetPwdTarget && (
+                <div
+                  className="detail-modal-overlay"
+                  role="presentation"
+                  onClick={() => !resetPwdBusy && setResetPwdTarget(null)}
+                >
+                  <div
+                    ref={resetPwdDialogRef}
+                    className="detail-modal-card wizard-modal-card"
+                    style={{ maxWidth: "460px" }}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="تعيين كلمة مرور جديدة للحساب"
+                    onClick={(ev) => ev.stopPropagation()}
+                  >
+                    <div className="wizard-modal-head">
+                      <h3 style={{ margin: 0 }}>
+                        تعيين كلمة مرور — {resetPwdTarget.username}
+                      </h3>
+                      <button
+                        type="button"
+                        className="filters-close-btn"
+                        disabled={resetPwdBusy}
+                        onClick={() => setResetPwdTarget(null)}
+                        aria-label="إغلاق"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    {resetPwdErr && (
+                      <div className="alert-error modal-inline-error" role="alert">
+                        {resetPwdErr}
+                      </div>
+                    )}
+                    <div className="form-field" style={{ marginBottom: "0.75rem" }}>
+                      <label htmlFor="admin-reset-pwd">كلمة المرور الجديدة</label>
+                      <input
+                        id="admin-reset-pwd"
+                        type="password"
+                        dir="ltr"
+                        autoComplete="new-password"
+                        value={resetPwdValue}
+                        onChange={(e) => setResetPwdValue(e.target.value)}
+                      />
+                    </div>
+                    <div className="form-field" style={{ marginBottom: "0.75rem" }}>
+                      <label htmlFor="admin-reset-pwd-reason">سبب التعيين (إلزامي)</label>
+                      <input
+                        id="admin-reset-pwd-reason"
+                        type="text"
+                        value={resetPwdReason}
+                        onChange={(e) => setResetPwdReason(e.target.value)}
+                        placeholder="مثال: نسيان كلمة المرور"
+                      />
+                    </div>
+                    <div className="wizard-modal-foot">
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={resetPwdBusy}
+                        onClick={() => setResetPwdTarget(null)}
+                      >
+                        إلغاء
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={!resetPwdValue || !resetPwdReason.trim() || resetPwdBusy}
+                        onClick={() =>
+                          void guard.run(`user-reset-pwd-${resetPwdTarget.id}`, async () => {
+                            clearMessages();
+                            setResetPwdErr("");
+                            try {
+                              await apiFetch(
+                                `/api/users/${resetPwdTarget.id}/`,
+                                {
+                                  method: "PATCH",
+                                  body: JSON.stringify({
+                                    new_password: resetPwdValue,
+                                    reason: resetPwdReason.trim(),
+                                  }),
+                                },
+                                token
+                              );
+                              setSuccessMsg(
+                                `تم تعيين كلمة مرور جديدة للحساب ${resetPwdTarget.username} بنجاح.`
+                              );
+                              setResetPwdTarget(null);
+                              setResetPwdValue("");
+                              setResetPwdReason("");
+                            } catch (err: any) {
+                              setResetPwdErr(err?.message || "تعذر تعيين كلمة المرور.");
+                            }
+                          })
+                        }
+                      >
+                        {resetPwdBusy ? "جارٍ الحفظ…" : "تأكيد التعيين"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
   );
 };

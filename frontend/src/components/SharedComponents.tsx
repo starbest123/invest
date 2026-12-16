@@ -18,12 +18,16 @@ const STATUS_LABELS: Record<string, { label: string; css: string }> = {
   reviewed: { label: "مراجَعة", css: "badge-reviewed" },
   approved: { label: "معتمدة", css: "badge-approved" },
   superseded: { label: "مستبدَلة", css: "badge-superseded" },
+  archived: { label: "مؤرشفة", css: "badge-archived" },
+  inactive: { label: "معطّل", css: "badge-archived" },
+  pending: { label: "بانتظار الاعتماد", css: "badge-pending" },
   draft_incomplete: { label: "مسودة غير مكتملة", css: "badge-incomplete" },
   active: { label: "قائمة", css: "badge-active" },
   settled: { label: "مسددة", css: "badge-approved" },
   completed: { label: "مكتملة", css: "badge-completed" },
   profit: { label: "ربح", css: "badge-approved" },
-  loss: { label: "خسارة", css: "badge-incomplete" },
+  loss: { label: "خسارة", css: "badge-loss" },
+  rejected: { label: "مرفوضة", css: "badge-rejected" },
   zero: { label: "متعادل", css: "badge-draft" },
 };
 
@@ -86,6 +90,7 @@ export const MoneyInput: React.FC<MoneyInputProps> = ({
       <input
         id={id}
         type="number"
+        dir="ltr"
         step="0.01"
         value={value}
         disabled={disabled}
@@ -115,7 +120,8 @@ export const PercentInput: React.FC<PercentInputProps> = ({
   const pctDisplay = Number((Number(fractionValue || 0) * 100).toFixed(6)).toString();
 
   const handlePctChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const pct = Number(e.target.value || 0);
+    const raw = Number(e.target.value || 0);
+    const pct = Number.isNaN(raw) ? 0 : Math.min(100, Math.max(0, raw));
     const fraction = (pct / 100).toFixed(8);
     onChangeFraction(fraction);
   };
@@ -123,7 +129,16 @@ export const PercentInput: React.FC<PercentInputProps> = ({
   return (
     <div className="form-field">
       <label htmlFor={id}>{label} (%)</label>
-      <input id={id} type="number" step="0.01" value={pctDisplay} onChange={handlePctChange} />
+      <input
+        id={id}
+        type="number"
+        dir="ltr"
+        min="0"
+        max="100"
+        step="0.01"
+        value={pctDisplay}
+        onChange={handlePctChange}
+      />
     </div>
   );
 };
@@ -219,35 +234,45 @@ export const ReasonDialog: React.FC<{
   onConfirm: () => void;
   onCancel: () => void;
   isBusy?: boolean;
-}> = ({ title, reason, onChangeReason, onConfirm, onCancel, isBusy = false }) => (
-  <div className="panel" style={{ borderColor: "var(--color-primary)" }}>
-    <h3>{title}</h3>
-    <div className="form-field" style={{ marginBottom: "0.75rem" }}>
-      <label htmlFor="mandatory-reason">السبب الإلزامي للتصحيح أو العكس</label>
-      <textarea
-        id="mandatory-reason"
-        rows={3}
-        value={reason}
-        onChange={(e) => onChangeReason(e.target.value)}
-      />
+  label?: string;
+}> = ({
+  title,
+  reason,
+  onChangeReason,
+  onConfirm,
+  onCancel,
+  isBusy = false,
+  label = "السبب الإلزامي للتصحيح أو العكس",
+}) => {
+  const inputId = useId();
+  const hintId = useId();
+  return (
+    <div className="panel reason-dialog-panel" role="region" aria-label={title}>
+      <h3>{title}</h3>
+      <div className="form-field" style={{ marginBottom: "0.75rem" }}>
+        <label htmlFor={inputId}>{label}</label>
+        <textarea
+          id={inputId}
+          rows={3}
+          value={reason}
+          onChange={(e) => onChangeReason(e.target.value)}
+        />
+      </div>
+      <div className="form-row">
+        <button
+          type="button"
+          className="btn btn-warning"
+          disabled={!reason.trim() || isBusy}
+          aria-describedby={hintId}
+          onClick={onConfirm}
+        >
+          تأكيد العملية الموثقة
+        </button>
+        <button type="button" className="btn btn-secondary" disabled={isBusy} onClick={onCancel}>
+          إلغاء
+        </button>
+      </div>
+      <SubmitReason id={hintId} reasons={reason.trim() ? [] : ["اكتب سبب العملية أولاً."]} />
     </div>
-    <div className="form-row">
-      <button
-        type="button"
-        className="btn btn-warning"
-        disabled={!reason.trim() || isBusy}
-        aria-describedby="reason-dialog-hint"
-        onClick={onConfirm}
-      >
-        تأكيد العملية الموثقة
-      </button>
-      <button type="button" className="btn btn-secondary" onClick={onCancel}>
-        إلغاء
-      </button>
-    </div>
-    <SubmitReason
-      id="reason-dialog-hint"
-      reasons={reason.trim() ? [] : ["اكتب سبب العملية أولاً."]}
-    />
-  </div>
-);
+  );
+};

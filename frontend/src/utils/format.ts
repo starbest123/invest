@@ -111,12 +111,26 @@ export function parseDateText(raw: string): DateTextResult {
       return { iso: "", complete: true, invalid: true, display: text, text };
     }
     if (text.startsWith("19") || text.startsWith("20")) {
-      return buildResult(
+      const yearFirstResult = buildResult(
         Number(text.slice(0, 4)),
         Number(text.slice(4, 6)),
         Number(text.slice(6, 8)),
         text
       );
+      if (!yearFirstResult.invalid) {
+        return yearFirstResult;
+      }
+      // Fallback for 19th/20th of a month typed as ddMMyyyy (e.g. 19032026 -> 2026-03-19)
+      const dayFirstFallback = buildResult(
+        Number(text.slice(4, 8)),
+        Number(text.slice(2, 4)),
+        Number(text.slice(0, 2)),
+        text
+      );
+      if (!dayFirstFallback.invalid) {
+        return dayFirstFallback;
+      }
+      return yearFirstResult;
     }
     return buildResult(
       Number(text.slice(4, 8)),

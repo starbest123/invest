@@ -1,10 +1,13 @@
-import React, { useEffect } from "react";
+import React from "react";
+import { useDialogA11y } from "../../hooks/useDialogA11y";
 
 export interface DrawerProps {
   open: boolean;
   onClose: () => void;
   title: string;
   subtitle?: string;
+  error?: string;
+  busy?: boolean;
   children: React.ReactNode;
   footer?: React.ReactNode;
   width?: string;
@@ -15,24 +18,25 @@ export const Drawer: React.FC<DrawerProps> = ({
   onClose,
   title,
   subtitle,
+  error = "",
+  busy = false,
   children,
   footer,
   width = "480px",
 }) => {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  const panelRef = useDialogA11y(open, onClose, busy);
 
   if (!open) return null;
 
   return (
-    <div className="ui-drawer-backdrop" onClick={onClose}>
-      <aside
+    <div
+      className="ui-drawer-backdrop"
+      onClick={() => {
+        if (!busy) onClose();
+      }}
+    >
+      <div
+        ref={panelRef}
         className="ui-drawer-panel"
         role="dialog"
         aria-modal="true"
@@ -48,15 +52,23 @@ export const Drawer: React.FC<DrawerProps> = ({
           <button
             type="button"
             className="filters-close-btn"
+            disabled={busy}
             onClick={onClose}
             aria-label="إغلاق"
           >
             ✕
           </button>
         </div>
-        <div className="ui-drawer-body">{children}</div>
+        <div className="ui-drawer-body">
+          {error && (
+            <div className="alert-error modal-inline-error" role="alert">
+              {error}
+            </div>
+          )}
+          {children}
+        </div>
         {footer && <div className="ui-drawer-foot">{footer}</div>}
-      </aside>
+      </div>
     </div>
   );
 };

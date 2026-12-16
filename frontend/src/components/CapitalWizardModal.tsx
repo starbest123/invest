@@ -3,6 +3,7 @@ import { apiFetch } from "../api";
 import { DateField } from "./DateField";
 import { DecisionRef, formatDzd, MoneyInput } from "./SharedComponents";
 import { formatDate, formatNumber } from "../utils/format";
+import { useDialogA11y } from "../hooks/useDialogA11y";
 
 export type CapitalWizardKind = "add" | "allocate" | "withdraw" | "reallocate" | "return_to_parent";
 
@@ -107,14 +108,7 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
     setErr("");
   }, [open, initialKind, initialParticipationId, moneyParticipants, subsidiaries, targetSubsidiaries, capitalOverview, defaultRefForKind]);
 
-  React.useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !submittingRef.current) onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  const dialogRef = useDialogA11y(open, onClose, busy || submittingRef.current);
 
   if (!open) return null;
 
@@ -127,13 +121,41 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
   const invUnalloc = Number(invBal?.unallocated_capital ?? invBal?.unallocated_balance ?? 0);
   const amtNum = Number(amount || 0);
   const selectedFromSub = subsidiaries.find((s) => String(s.id) === String(fromSubId));
-  const selectedFromSubAlloc = Number(
-    (capitalOverview?.subsidiary_allocations ?? []).find(
-      (sa: any) => String(sa.subsidiary_id) === String(fromSubId),
-    )?.allocated ??
-      selectedFromSub?.allocated_capital ??
-      0,
-  );
+  const selectedToSub = targetSubsidiaries.find((s) => String(s.id) === String(toSubId));
+  const getSubAlloc = (subId: string) => {
+    const subObj = subsidiaries.find((s) => String(s.id) === String(subId));
+    return Number(
+      (capitalOverview?.subsidiary_allocations ?? []).find(
+        (sa: any) => String(sa.subsidiary_id) === String(subId),
+      )?.allocated ??
+        subObj?.allocated_capital ??
+        0,
+    );
+  };
+  const selectedFromSubAlloc = getSubAlloc(fromSubId);
+  const selectedToSubAlloc = getSubAlloc(toSubId);
+
+  const withdrawSourceLimit: number | null = (() => {
+    if (kind !== "withdraw") return null;
+    if (withdrawSrc === "unallocated") {
+      return invBal ? invUnalloc : null;
+    }
+    const invSubEntry = (invBal?.subsidiary_balances ?? []).find(
+      (sb: any) => String(sb.subsidiary_id) === String(withdrawSrc),
+    );
+    if (invSubEntry !== undefined) {
+      return Number(invSubEntry.allocated ?? 0);
+    }
+    return getSubAlloc(withdrawSrc);
+  })();
+  const withdrawExceedsLimit =
+    kind === "withdraw" &&
+    withdrawSourceLimit !== null &&
+    amtNum > withdrawSourceLimit + 0.005;
+  const reallocExceedsLimit =
+    kind === "reallocate" &&
+    selectedFromSub &&
+    amtNum > selectedFromSubAlloc + 0.005;
 
   const approvedBudgetBlockReason = (() => {
     if (!effDate) return "";
@@ -160,6 +182,8 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
 
   const step1Valid =
     !approvedBudgetBlockReason &&
+    !withdrawExceedsLimit &&
+    !reallocExceedsLimit &&
     (kind === "allocate"
       ? Boolean(partId) && Boolean(effDate) && Boolean(decRef.trim())
       : kind === "reallocate"
@@ -181,17 +205,21 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
       ? approvedBudgetBlockReason
       : kind === "reallocate" && fromSubId === toSubId
         ? "اختر شركتين فرعيتين مختلفتين."
-        : kind === "return_to_parent" && !fromSubId
-          ? "اختر الشركة الفرعية."
-          : kind === "return_to_parent" && selectedFromSubAlloc <= 0
-            ? "لا يوجد رأس مال مخصّص في هذه الفرعية لإرجاعه إلى الأم."
-            : kind !== "allocate" && kind !== "return_to_parent" && !amtNum
-              ? "أدخل مبلغاً أكبر من الصفر."
-              : !effDate
-                ? "أدخل تاريخ السريان."
-                : !decRef.trim()
-                  ? "أدخل مرجع القرار."
-                  : "";
+        : reallocExceedsLimit
+          ? `المبلغ يتجاوز المخصّص المتاح في ${selectedFromSub?.name} (${formatDzd(selectedFromSubAlloc)}).`
+          : withdrawExceedsLimit
+            ? `مبلغ السحب يتجاوز الرصيد المتاح (${formatDzd(withdrawSourceLimit ?? 0)}).`
+            : kind === "return_to_parent" && !fromSubId
+              ? "اختر الشركة الفرعية."
+              : kind === "return_to_parent" && selectedFromSubAlloc <= 0
+                ? "لا يوجد رأس مال مخصّص في هذه الفرعية لإرجاعه إلى الأم."
+                : kind !== "allocate" && kind !== "return_to_parent" && !amtNum
+                  ? "أدخل مبلغاً أكبر من الصفر."
+                  : !effDate
+                    ? "أدخل تاريخ السريان."
+                    : !decRef.trim()
+                      ? "أدخل مرجع القرار."
+                      : "";
 
   const allocBudget = kind === "allocate" ? invUnalloc : amtNum;
   const allocSum = targetSubsidiaries.reduce(
@@ -385,22 +413,32 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
     return_to_parent: "إرجاع رأس مال إلى الأم",
   };
   const needsStep2 = kind === "add" || kind === "allocate";
+  const totalSteps = needsStep2 ? 3 : 2;
+  const displayStep = needsStep2 ? step : step === 3 ? 2 : 1;
 
   return (
-    <div className="detail-modal-overlay" onClick={onClose}>
+    <div
+      className="detail-modal-overlay"
+      onClick={() => {
+        if (!busy && !submittingRef.current) onClose();
+      }}
+    >
       <div
+        ref={dialogRef}
         className="detail-modal-card wizard-modal-card"
         role="dialog"
-        aria-label={`${titleByKind[kind]} — خطوة ${step} من 3`}
+        aria-modal="true"
+        aria-label={`${titleByKind[kind]} — خطوة ${displayStep} من ${totalSteps}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="wizard-modal-head">
           <h3 style={{ margin: 0 }}>
-            {titleByKind[kind]} — خطوة {step} من 3
+            {titleByKind[kind]} — خطوة {displayStep} من {totalSteps}
           </h3>
           <button
             type="button"
             className="filters-close-btn"
+            disabled={busy}
             onClick={onClose}
             aria-label="إغلاق المعالج"
           >
@@ -449,6 +487,10 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
                   className={`btn btn-small ${kind === k ? "" : "btn-secondary"}`}
                   onClick={() => {
                     setKind(k);
+                    setAmount("");
+                    const resetMap: Record<string, string> = {};
+                    for (const s of targetSubsidiaries) resetMap[String(s.id)] = "0";
+                    setAllocMap(resetMap);
                     setDecRef(defaultRefForKind(k));
                     setErr("");
                   }}
@@ -463,7 +505,7 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
                 <div className="alert-warning" role="note" style={{ marginBottom: "0.75rem" }}>
                   تنبيه: يجب تنفيذ «الإرجاع إلى الأم» بالتاريخ الفعلي لتوقف الفرعية{" "}
                   <strong>قبل اعتماد أي ميزانية في تلك السنة</strong>. إذا كانت السنة مقفلة
-                  باعتماد سابق، يبقى الخروج متاحاً بتاريخ أول السنة التالية (YYYY+1/01/01).
+                  باعتماد سابق، يبقى الخروج متاحاً بتاريخ بداية السنة التجارية التالية.
                 </div>
                 <div className="form-row">
                   <div className="form-field">
@@ -644,6 +686,7 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
                   <strong>{sub.name}</strong>
                   <input
                     type="number"
+                    dir="ltr"
                     min="0"
                     step="0.01"
                     value={allocMap[String(sub.id)] ?? "0"}
@@ -731,6 +774,32 @@ export const CapitalWizardModal: React.FC<CapitalWizardModalProps> = ({
                   <span>تخصيص {selectedFromSub.name}</span>
                   <strong>
                     من {formatNumber(selectedFromSubAlloc)} إلى {formatNumber(0)} د.ج
+                  </strong>
+                </div>
+              )}
+              {kind === "reallocate" && selectedFromSub && selectedToSub && (
+                <>
+                  <div className="wizard-impact-row">
+                    <span>تخصيص {selectedFromSub.name} (المصدر)</span>
+                    <strong>
+                      من {formatNumber(selectedFromSubAlloc)} إلى {formatNumber(Math.max(0, selectedFromSubAlloc - amtNum))} د.ج
+                    </strong>
+                  </div>
+                  <div className="wizard-impact-row">
+                    <span>تخصيص {selectedToSub.name} (الوجهة)</span>
+                    <strong>
+                      من {formatNumber(selectedToSubAlloc)} إلى {formatNumber(selectedToSubAlloc + amtNum)} د.ج
+                    </strong>
+                  </div>
+                </>
+              )}
+              {kind === "withdraw" && withdrawSrc !== "unallocated" && (
+                <div className="wizard-impact-row">
+                  <span>
+                    تخصيص {subsidiaries.find((s) => String(s.id) === withdrawSrc)?.name ?? "الفرعية"}
+                  </span>
+                  <strong>
+                    من {formatNumber(getSubAlloc(withdrawSrc))} إلى {formatNumber(Math.max(0, getSubAlloc(withdrawSrc) - amtNum))} د.ج
                   </strong>
                 </div>
               )}

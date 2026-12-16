@@ -34,6 +34,7 @@ urlpatterns = [
     path("api/auth/logout/", api.auth_logout_view, name="api-auth-logout"),
     path("api/auth/me/", api.auth_me_view, name="api-auth-me"),
     path("api/users/", api.users_view, name="api-users"),
+    path("api/users/<int:user_id>/", api.user_detail_view, name="api-user-detail"),
     path("api/dashboard/", api.dashboard_view, name="api-dashboard"),
     path("api/fiscal-years/", api.fiscal_years_view, name="api-fiscal-years"),
     path("api/settings/", api.settings_view, name="api-settings"),
@@ -78,6 +79,11 @@ urlpatterns = [
     path("api/budgets/<int:budget_id>/", api.budget_detail_view, name="api-budget-detail"),
     path("api/budgets/<int:budget_id>/preview/", api.budget_preview_view, name="api-budget-preview"),
     path("api/budgets/<int:budget_id>/submit/", api.budget_submit_view, name="api-budget-submit"),
+    path(
+        "api/budgets/<int:budget_id>/return-to-draft/",
+        api.budget_return_to_draft_view,
+        name="api-budget-return-to-draft",
+    ),
     path(
         "api/budgets/<int:budget_id>/approve/",
         api.budget_approve_view,

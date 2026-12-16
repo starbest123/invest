@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, getAccessToken } from "../../api";
+import { useDialogA11y } from "../../hooks/useDialogA11y";
 
 export type ExcelTargetType =
   | "companies"
@@ -544,6 +545,8 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
     };
   }, [enabledSheets, parseData, reviewedRows, virtualNewSubsidiaries, virtualNewParticipants]);
 
+  const dialogRef = useDialogA11y(open && Boolean(parseData), onClose, busy || reparsing);
+
   if (!open || !parseData) return null;
 
   const activeToken = token ?? getAccessToken();
@@ -579,16 +582,11 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
       fd.append("sheet_name", targetSheet);
       if (nextTarget) fd.append("target_type", nextTarget);
 
-      const res = await fetch("/api/imports/excel/parse/", {
-        method: "POST",
-        headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : {},
-        credentials: "same-origin",
-        body: fd,
-      });
-      const json: ExcelParseResponse = await res.json();
-      if (!res.ok) {
-        throw new Error((json as any)?.detail || "تعذر تحليل الورقة المختارة.");
-      }
+      const json = await apiFetch<ExcelParseResponse>(
+        "/api/imports/excel/parse/",
+        { method: "POST", body: fd },
+        activeToken
+      );
       setParseData(json);
       setActiveSheetName(json.selected_sheet);
       setSheetDrafts((prev) => {
@@ -922,6 +920,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
         className="detail-modal-card wizard-modal-card"
         style={{ maxWidth: "940px", width: "95%" }}
         role="dialog"

@@ -12,6 +12,7 @@ export interface AuthUser {
   role: string;
   is_admin: boolean;
   subsidiary_ids: number[];
+  must_change_password?: boolean;
 }
 
 const LOGIN_PATH = "/api/auth/login/";
@@ -111,8 +112,10 @@ function buildHeaders(
   options: RequestInit,
   token: string | null
 ): Record<string, string> {
+  const isFormData =
+    typeof FormData !== "undefined" && options.body instanceof FormData;
   const headers: Record<string, string> = {
-    "Content-Type": "application/json",
+    ...(isFormData ? {} : { "Content-Type": "application/json" }),
     ...(options.headers as Record<string, string> | undefined),
   };
   if (token) {
@@ -192,10 +195,21 @@ export async function apiDownloadBlob(
       credentials: "same-origin",
     });
 
-  let response = await send(token ?? accessToken);
+  const networkErrorMsg =
+    "تعذر الاتصال بالخادم لتنزيل الملف — أعد المحاولة بعد التحقق من الاتصال.";
+  let response: Response;
+  try {
+    response = await send(token ?? accessToken);
+  } catch {
+    throw new Error(networkErrorMsg);
+  }
   if (response.status === 401) {
     if (await refreshAccessToken()) {
-      response = await send(accessToken);
+      try {
+        response = await send(accessToken);
+      } catch {
+        throw new Error(networkErrorMsg);
+      }
     }
     if (response.status === 401) {
       window.dispatchEvent(new Event("kds-auth-expired"));

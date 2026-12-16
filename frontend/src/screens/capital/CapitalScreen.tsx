@@ -73,6 +73,9 @@ export interface CapitalScreenProps {
   reallocRef: string;
   setReallocRef: React.Dispatch<React.SetStateAction<string>>;
   capitalOverview: any;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
 }
 
 export const CapitalScreen: React.FC<CapitalScreenProps> = ({
@@ -133,11 +136,16 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
   reallocRef: _reallocRef,
   setReallocRef: _setReallocRef,
   capitalOverview,
+  loading = false,
+  error = null,
+  onRetry,
 }) => {
   const [showWizard, setShowWizard] = React.useState(false);
   const [wizardKind, setWizardKind] = React.useState<CapitalWizardKind>("add");
   const [wizardPartId, setWizardPartId] = React.useState<string>("");
   const [tableTab, setTableTab] = React.useState<"balances" | "movements" | "allocations">("balances");
+
+  const hasData = Boolean(capitalOverview);
 
   return (
     <div className="ds-capital-page">
@@ -153,6 +161,7 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
             <button
               type="button"
               className="btn ds-btn-wizard"
+              disabled={loading || (Boolean(error) && !hasData)}
               onClick={() => {
                 setWizardKind("add");
                 setWizardPartId("");
@@ -165,11 +174,32 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
         )}
       </div>
 
-      <BalanceCheck
-        poolTotal={currentPoolNum}
-        allocatedTotal={currentAllocNum}
-        unallocatedTotal={currentUnallocNum}
-      />
+      {error && !hasData ? (
+        <div className="screen-error-panel" role="alert">
+          <div className="screen-error-title">تعذر تحميل بيانات رأس المال</div>
+          <p className="screen-error-desc">{error}</p>
+          {onRetry && (
+            <button type="button" className="btn btn-secondary" onClick={onRetry}>
+              إعادة المحاولة
+            </button>
+          )}
+        </div>
+      ) : loading && !hasData ? (
+        <div className="card-grid" aria-busy="true" aria-label="جارٍ تحميل أرصدة رأس المال">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="card skeleton-card">
+              <div className="skeleton-line skeleton-line-sm" />
+              <div className="skeleton-line skeleton-line-lg" />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <BalanceCheck
+          poolTotal={currentPoolNum}
+          allocatedTotal={currentAllocNum}
+          unallocatedTotal={currentUnallocNum}
+        />
+      )}
 
       <CapitalWizardModal
         open={showWizard}
@@ -245,7 +275,12 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
       {tableTab === "balances" && (
       <div className="panel">
         <h3>أرصدة المستثمرين في الشركة الأم والأرصدة غير المخصّصة</h3>
-        <DataTable caption="أرصدة المستثمرين في الشركة الأم" head={<>
+        <DataTable
+          caption="أرصدة المستثمرين في الشركة الأم"
+          loading={loading}
+          error={error}
+          onRetry={onRetry}
+          head={<>
               <th>المستثمر</th>
               <th>إجمالي رأس المال في الأم</th>
               <th>المخصّص للفرعيات</th>
@@ -253,7 +288,7 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
               <th>تفصيل التخصيص على الفرعيات</th>
               {isAdmin && <th>إجراء التخصيص</th>}
 
-          </>} colSpan={6}>
+          </>} colSpan={isAdmin ? 6 : 5}>
             {(capitalOverview?.investor_balances ?? [])
               .filter(
                 (ib: any) =>
@@ -270,15 +305,15 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
                     <td>
                       <strong>{ib.participant_name}</strong>
                     </td>
-                    <td>{formatDzd(ib.total_capital)}</td>
-                    <td>{formatDzd(ib.allocated_capital)}</td>
+                    <td><bdi className="num-bidi">{formatDzd(ib.total_capital)}</bdi></td>
+                    <td><bdi className="num-bidi">{formatDzd(ib.allocated_capital)}</bdi></td>
                     <td>
                       <strong
                         style={{
                           color: unallocVal > 0 ? "var(--color-warning)" : "var(--color-success)",
                         }}
                       >
-                        {formatDzd(ib.unallocated_capital)}
+                        <bdi className="num-bidi">{formatDzd(ib.unallocated_capital)}</bdi>
                       </strong>
                     </td>
                     <td>
@@ -292,7 +327,7 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
                             .join(" | ")}
                     </td>
                     {isAdmin && (
-                      <td>
+                      <td data-export-ignore="true">
                         {unallocVal > 0 ? (
                           <button
                             type="button"
@@ -322,7 +357,12 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
       {tableTab === "movements" && (
       <div className="panel">
         <h3>سجل حركات صندوق الشركة الأم (الإيداع والسحب وإعادة الضخ والخسائر)</h3>
-        <DataTable caption="حركات صندوق الشركة الأم" head={<>
+        <DataTable
+          caption="حركات صندوق الشركة الأم"
+          loading={loading}
+          error={error}
+          onRetry={onRetry}
+          head={<>
               <th>المشارك</th>
               <th>نوع الحركة</th>
               <th>المبلغ</th>
@@ -358,16 +398,16 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
                 <td>
                   <span className="badge badge-draft">{m.kind_display}</span>
                 </td>
-                <td>{formatDzd(m.amount)}</td>
+                <td><bdi className="num-bidi">{formatDzd(m.amount)}</bdi></td>
                 <td>{formatDate(m.effective_on)}</td>
-                <td>{m.days_active != null ? `${m.days_active} يوم` : "365 يوم"}</td>
+                <td>{m.days_active != null ? `${m.days_active} يوم` : "—"}</td>
                 <td>
                   {isPartialAlloc ? (
                     <span>
                       {m.weight_percent ?? "0.00"}% (على المخصّص فقط: {formatDzd(linkedAllocAmt)}؛ غير المخصّص {formatDzd(unallocPartAmt)} = 0%)
                     </span>
                   ) : (
-                    <span>{m.weight_percent ? `${m.weight_percent}%` : "100.00%"}</span>
+                    <span>{m.weight_percent != null && m.weight_percent !== "" ? `${m.weight_percent}%` : "—"}</span>
                   )}
                 </td>
                 <td>{formatDate(m.entered_at)}</td>
@@ -385,7 +425,12 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
         <h3>
           سجل حركات التخصيص للفرعيات والمقاصة الداخلية (تاريخ بداية الوزن الزمني الفعلي)
         </h3>
-        <DataTable caption="حركات التخصيص للفرعيات والمقاصة" head={<>
+        <DataTable
+          caption="حركات التخصيص للفرعيات والمقاصة"
+          loading={loading}
+          error={error}
+          onRetry={onRetry}
+          head={<>
               <th>المستثمر</th>
               <th>الشركة الفرعية</th>
               <th>بيان حركة التخصيص / المقاصة</th>
@@ -405,10 +450,10 @@ export const CapitalScreen: React.FC<CapitalScreenProps> = ({
                 <td>
                   <span className="badge badge-draft">{am.kind_display}</span>
                 </td>
-                <td>{formatDzd(am.amount)}</td>
+                <td><bdi className="num-bidi">{formatDzd(am.amount)}</bdi></td>
                 <td>{formatDate(am.effective_on)}</td>
-                <td>{am.days_active != null ? `${am.days_active} يوم` : "0 يوم"}</td>
-                <td>{am.weight_percent ? `${am.weight_percent}%` : "0.00%"}</td>
+                <td>{am.days_active != null ? `${am.days_active} يوم` : "—"}</td>
+                <td>{am.weight_percent != null && am.weight_percent !== "" ? `${am.weight_percent}%` : "—"}</td>
                 <td>{am.decision_ref}</td>
               </tr>
             ))}

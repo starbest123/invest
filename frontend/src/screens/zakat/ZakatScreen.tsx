@@ -10,6 +10,7 @@ import {
 import { BudgetAmountInput } from "../../components/BudgetAmountInput";
 import { DateField } from "../../components/DateField";
 import { DataTable } from "../../components/DataTable";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { formatDate } from "../../utils/format";
 
 interface ZakatReadinessSubsidiary {
@@ -84,6 +85,9 @@ export interface ZakatScreenProps {
   setZakatList: React.Dispatch<React.SetStateAction<any[]>>;
   selectedZakatCard: any | null;
   setSelectedZakatCard: React.Dispatch<React.SetStateAction<any | null>>;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
 }
 
 function formatRatePercentFallback(rawRate: unknown): string {
@@ -137,15 +141,21 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
   setZakatList,
   selectedZakatCard,
   setSelectedZakatCard,
+  loading = false,
+  error = null,
+  onRetry,
 }) => {
   const noFiscalYears = fiscalYears.length === 0;
   const [zakatArchiveWarning, setZakatArchiveWarning] = React.useState("");
   const [zakatAdvances, setZakatAdvances] = React.useState<any[]>([]);
   const [advAmountErr, setAdvAmountErr] = React.useState("");
   const [readiness, setReadiness] = React.useState<ZakatReadinessData | null>(null);
+  const [readinessLoading, setReadinessLoading] = React.useState(false);
+  const [readinessError, setReadinessError] = React.useState<string | null>(null);
   const [nisabInput, setNisabInput] = React.useState("");
   const [nisabErr, setNisabErr] = React.useState("");
   const [showAllYears, setShowAllYears] = React.useState(false);
+  const [showApproveConfirm, setShowApproveConfirm] = React.useState(false);
   const readinessSeqRef = React.useRef(0);
 
   const selectedFy = fiscalYears.find((fy) => String(fy.id) === zakatFyId);
@@ -166,10 +176,14 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
       const requestedFyId = zakatFyId;
       if (!token || !requestedFyId) {
         setReadiness(null);
+        setReadinessLoading(false);
+        setReadinessError(null);
         setNisabInput("");
         setNisabErr("");
         return;
       }
+      setReadinessLoading(true);
+      setReadinessError(null);
       try {
         const data = await apiFetch<any>(
           `/api/zakat/readiness/?fiscal_year_id=${encodeURIComponent(requestedFyId)}`,
@@ -190,10 +204,16 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
           setReadiness(null);
           setNisabInput("");
         }
-      } catch {
+        setReadinessError(null);
+      } catch (err: any) {
         if (signal?.aborted || seq !== readinessSeqRef.current) return;
         setReadiness(null);
         setNisabInput("");
+        setReadinessError(err?.message || "تعذر تحميل حالة جاهزية الزكاة لهذه السنة.");
+      } finally {
+        if (!signal?.aborted && seq === readinessSeqRef.current) {
+          setReadinessLoading(false);
+        }
       }
     },
     [token, zakatFyId]
@@ -377,12 +397,17 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
 
   const selectedAdvSub = subsidiaries.find((s) => String(s.id) === zakatAdvSubId);
   const isAdvSubArchived = selectedAdvSub?.is_active === false;
+  const advAmountNum = Number(zakatAdvAmount || 0);
   const advanceReasons = [
+    ...(advAmountNum > 0 ? [] : ["أدخل مبلغ تسبيق أكبر من الصفر."]),
     ...(zakatAdvDate ? [] : ["أدخل تاريخ الدفع."]),
     ...(isAdvSubArchived ? ["الشركة مؤرشفة — ألغِ الأرشفة أولاً."] : []),
   ];
 
   const tableRows = showAllYears ? latestAllRows : latestRowsForFy;
+  const visibleAdvances = showAllYears || !selectedFy
+    ? zakatAdvances
+    : zakatAdvances.filter((adv) => String(adv.fiscal_year) === String(selectedFy.label));
 
   const handleSaveNisab = () =>
     guard.run("zakat-save-nisab", async () => {
@@ -452,6 +477,7 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
           token
         );
         setSuccessMsg("تم اعتماد حساب الزكاة وتسوية التسبيقات.");
+        setShowApproveConfirm(false);
         const updated = await apiFetch<any[]>("/api/zakat/", {}, token);
         setZakatList(updated);
         const updatedForFy = selectedFy
@@ -532,6 +558,18 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
             )}
           </div>
         </div>
+        {readinessError && (
+          <div className="alert-error" role="alert" style={{ marginTop: "0.75rem", marginBottom: 0, display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+            <span>{readinessError}</span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-small"
+              onClick={() => void loadReadiness()}
+            >
+              إعادة المحاولة
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Shariah Alert with Dynamic Rate & Simplified Formula */}
@@ -636,6 +674,7 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
                   id="zakat-nisab-input"
                   ariaLabel="نصاب الزكاة للسنة"
                   value={nisabInput}
+                  disabled={isYearApproved || Boolean(readinessError) || guard.isBusy("zakat-save-nisab")}
                   error={nisabErr}
                   onChangeCanonical={(canonical, parseErr) => {
                     if (parseErr) {
@@ -660,7 +699,7 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
               <button
                 type="button"
                 className="btn btn-secondary"
-                disabled={nisabSaveReasons.length > 0 || guard.isBusy("zakat-save-nisab")}
+                disabled={Boolean(readinessError) || nisabSaveReasons.length > 0 || guard.isBusy("zakat-save-nisab")}
                 aria-describedby="zakat-nisab-reason"
                 onClick={handleSaveNisab}
               >
@@ -696,7 +735,7 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
             <button
               type="button"
               className="btn"
-              disabled={calcReasons.length > 0 || guard.isBusy("zakat-calculate")}
+              disabled={Boolean(readinessError) || calcReasons.length > 0 || guard.isBusy("zakat-calculate")}
               aria-describedby="zakat-calc-reason"
               onClick={handleCalculateZakat}
             >
@@ -704,7 +743,7 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
             </button>
           )}
         </div>
-        <SubmitReason id="zakat-calc-reason" reasons={calcReasons} />
+        {isAdmin && <SubmitReason id="zakat-calc-reason" reasons={calcReasons} />}
         {zakatArchiveWarning && (
           <div className="alert-warning" role="status" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
             {zakatArchiveWarning}
@@ -761,14 +800,31 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
             <button
               type="button"
               className="btn btn-success"
-              disabled={!canApprove || guard.isBusy("zakat-approve")}
+              disabled={!canApprove || Boolean(readinessError) || guard.isBusy("zakat-approve")}
               aria-describedby="zakat-approve-reason"
-              onClick={handleApproveZakat}
+              onClick={() => {
+                clearMessages();
+                setShowApproveConfirm(true);
+              }}
             >
               اعتماد الزكاة
             </button>
           </div>
           <SubmitReason id="zakat-approve-reason" reasons={approveReasons} />
+          <ConfirmDialog
+            open={showApproveConfirm}
+            title="تأكيد الاعتماد النهائي للزكاة"
+            description={
+              groupSummary
+                ? `سيُعتمد حساب زكاة سنة ${selectedFy?.label || "—"} لعدد ${groupSummary.total_partners_count} شريك (${groupSummary.eligible_partners_count} بلغوا النصاب)، بإجمالي زكاة مستحقة ${formatDzd(groupSummary.total_due)}، وتُسوى التسبيقات والفوائض المرحّلة نهائياً.`
+                : `هل تريد اعتماد حساب زكاة سنة ${selectedFy?.label || "—"} نهائياً وتسوية التسبيقات؟`
+            }
+            confirmLabel="تأكيد اعتماد الزكاة"
+            tone="warning"
+            busy={guard.isBusy("zakat-approve")}
+            onCancel={() => setShowApproveConfirm(false)}
+            onConfirm={handleApproveZakat}
+          />
         </div>
       )}
 
@@ -788,7 +844,8 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
           >
             <h3 style={{ margin: 0 }}>
               بطاقة حساب الزكاة السنوية — الشريك: {selectedZakatCard.person_name} — السنة:{" "}
-              {selectedZakatCard.fiscal_year} (الإصدار {selectedZakatCard.version})
+              {selectedZakatCard.fiscal_year}
+              {selectedZakatCard.version != null ? ` (الإصدار ${selectedZakatCard.version})` : ""}
             </h3>
             <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
               <span
@@ -829,8 +886,10 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
                   2. يُخصم: الحصة التناسبية من الأموال غير الزكوية (الاستثمارات الصافية + تسبيق
                   الكراء)
                 </div>
-                <div className="card-value" style={{ color: "#c53030" }}>
-                  {formatDzd(-Number(selectedZakatCard.non_zakat_share || 0))}
+                <div className="card-value" style={{ color: "var(--color-danger)" }}>
+                  <bdi className="num-bidi">
+                    {formatDzd(-Number(selectedZakatCard.non_zakat_share || 0))}
+                  </bdi>
                 </div>
               </div>
               <div className="card card-derived">
@@ -907,6 +966,9 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
         <DataTable
           caption="سجلات الزكاة"
           colSpan={10}
+          loading={loading || (readinessLoading && tableRows.length === 0)}
+          error={error}
+          onRetry={onRetry}
           isEmpty={tableRows.length === 0}
           emptyMessage="لا توجد حسابات زكاة لهذه السنة بعد."
           head={
@@ -918,7 +980,7 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
               <th>غير الزكوية</th>
               <th>وعاء الزكاة</th>
               <th>الزكاة المستحقة</th>
-              <th>التسبيقات</th>
+              <th>التسبيقات والمرحل سابقاً</th>
               <th>المتبقي (للعرض)</th>
               <th>المرحَّل</th>
             </>
@@ -931,19 +993,32 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
               onClick={() => setSelectedZakatCard(z)}
             >
               <td data-label="الشريك">
-                <strong>{z.person_name}</strong>
+                <button
+                  type="button"
+                  className="row-select-btn"
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    setSelectedZakatCard(z);
+                  }}
+                >
+                  {z.person_name}
+                </button>
               </td>
               <td data-label="السنة">{z.fiscal_year}</td>
               <td data-label="الحالة">
                 <StatusBadge status={z.status} />
               </td>
-              <td data-label="الأموال الخاصة">{formatDzd(z.own_funds)}</td>
-              <td data-label="غير الزكوية">{formatDzd(z.non_zakat_share)}</td>
-              <td data-label="وعاء الزكاة">{formatDzd(z.base)}</td>
-              <td data-label="الزكاة المستحقة">{formatDzd(z.due)}</td>
-              <td data-label="التسبيقات">{formatDzd(z.advances_share)}</td>
-              <td data-label="المتبقي">{formatDzd(z.remaining)}</td>
-              <td data-label="المرحَّل">{formatDzd(z.carried_out)}</td>
+              <td data-label="الأموال الخاصة"><bdi className="num-bidi">{formatDzd(z.own_funds)}</bdi></td>
+              <td data-label="غير الزكوية"><bdi className="num-bidi">{formatDzd(z.non_zakat_share)}</bdi></td>
+              <td data-label="وعاء الزكاة"><bdi className="num-bidi">{formatDzd(z.base)}</bdi></td>
+              <td data-label="الزكاة المستحقة"><bdi className="num-bidi">{formatDzd(z.due)}</bdi></td>
+              <td data-label="التسبيقات">
+                <bdi className="num-bidi">
+                  {formatDzd(Number(z.advances_share || 0) + Number(z.carried_in || 0))}
+                </bdi>
+              </td>
+              <td data-label="المتبقي"><bdi className="num-bidi">{formatDzd(z.remaining)}</bdi></td>
+              <td data-label="المرحَّل"><bdi className="num-bidi">{formatDzd(z.carried_out)}</bdi></td>
             </tr>
           ))}
         </DataTable>
@@ -1006,6 +1081,7 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
                 type="button"
                 className="btn btn-secondary"
                 disabled={
+                  advAmountNum <= 0 ||
                   !zakatAdvDate ||
                   isAdvSubArchived ||
                   Boolean(advAmountErr) ||
@@ -1030,6 +1106,8 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
                         token
                       );
                       setSuccessMsg("تم تسجيل تسبيق الزكاة وتحديث بند تسبيقات الزكاة.");
+                      setZakatAdvAmount("");
+                      setZakatAdvDate("");
                       const updated = await apiFetch<any[]>("/api/zakat/", {}, token);
                       setZakatList(updated);
                       const updatedLatest = getLatestNonSupersededRows(updated);
@@ -1055,8 +1133,8 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
         <DataTable
           caption="تسبيقات الزكاة"
           colSpan={4}
-          isEmpty={zakatAdvances.length === 0}
-          emptyMessage="لا توجد تسبيقات زكاة مسجلة بعد."
+          isEmpty={visibleAdvances.length === 0}
+          emptyMessage="لا توجد تسبيقات زكاة مسجلة لهذه السنة بعد."
           head={
             <>
               <th>الشركة الدافعة</th>
@@ -1066,13 +1144,13 @@ export const ZakatScreen: React.FC<ZakatScreenProps> = ({
             </>
           }
         >
-          {zakatAdvances.map((adv) => (
+          {visibleAdvances.map((adv) => (
             <tr key={adv.id}>
               <td data-label="الشركة الدافعة">
                 <strong>{adv.payer_subsidiary_name}</strong>
               </td>
               <td data-label="السنة التجارية">{adv.fiscal_year}</td>
-              <td data-label="المبلغ">{formatDzd(adv.amount)}</td>
+              <td data-label="المبلغ"><bdi className="num-bidi">{formatDzd(adv.amount)}</bdi></td>
               <td data-label="تاريخ الدفع">{formatDate(adv.paid_on)}</td>
             </tr>
           ))}

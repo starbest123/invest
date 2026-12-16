@@ -1,12 +1,16 @@
 import React from "react";
-import { NAV_GROUPS, ScreenKey } from "../types";
+import { ADMIN_FOOTER_ITEM, NAV_GROUPS, ScreenKey } from "../types";
 import { formatDzd } from "../utils/format";
 import { applyTheme, resolveEffectiveTheme } from "../utils/theme";
+import { useDialogA11y } from "../hooks/useDialogA11y";
 
 export interface GlobalSearchModalProps {
   open: boolean;
   onClose: () => void;
   setScreen: (screen: ScreenKey) => void;
+  isAdmin?: boolean;
+  onOpenStatement?: (participantId?: number | string) => void;
+  onOpenBudget?: (budgetId: number) => void;
   companies: any[];
   participants: any[];
   budgets: any[];
@@ -24,6 +28,9 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   open,
   onClose,
   setScreen,
+  isAdmin = false,
+  onOpenStatement,
+  onOpenBudget,
   companies,
   participants,
   budgets,
@@ -31,6 +38,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   const [query, setQuery] = React.useState("");
   const [activeIndex, setActiveIndex] = React.useState(0);
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const dialogRef = useDialogA11y(open, onClose);
 
   React.useEffect(() => {
     if (!open) {
@@ -38,29 +46,33 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
       setActiveIndex(0);
       return;
     }
-    inputRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  }, [open]);
 
   const items: SearchResultItem[] = React.useMemo(() => {
-    const list: SearchResultItem[] = [
-      {
+    const list: SearchResultItem[] = [];
+    if (isAdmin) {
+      list.push({
         id: "act-capital",
         label: "إضافة أو تخصيص رأس مال",
         meta: "فتح شاشة رأس المال",
         category: "إجراء سريع",
         action: () => setScreen("S05"),
-      },
+      });
+    }
+    list.push(
       {
         id: "act-statement",
-        label: "إصدار كشف حساب شريك (A4)",
-        meta: "فتح شاشة التقارير",
+        label: "إصدار كشف حساب شريك للطباعة",
+        meta: "فتح كشف الحساب المطبوع",
         category: "إجراء سريع",
-        action: () => setScreen("S14"),
+        action: () => {
+          if (onOpenStatement) {
+            onOpenStatement();
+          } else {
+            setScreen("S14");
+          }
+        },
       },
       {
         id: "act-theme",
@@ -71,11 +83,12 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           const cur = document.documentElement.dataset.theme || resolveEffectiveTheme("auto");
           applyTheme(cur === "dark" ? "light" : "dark", true);
         },
-      },
-    ];
+      }
+    );
 
     for (const grp of NAV_GROUPS) {
       for (const item of grp.items) {
+        if (item.adminOnly && !isAdmin) continue;
         list.push({
           id: `nav-${item.key}`,
           label: item.label,
@@ -83,6 +96,15 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           action: () => setScreen(item.key),
         });
       }
+    }
+
+    if (isAdmin) {
+      list.push({
+        id: `nav-${ADMIN_FOOTER_ITEM.key}`,
+        label: ADMIN_FOOTER_ITEM.label,
+        category: "إدارة",
+        action: () => setScreen(ADMIN_FOOTER_ITEM.key),
+      });
     }
 
     for (const c of companies) {
@@ -108,13 +130,18 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     for (const b of budgets) {
       list.push({
         id: `budget-${b.id}`,
-        label: `${b.subsidiary_name || "ميزانية"} — ${b.fiscal_year_label || b.id}`,
+        label: `${b.subsidiary_name || "ميزانية"} — ${b.fiscal_year || b.fiscal_year_label || b.id}`,
         category: "ميزانية",
-        action: () => setScreen("S06"),
+        action: () => {
+          setScreen("S06");
+          if (onOpenBudget && b.id) {
+            onOpenBudget(Number(b.id));
+          }
+        },
       });
     }
     return list;
-  }, [companies, participants, budgets, setScreen]);
+  }, [companies, participants, budgets, setScreen, isAdmin, onOpenStatement, onOpenBudget]);
 
   if (!open) return null;
 
@@ -124,7 +151,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         (it) =>
           it.label.toLowerCase().includes(q) ||
           it.category.toLowerCase().includes(q) ||
-          (it.meta && it.meta.toLowerCase().includes(q)),
+          (it.meta && it.meta.toLowerCase().includes(q))
       )
     : items.slice(0, 12);
 
@@ -138,7 +165,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setActiveIndex((prev) =>
-        visible.length > 0 ? (prev - 1 + visible.length) % visible.length : 0,
+        visible.length > 0 ? (prev - 1 + visible.length) % visible.length : 0
       );
     } else if (e.key === "Enter" && visible[clampedIdx]) {
       e.preventDefault();
@@ -150,8 +177,10 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   return (
     <div className="session-overlay" onClick={onClose}>
       <div
+        ref={dialogRef}
         className="global-search-modal"
         role="dialog"
+        aria-modal="true"
         aria-label="البحث الشامل"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
@@ -196,7 +225,12 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                 <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
                   <span>{item.label}</span>
                   {item.meta && (
-                    <span style={{ fontSize: "0.72rem", color: "var(--color-on-surface-variant)" }}>
+                    <span
+                      style={{
+                        fontSize: "0.72rem",
+                        color: "var(--color-on-surface-variant)",
+                      }}
+                    >
                       {item.meta}
                     </span>
                   )}

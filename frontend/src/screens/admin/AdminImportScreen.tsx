@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { apiFetch, getAccessToken } from "../../api";
+import { apiDownloadBlob, apiFetch, getAccessToken } from "../../api";
 import { SubmitGuard } from "../../hooks/useSubmitGuard";
 import { formatDate } from "../../utils/format";
 import { DataTable } from "../../components/DataTable";
@@ -39,7 +39,9 @@ export const AdminImportScreen: React.FC<AdminImportScreenProps> = ({
   const [jsonError, setJsonError] = useState("");
   const [fyError, setFyError] = useState("");
   const [confirmFyOpen, setConfirmFyOpen] = useState(false);
+  const [fyDialogError, setFyDialogError] = useState("");
   const [pendingImportData, setPendingImportData] = useState<any | null>(null);
+  const [importDialogError, setImportDialogError] = useState("");
   const [excelDownloading, setExcelDownloading] = useState(false);
   const [excelParsing, setExcelParsing] = useState(false);
   const [excelModalOpen, setExcelModalOpen] = useState(false);
@@ -52,30 +54,11 @@ export const AdminImportScreen: React.FC<AdminImportScreenProps> = ({
     clearMessages();
     setExcelDownloading(true);
     try {
-      const res = await fetch("/api/imports/excel/template/", {
-        method: "GET",
-        headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : {},
-        credentials: "same-origin",
-      });
-      if (!res.ok) {
-        let msg = "تعذر تحميل قالب Excel.";
-        try {
-          const errJson = await res.json();
-          if (errJson?.detail) msg = errJson.detail;
-        } catch {
-          // ignore non-json error body
-        }
-        throw new Error(msg);
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "kds_import_template.xlsx";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      await apiDownloadBlob(
+        "/api/imports/excel/template/",
+        "kds_import_template.xlsx",
+        activeToken
+      );
     } catch (err: any) {
       setErrorMsg(err.message || "تعذر تحميل قالب Excel.");
     } finally {
@@ -92,16 +75,11 @@ export const AdminImportScreen: React.FC<AdminImportScreenProps> = ({
     try {
       const fd = new FormData();
       fd.append("file", file);
-      const res = await fetch("/api/imports/excel/parse/", {
-        method: "POST",
-        headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : {},
-        credentials: "same-origin",
-        body: fd,
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json?.detail || "تعذر تحليل ملف Excel.");
-      }
+      const json = await apiFetch<ExcelParseResponse>(
+        "/api/imports/excel/parse/",
+        { method: "POST", body: fd },
+        activeToken
+      );
       setExcelFile(file);
       setExcelParseData(json);
       setExcelModalOpen(true);
@@ -141,6 +119,7 @@ export const AdminImportScreen: React.FC<AdminImportScreenProps> = ({
       return;
     }
     setFyError("");
+    setFyDialogError("");
     setConfirmFyOpen(true);
   };
 
@@ -153,6 +132,7 @@ export const AdminImportScreen: React.FC<AdminImportScreenProps> = ({
       setJsonError("صيغة ملف JSON غير صالحة. يرجى التحقق من الأقواس والفواصل.");
       return;
     }
+    setImportDialogError("");
     setPendingImportData(parsed);
   };
 
@@ -322,11 +302,16 @@ export const AdminImportScreen: React.FC<AdminImportScreenProps> = ({
                 title="تأكيد فتح سنة تجارية جديدة"
                 description={`هل تريد فتح السنة التجارية ${newFyYear} (من 1 جانفي ${newFyYear} إلى 31 ديسمبر ${newFyYear})؟`}
                 confirmLabel="تأكيد فتح السنة"
+                error={fyDialogError}
                 busy={guard.isBusy("fiscal-year-create")}
-                onCancel={() => setConfirmFyOpen(false)}
+                onCancel={() => {
+                  setConfirmFyOpen(false);
+                  setFyDialogError("");
+                }}
                 onConfirm={() => {
                   void guard.run("fiscal-year-create", async () => {
                     clearMessages();
+                    setFyDialogError("");
                     try {
                       await apiFetch(
                         "/api/fiscal-years/",
@@ -340,6 +325,7 @@ export const AdminImportScreen: React.FC<AdminImportScreenProps> = ({
                       setSuccessMsg(`تم إنشاء السنة التجارية ${newFyYear} بنجاح.`);
                       await loadCommonData(token);
                     } catch (err: any) {
+                      setFyDialogError(err?.message || "تعذر فتح السنة التجارية.");
                       setErrorMsg(err.message);
                     }
                   });
@@ -368,13 +354,18 @@ export const AdminImportScreen: React.FC<AdminImportScreenProps> = ({
                 }
                 confirmLabel="تأكيد الاستيراد"
                 tone="warning"
+                error={importDialogError}
                 busy={guard.isBusy("import-run")}
-                onCancel={() => setPendingImportData(null)}
+                onCancel={() => {
+                  setPendingImportData(null);
+                  setImportDialogError("");
+                }}
                 onConfirm={() => {
                   const dataToSend = pendingImportData;
                   if (!dataToSend) return;
                   void guard.run("import-run", async () => {
                     clearMessages();
+                    setImportDialogError("");
                     try {
                       await apiFetch(
                         "/api/imports/",
@@ -388,6 +379,7 @@ export const AdminImportScreen: React.FC<AdminImportScreenProps> = ({
                       setSuccessMsg("تم استيراد دفعة الترحيل والتحقق من توازنها بنجاح.");
                       await loadCommonData(token);
                     } catch (err: any) {
+                      setImportDialogError(err?.message || "بيانات الاستيراد غير صالحة.");
                       setErrorMsg(err.message || "بيانات الاستيراد غير صالحة.");
                     }
                   });

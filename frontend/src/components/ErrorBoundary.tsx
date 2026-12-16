@@ -2,38 +2,41 @@ import React from "react";
 
 interface ErrorBoundaryState {
   hasError: boolean;
-  message: string;
 }
 
 export class ErrorBoundary extends React.Component<
-  { children: React.ReactNode },
+  { children: React.ReactNode; onRetry?: () => void },
   ErrorBoundaryState
 > {
-  constructor(props: { children: React.ReactNode }) {
+  constructor(props: { children: React.ReactNode; onRetry?: () => void }) {
     super(props);
-    this.state = { hasError: false, message: "" };
+    this.state = { hasError: false };
   }
 
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return {
-      hasError: true,
-      message: error?.message || "حدث خطأ غير متوقع في الواجهة.",
-    };
+  static getDerivedStateFromError(): ErrorBoundaryState {
+    return { hasError: true };
   }
 
   render() {
     if (this.state.hasError) {
       return (
-        <div className="panel" role="alert">
+        <div className="panel screen-error-panel" role="alert">
           <h3>تعذر عرض هذه الشاشة</h3>
-          <p>{this.state.message}</p>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => this.setState({ hasError: false, message: "" })}
-          >
-            إعادة المحاولة
-          </button>
+          <p className="page-subtitle">
+            حدث خطأ غير متوقع أثناء عرض بيانات الشاشة. يمكنك إعادة المحاولة أو الانتقال إلى شاشة أخرى.
+          </p>
+          <div style={{ marginTop: "1rem" }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                this.setState({ hasError: false });
+                this.props.onRetry?.();
+              }}
+            >
+              إعادة المحاولة
+            </button>
+          </div>
         </div>
       );
     }

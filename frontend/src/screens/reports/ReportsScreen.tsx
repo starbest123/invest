@@ -24,13 +24,13 @@ const REPORT_GROUPS: {
       { key: "capital_movements", label: "4. تقرير الحركات الرأسمالية", desc: "الضخ والسحب والوزن الزمني" },
       { key: "profits_losses", label: "5. تقرير الأرباح والخسائر", desc: "أنصبة الجهد والمال والخسائر" },
       { key: "entitlements_payments", label: "6. تقرير الاستحقاقات والمدفوعات", desc: "السحب وإعادة الضخ والتسويات" },
-      { key: "reallocations", label: "8. تقرير إعادة تخصيص رأس المال", desc: "التحويلات المعتمدة بقرار الأم" },
+      { key: "reallocations", label: "7. تقرير إعادة تخصيص رأس المال", desc: "التحويلات المعتمدة بقرار الأم" },
     ],
   },
   {
     group: "3. العمليات والالتزامات",
     items: [
-      { key: "loans", label: "7. تقرير السلف", desc: "مستحقات وديون الوحدات الأخرى" },
+      { key: "loans", label: "8. تقرير السلف", desc: "مستحقات وديون الوحدات الأخرى" },
       { key: "budgets", label: "9. تقرير الميزانيات", desc: "الميزانيات الختامية والتوازن" },
       { key: "assets_depreciation", label: "10. تقرير الأصول والاهتلاكات", desc: "القيمة الدفترية والأقساط السنوية" },
       { key: "zakat", label: "11. تقرير الزكاة", desc: "أوعية الشركاء والتسبيقات والمرحّل" },
@@ -46,19 +46,19 @@ const REPORT_GROUPS: {
 ];
 
 const REPORT_FILTERS_MAP: Record<string, ReportFilterKey[]> = {
-  companies: ["company", "fy"],
-  participants: ["company", "participant"],
-  capital: ["company", "participant", "fy"],
-  capital_movements: ["company", "participant", "fy", "month", "kind", "status"],
+  companies: ["company"],
+  participants: ["participant"],
+  capital: ["company"],
+  capital_movements: ["company", "participant", "month", "kind"],
   profits_losses: ["company", "participant", "fy", "status"],
-  entitlements_payments: ["company", "participant", "fy", "status"],
-  loans: ["company", "fy", "status"],
-  reallocations: ["company", "fy", "month", "status"],
+  entitlements_payments: ["participant", "fy"],
+  loans: ["company", "status"],
+  reallocations: ["company", "month"],
   budgets: ["company", "fy", "status"],
-  assets_depreciation: ["company", "fy", "status"],
-  zakat: ["company", "participant", "fy", "status"],
+  assets_depreciation: ["company", "fy"],
+  zakat: ["fy", "status"],
   annual: ["fy"],
-  audit_log: ["company", "fy", "month"],
+  audit_log: [],
 };
 
 export interface ReportsScreenProps {
@@ -85,6 +85,9 @@ export interface ReportsScreenProps {
   capitalOverview?: any | null;
   entitlements?: any[];
   activeTab?: "reports" | "statement";
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
 }
 
 export const ReportsScreen: React.FC<ReportsScreenProps> = ({
@@ -111,6 +114,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   capitalOverview = null,
   entitlements = [],
   activeTab = "reports",
+  loading = false,
+  error = null,
+  onRetry,
 }) => {
   const [exporting, setExporting] = React.useState<"excel" | "pdf" | null>(null);
   const [exportError, setExportError] = React.useState("");
@@ -124,6 +130,20 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
     "status",
   ];
   const hasFilter = (key: ReportFilterKey) => activeFilters.includes(key);
+
+  const handleSelectReport = (key: string) => {
+    setSelectedReportType(key);
+    const nextFilters = REPORT_FILTERS_MAP[key] ?? [];
+    if (!nextFilters.includes("company")) setRepFilterCompany("");
+    if (!nextFilters.includes("participant")) setRepFilterParticipant("");
+    if (!nextFilters.includes("fy")) setRepFilterFy("");
+    if (!nextFilters.includes("month")) setRepFilterMonth("");
+    if (!nextFilters.includes("kind")) setRepFilterKind("");
+    if (!nextFilters.includes("status")) setRepFilterStatus("");
+    setExportError("");
+  };
+
+  const canExportReport = !loading && !error && Boolean(reportData) && exporting === null;
 
   const handleExport = async (format: "excel" | "pdf") => {
     setExportError("");
@@ -170,7 +190,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                       <button
                         type="button"
                         className="btn btn-secondary"
-                        disabled={exporting !== null}
+                        disabled={!canExportReport}
                         onClick={() => handleExport("excel")}
                       >
                         {exporting === "excel" ? "جارٍ التصدير..." : "تصدير جدول بيانات"}
@@ -178,7 +198,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                       <button
                         type="button"
                         className="btn"
-                        disabled={exporting !== null}
+                        disabled={!canExportReport}
                         onClick={() => handleExport("pdf")}
                       >
                         {exporting === "pdf" ? "جارٍ التصدير..." : "تصدير وثيقة مطبوعة"}
@@ -235,10 +255,11 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                         <button
                           key={opt.key}
                           type="button"
+                          aria-pressed={selectedReportType === opt.key}
                           className={`report-card-btn ${
                             selectedReportType === opt.key ? "active" : ""
                           }`}
-                          onClick={() => setSelectedReportType(opt.key)}
+                          onClick={() => handleSelectReport(opt.key)}
                         >
                           <strong style={{ color: "var(--color-primary)", fontSize: "0.86rem" }}>
                             {opt.label}
@@ -254,6 +275,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               </div>
 
               {/* Contextual Filters for the selected report only */}
+              {activeFilters.length > 0 && (
               <div className="panel">
                 <div className="form-row" style={{ marginBottom: 0 }}>
                   {hasFilter("company") && (
@@ -395,9 +417,28 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                   </div>
                 )}
               </div>
+              )}
 
               {/* Live Report Preview Table */}
-              {reportData && (
+              {error && !reportData ? (
+                <div className="screen-error-panel" role="alert">
+                  <div className="screen-error-title">تعذر تحميل بيانات التقرير</div>
+                  <p className="screen-error-desc">{error}</p>
+                  {onRetry && (
+                    <button type="button" className="btn btn-secondary" onClick={onRetry}>
+                      إعادة المحاولة
+                    </button>
+                  )}
+                </div>
+              ) : loading && !reportData ? (
+                <div className="panel" aria-busy="true" aria-label="جارٍ تحميل التقرير">
+                  <div className="table-loading-stack">
+                    <div className="skeleton-line skeleton-line-lg" />
+                    <div className="skeleton-line skeleton-line-md" />
+                    <div className="skeleton-line skeleton-line-sm" />
+                  </div>
+                </div>
+              ) : reportData && (
                 <div className="panel">
                   <div
                     style={{
@@ -419,6 +460,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                   <DataTable
                     caption={reportData.title || "معاينة التقرير"}
                     colSpan={(reportData.columns ?? []).length || 1}
+                    loading={loading}
+                    error={error}
+                    onRetry={onRetry}
                     isEmpty={(reportData.rows ?? []).length === 0}
                     head={
                       <>
@@ -430,9 +474,15 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                   >
                     {(reportData.rows ?? []).map((row: any, rIdx: number) => (
                       <tr key={rIdx}>
-                        {(reportData.columns ?? []).map((col: any) => (
-                          <td key={col.key} data-label={col.label}>{row[col.key]}</td>
-                        ))}
+                        {(reportData.columns ?? []).map((col: any) => {
+                          const val = row[col.key];
+                          const isNeg = typeof val === "string" && /^-/.test(val.trim());
+                          return (
+                            <td key={col.key} data-label={col.label}>
+                              {isNeg ? <bdi className="num-bidi">{val}</bdi> : val}
+                            </td>
+                          );
+                        })}
                       </tr>
                     ))}
                   </DataTable>

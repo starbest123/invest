@@ -4,9 +4,11 @@ import { SubmitGuard } from "../../hooks/useSubmitGuard";
 import {
   formatDzd,
   formatRatioPercent,
+  ImpactSummary,
   ReasonDialog,
   StatusBadge,
 } from "../../components/SharedComponents";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { DataTable } from "../../components/DataTable";
 import { BudgetAmountInput } from "../../components/BudgetAmountInput";
 
@@ -34,6 +36,7 @@ export interface BudgetDetailScreenProps {
   hasUnsavedChanges?: boolean;
   confirmLeaveUnsaved?: () => boolean;
   onGoToDistributionPreview?: () => void;
+  allowedSubsidiaryIds?: number[];
 }
 
 const BUDGET_GROUP_LABELS: Record<string, string> = {
@@ -88,22 +91,44 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
   hasUnsavedChanges = false,
   confirmLeaveUnsaved,
   onGoToDistributionPreview,
+  allowedSubsidiaryIds,
 }) => {
   const [livePreview, setLivePreview] = React.useState<{
     totals: any;
     derived_lines: Record<string, string>;
   } | null>(null);
   const [isPreviewLoading, setIsPreviewLoading] = React.useState(false);
+  const [previewError, setPreviewError] = React.useState<string | null>(null);
+  const [previewRetryTick, setPreviewRetryTick] = React.useState(0);
   const [lineErrors, setLineErrors] = React.useState<Record<string, string>>({});
+  const [showReturnDraftDialog, setShowReturnDraftDialog] = React.useState(false);
+  const [returnDraftReason, setReturnDraftReason] = React.useState("");
+  const [showApproveConfirm, setShowApproveConfirm] = React.useState(false);
+  const prevBudgetKeyRef = React.useRef<string>(`${selectedBudget?.id ?? ""}:${selectedBudget?.status ?? ""}`);
+
+  const canEditBudget =
+    isAdmin ||
+    !allowedSubsidiaryIds ||
+    allowedSubsidiaryIds.includes(selectedBudget.subsidiary_id);
 
   React.useEffect(() => {
+    const nextKey = `${selectedBudget?.id ?? ""}:${selectedBudget?.status ?? ""}`;
+    if (prevBudgetKeyRef.current === nextKey) return;
+    prevBudgetKeyRef.current = nextKey;
     setLivePreview(null);
+    setPreviewError(null);
     setLineErrors({});
+    setShowReturnDraftDialog(false);
+    setReturnDraftReason("");
+    setShowApproveConfirm(false);
   }, [selectedBudget?.id, selectedBudget?.status]);
 
   React.useEffect(() => {
     if (!selectedBudget || selectedBudget.status !== "draft" || !hasUnsavedChanges || !token) {
-      if (!hasUnsavedChanges) setLivePreview(null);
+      if (!hasUnsavedChanges) {
+        setLivePreview(null);
+        setPreviewError(null);
+      }
       return;
     }
     let cancelled = false;
@@ -124,6 +149,7 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
         }));
 
       setIsPreviewLoading(true);
+      setPreviewError(null);
       try {
         const res = await apiFetch<{
           totals: any;
@@ -135,9 +161,15 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
         );
         if (!cancelled) {
           setLivePreview(res);
+          setPreviewError(null);
         }
-      } catch {
-        // Keep user's typed values intact on preview error
+      } catch (err: any) {
+        if (!cancelled) {
+          setLivePreview(null);
+          setPreviewError(
+            err?.message || "تعذر تحديث معاينة الميزانية. أعد المحاولة قبل التقديم."
+          );
+        }
       } finally {
         if (!cancelled) setIsPreviewLoading(false);
       }
@@ -147,12 +179,23 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [selectedBudget, budgetDraftLines, hasUnsavedChanges, token]);
+  }, [selectedBudget, budgetDraftLines, hasUnsavedChanges, token, previewRetryTick]);
 
   const displayedTotals =
     selectedBudget.status === "draft" && livePreview?.totals
       ? livePreview.totals
       : selectedBudget.totals;
+
+  const assetsCents = Math.round(Number(displayedTotals?.total_assets || 0) * 100);
+  const liabilitiesSideCents =
+    Math.round(Number(displayedTotals?.total_capital || 0) * 100) +
+    Math.round(Number(displayedTotals?.total_debts || 0) * 100) +
+    Math.round(Number(displayedTotals?.result_before_grants || 0) * 100);
+  const balanceDiffCents = assetsCents - liabilitiesSideCents;
+  const liabilitiesSideTotal = (liabilitiesSideCents / 100).toFixed(2);
+  const balanceDiffText = (balanceDiffCents / 100).toFixed(2);
+  const isBalanceReady = !isPreviewLoading && !previewError;
+  const isBalanced = isBalanceReady && Math.abs(balanceDiffCents) <= 1;
 
   const getDisplayedAmount = (line: any): string => {
     if (
@@ -206,7 +249,7 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
   const computeGroupTotal = (items: any[]): string => {
     let totalCents = 0;
     for (const line of items) {
-      const isLocked = line.is_derived || selectedBudget.status !== "draft";
+      const isLocked = line.is_derived || selectedBudget.status !== "draft" || !canEditBudget;
       const raw = isLocked
         ? getDisplayedAmount(line)
         : (budgetDraftLines[line.code] ?? line.amount);
@@ -235,16 +278,17 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
               data-testid={`budget-group-total-${grp.groupCode}`}
               style={{ color: "#1e40af", whiteSpace: "nowrap" }}
             >
-              {formatDzd(groupTotal)}
+              <bdi className="num-bidi">{formatDzd(groupTotal)}</bdi>
             </strong>
           </td>
         </tr>
         {grp.items.map((line: any) => {
-          const isLocked = line.is_derived || selectedBudget.status !== "draft";
+          const isLocked = line.is_derived || selectedBudget.status !== "draft" || !canEditBudget;
           const currentVal = isLocked
             ? getDisplayedAmount(line)
             : (budgetDraftLines[line.code] ?? line.amount);
           const fieldError = isLocked ? "" : (lineErrors[line.code] || "");
+          const errorId = fieldError ? `budget-line-err-${line.code}` : undefined;
           return (
             <tr
               key={line.code}
@@ -258,6 +302,7 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
               <td>
                 <BudgetAmountInput
                   ariaLabel={line.name_ar}
+                  ariaDescribedBy={errorId}
                   className="budget-manual-input"
                   disabled={isLocked || isBusyBudget}
                   value={currentVal}
@@ -307,6 +352,7 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
                 />
                 {fieldError && (
                   <div
+                    id={errorId}
                     className="field-error"
                     role="alert"
                     style={{ marginTop: "0.25rem", fontSize: "0.8rem" }}
@@ -339,17 +385,31 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
           <button
             type="button"
             className="btn btn-secondary"
+            disabled={isPreviewLoading || Boolean(previewError)}
             onClick={handleExportBudgetCsv}
           >
-            تصدير CSV
+            تصدير جدول الميزانية
           </button>
         </div>
         {hasUnsavedChanges && (
           <span className="badge badge-incomplete" role="status">
-            تغييرات غير محفوظة {isPreviewLoading ? "— جارٍ تحديث المعاينة..." : "— معاينة حية"}
+            تغييرات غير محفوظة {isPreviewLoading ? "— جارٍ تحديث المعاينة..." : previewError ? "— تعذر تحديث المعاينة" : "— معاينة حية"}
           </span>
         )}
       </div>
+
+      {previewError && (
+        <div className="alert-error" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+          <span>{previewError}</span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setPreviewRetryTick((t) => t + 1)}
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      )}
 
       {/* Header Card of Balance Sheet */}
       <div className="panel">
@@ -372,50 +432,47 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
 
           <div className="form-row" style={{ marginBottom: 0 }}>
             {isAdmin && selectedBudget.status === "submitted" && (
-              <button
-                type="button"
-                className="btn btn-success"
-                disabled={
-                  isBusyBudget ||
-                  selectedBudget.subsidiary_is_active === false ||
-                  guard.isBusy("budget-approve")
-                }
-                title={
-                  selectedBudget.subsidiary_is_active === false
-                    ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
-                    : undefined
-                }
-                onClick={() =>
-                  guard.run("budget-approve", async () => {
-                  clearMessages();
-                  setIsBusyBudget(true);
-                  try {
-                    await apiFetch(
-                      `/api/budgets/${selectedBudget.id}/approve/`,
-                      { method: "POST", body: JSON.stringify({}) },
-                      token
-                    );
-                    setSuccessMsg("تم اعتماد الميزانية والنتيجة الختامية بنجاح.");
-                    await openBudgetDetail(selectedBudget.id, true);
-                    const [dashboardData, budgetRows] = await Promise.all([
-                      apiFetch("/api/dashboard/", {}, token),
-                      apiFetch<any[]>("/api/budgets/", {}, token),
-                    ]);
-                    setDashboard(dashboardData);
-                    setBudgets(budgetRows);
-                  } catch (err: any) {
-                    setErrorMsg(err.message);
-                  } finally {
-                    setIsBusyBudget(false);
+              <>
+                <button
+                  type="button"
+                  className="btn btn-warning"
+                  disabled={
+                    isBusyBudget ||
+                    selectedBudget.subsidiary_is_active === false ||
+                    guard.isBusy("budget-return-draft")
                   }
-                  })
-                }
-              >
-                {isBusyBudget ? "جارٍ الاعتماد..." : "اعتماد الميزانية"}
-              </button>
+                  onClick={() => {
+                    clearMessages();
+                    setReturnDraftReason("");
+                    setShowReturnDraftDialog(true);
+                  }}
+                >
+                  إعادة للمسودة للتعديل
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-success"
+                  disabled={
+                    isBusyBudget ||
+                    selectedBudget.subsidiary_is_active === false ||
+                    guard.isBusy("budget-approve")
+                  }
+                  title={
+                    selectedBudget.subsidiary_is_active === false
+                      ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
+                      : undefined
+                  }
+                  onClick={() => {
+                    clearMessages();
+                    setShowApproveConfirm(true);
+                  }}
+                >
+                  {guard.isBusy("budget-approve") ? "جارٍ الاعتماد..." : "اعتماد الميزانية"}
+                </button>
+              </>
             )}
 
-            {selectedBudget.status === "approved" && onGoToDistributionPreview && (
+            {isAdmin && selectedBudget.status === "approved" && onGoToDistributionPreview && (
               <button
                 type="button"
                 className="btn btn-success"
@@ -429,7 +486,12 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
               <button
                 type="button"
                 className="btn btn-warning"
-                disabled={isBusyBudget}
+                disabled={isBusyBudget || selectedBudget.subsidiary_is_active === false}
+                title={
+                  selectedBudget.subsidiary_is_active === false
+                    ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
+                    : undefined
+                }
                 onClick={() => setShowCorrectionDialog(true)}
               >
                 إصدار نسخة تصحيحية
@@ -478,39 +540,123 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
         )}
 
         {/* Live Equation Summary Cards */}
-        <div className="card-grid" style={{ marginTop: "1rem", marginBottom: 0 }}>
+        <div className="card-grid budget-kpi-grid" style={{ marginTop: "1rem", marginBottom: 0 }}>
           <div className="card">
             <div className="card-title">مجموع الأصول</div>
             <div className="card-value" data-testid="budget-total-assets">
-              {formatDzd(displayedTotals.total_assets)}
+              <bdi className="num-bidi">{formatDzd(displayedTotals.total_assets)}</bdi>
             </div>
           </div>
           <div className="card card-derived">
             <div className="card-title">🔒 رؤوس أموال الشركاء</div>
             <div className="card-value">
-              {formatDzd(displayedTotals.total_capital)}
+              <bdi className="num-bidi">{formatDzd(displayedTotals.total_capital)}</bdi>
             </div>
           </div>
           <div className="card">
             <div className="card-title">مجموع الديون</div>
             <div className="card-value">
-              {formatDzd(displayedTotals.total_debts)}
+              <bdi className="num-bidi">{formatDzd(displayedTotals.total_debts)}</bdi>
             </div>
           </div>
           <div className="card card-derived">
             <div className="card-title">🔒 النتيجة قبل خصم المنح</div>
             <div className="card-value" data-testid="budget-result-before-grants">
-              {formatDzd(displayedTotals.result_before_grants)}
+              <bdi className="num-bidi">{formatDzd(displayedTotals.result_before_grants)}</bdi>
             </div>
           </div>
           <div className="card card-derived">
             <div className="card-title">🔒 النتيجة الصافية للدورة</div>
             <div className="card-value" data-testid="budget-net-result">
-              {formatDzd(displayedTotals.net_result)}
+              <bdi className="num-bidi">{formatDzd(displayedTotals.net_result)}</bdi>
             </div>
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={showApproveConfirm}
+        title="تأكيد اعتماد الميزانية النهائية"
+        description="سيؤدي اعتماد هذه الميزانية إلى تثبيت النتيجة الختامية ومنع تعديلها المباشر، ولن يمكن تعديلها لاحقاً إلا بإصدار نسخة تصحيحية موثقة."
+        confirmLabel="تأكيد الاعتماد النهائي"
+        tone="warning"
+        busy={guard.isBusy("budget-approve") || isBusyBudget}
+        onCancel={() => setShowApproveConfirm(false)}
+        onConfirm={() =>
+          guard.run("budget-approve", async () => {
+            clearMessages();
+            setIsBusyBudget(true);
+            try {
+              await apiFetch(
+                `/api/budgets/${selectedBudget.id}/approve/`,
+                { method: "POST", body: JSON.stringify({}) },
+                token
+              );
+              setShowApproveConfirm(false);
+              setSuccessMsg("تم اعتماد الميزانية والنتيجة الختامية بنجاح.");
+              await openBudgetDetail(selectedBudget.id, true);
+              const [dashboardData, budgetRows] = await Promise.all([
+                apiFetch("/api/dashboard/", {}, token),
+                apiFetch<any[]>("/api/budgets/", {}, token),
+              ]);
+              setDashboard(dashboardData);
+              setBudgets(budgetRows);
+            } catch (err: any) {
+              setErrorMsg(err.message);
+            } finally {
+              setIsBusyBudget(false);
+            }
+          })
+        }
+      >
+        <ImpactSummary
+          summaryText={`الشركة: ${selectedBudget.subsidiary_name} — السنة: ${selectedBudget.fiscal_year} (الإصدار ${selectedBudget.version}) — النتيجة الصافية: ${formatDzd(displayedTotals?.net_result)}.`}
+        />
+      </ConfirmDialog>
+
+      {showReturnDraftDialog && (
+        <ReasonDialog
+          title="إعادة الميزانية إلى حالة المسودة للتعديل"
+          label="سبب إعادة الميزانية للمسودة (إلزامي)"
+          reason={returnDraftReason}
+          onChangeReason={setReturnDraftReason}
+          onCancel={() => {
+            setShowReturnDraftDialog(false);
+            setReturnDraftReason("");
+          }}
+          isBusy={guard.isBusy("budget-return-draft")}
+          onConfirm={() =>
+            guard.run("budget-return-draft", async () => {
+              clearMessages();
+              setIsBusyBudget(true);
+              try {
+                await apiFetch(
+                  `/api/budgets/${selectedBudget.id}/return-to-draft/`,
+                  {
+                    method: "POST",
+                    body: JSON.stringify({ reason: returnDraftReason.trim() }),
+                  },
+                  token
+                );
+                setShowReturnDraftDialog(false);
+                setReturnDraftReason("");
+                setSuccessMsg("تمت إعادة الميزانية إلى حالة المسودة للتعديل.");
+                await openBudgetDetail(selectedBudget.id, true);
+                const [dashboardData, budgetRows] = await Promise.all([
+                  apiFetch("/api/dashboard/", {}, token),
+                  apiFetch<any[]>("/api/budgets/", {}, token),
+                ]);
+                setDashboard(dashboardData);
+                setBudgets(budgetRows);
+              } catch (err: any) {
+                setErrorMsg(err.message);
+              } finally {
+                setIsBusyBudget(false);
+              }
+            })
+          }
+        />
+      )}
 
       {showCorrectionDialog && (
         <ReasonDialog
@@ -565,14 +711,22 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
       <div className="budget-sticky-bar" role="region" aria-label="ملخص وإجراءات الميزانية">
         <div className="budget-sticky-metrics">
           <span>
-            الأصول: <strong>{formatDzd(displayedTotals.total_assets)}</strong>
+            الأصول: <strong><bdi className="num-bidi">{formatDzd(displayedTotals.total_assets)}</bdi></strong>
           </span>
           <span>
-            النتيجة الصافية: <strong>{formatDzd(displayedTotals.net_result)}</strong>
+            النتيجة الصافية: <strong><bdi className="num-bidi">{formatDzd(displayedTotals.net_result)}</bdi></strong>
           </span>
-          <span className="badge badge-approved">التوازن: متوازن ✓</span>
+          {isPreviewLoading ? (
+            <span className="badge badge-incomplete">جارٍ تحديث المعاينة…</span>
+          ) : previewError ? (
+            <span className="badge badge-loss">تعذر التحقق من التوازن</span>
+          ) : isBalanced ? (
+            <span className="badge badge-approved">التوازن: متوازن ✓</span>
+          ) : (
+            <span className="badge badge-loss">التوازن: غير متوازن</span>
+          )}
         </div>
-        {selectedBudget.status === "draft" && (
+        {selectedBudget.status === "draft" && canEditBudget && (
           <div className="budget-sticky-actions">
             <button
               type="button"
@@ -625,13 +779,15 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
                 })
               }
             >
-              {isBusyBudget ? "جارٍ الحفظ..." : "حفظ المسودة"}
+              {guard.isBusy("budget-draft") ? "جارٍ الحفظ..." : "حفظ المسودة"}
             </button>
             <button
               type="button"
               className="btn"
               disabled={
                 isBusyBudget ||
+                isPreviewLoading ||
+                Boolean(previewError) ||
                 selectedBudget.subsidiary_is_active === false ||
                 hasAnyLineError ||
                 guard.isBusy("budget-submit")
@@ -639,9 +795,11 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
               title={
                 selectedBudget.subsidiary_is_active === false
                   ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
-                  : hasAnyLineError
-                    ? "صحّح الأخطاء في الحقول أولاً"
-                    : undefined
+                  : previewError
+                    ? "أعد محاولة تحديث المعاينة أولاً"
+                    : hasAnyLineError
+                      ? "صحّح الأخطاء في الحقول أولاً"
+                      : undefined
               }
               onClick={() =>
                 guard.run("budget-submit", async () => {
@@ -689,7 +847,7 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
                 })
               }
             >
-              {isBusyBudget ? "جارٍ التقديم..." : "تقديم للاعتماد"}
+              {guard.isBusy("budget-submit") ? "جارٍ التقديم..." : "تقديم للاعتماد"}
             </button>
           </div>
         )}
@@ -707,7 +865,7 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
               </span>
             </div>
             <div style={{ padding: "1rem" }}>
-              <DataTable caption="بنود الميزانية" searchable={false} exportable={false} scrollRegionTabIndex={-1} head={<>
+              <DataTable caption="بنود الأصول" searchable={false} exportable={false} scrollRegionTabIndex={-1} head={<>
                     <th>البند</th>
                     <th>المصدر</th>
                     <th>المبلغ (د.ج)</th>
@@ -720,7 +878,7 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
           </div>
           <div className="budget-col-footer">
             <span>إجمالي الأصول</span>
-            <span>{formatDzd(displayedTotals.total_assets)}</span>
+            <span><bdi className="num-bidi">{formatDzd(displayedTotals.total_assets)}</bdi></span>
           </div>
         </div>
 
@@ -734,7 +892,7 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
               </span>
             </div>
             <div style={{ padding: "1rem" }}>
-              <DataTable caption="بنود الميزانية" searchable={false} exportable={false} scrollRegionTabIndex={-1} head={<>
+              <DataTable caption="بنود الخصوم والنتيجة" searchable={false} exportable={false} scrollRegionTabIndex={-1} head={<>
                     <th>البند</th>
                     <th>المصدر</th>
                     <th>المبلغ (د.ج)</th>
@@ -747,19 +905,43 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
           </div>
           <div className="budget-col-footer">
             <span>إجمالي الخصوم والنتيجة قبل المنح</span>
-            <span>{formatDzd(displayedTotals.total_assets)}</span>
+            <span><bdi className="num-bidi">{formatDzd(liabilitiesSideTotal)}</bdi></span>
           </div>
         </div>
       </div>
 
       {/* Sticky Bottom Balance Bar */}
-      <div className="alert-success-bar">
-        <span>
-          ✓ حالة التوازن: الأصول تتطابق تماماً مع (رؤوس الأموال + الديون + النتيجة قبل
-          خصم المنح)
-        </span>
-        <span>الفارق: 0.00 د.ج</span>
-      </div>
+      {isBalanced ? (
+        <div className="alert-success-bar">
+          <span>
+            ✓ حالة التوازن: الأصول تتطابق تماماً مع (رؤوس الأموال + الديون + النتيجة قبل
+            خصم المنح)
+          </span>
+          <span>الفارق: <bdi className="num-bidi">0.00 د.ج</bdi></span>
+        </div>
+      ) : previewError ? (
+        <div className="alert-error" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
+          <span>تعذر التحقق من توازن الميزانية بسبب خطأ في المعاينة.</span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setPreviewRetryTick((t) => t + 1)}
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      ) : isPreviewLoading ? (
+        <div className="alert-info" role="status">
+          جارٍ احتساب التوازن والمعاينة الحية…
+        </div>
+      ) : (
+        <div className="alert-error" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
+          <span>
+            تنبيه توازن: مجموع الأصول لا يطابق (رؤوس الأموال + الديون + النتيجة قبل خصم المنح)
+          </span>
+          <span>الفارق: <bdi className="num-bidi">{formatDzd(balanceDiffText)}</bdi></span>
+        </div>
+      )}
     </div>
   );
 };

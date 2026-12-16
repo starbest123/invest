@@ -84,7 +84,7 @@ export const AuditValueView: React.FC<AuditValueViewProps> = ({
             </th>
             <td style={cellStyle}>
               {isPlainObject(fieldValue) || Array.isArray(fieldValue) ? (
-                <AuditValueView value={fieldValue} />
+                <AuditValueView value={fieldValue} emptyText="—" />
               ) : (
                 formatAuditValue(field, fieldValue)
               )}

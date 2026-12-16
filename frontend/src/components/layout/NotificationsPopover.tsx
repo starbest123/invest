@@ -7,6 +7,7 @@ export interface NotificationsPopoverProps {
   pendingCount: number;
   pendingApprovals: any[];
   setScreen: React.Dispatch<React.SetStateAction<ScreenKey>>;
+  onSelectApproval?: (item: any) => void;
 }
 
 export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
@@ -15,20 +16,39 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
   pendingCount,
   pendingApprovals,
   setScreen,
+  onSelectApproval,
 }) => {
+  const panelRef = React.useRef<HTMLDivElement>(null);
+
   React.useEffect(() => {
     if (!showNotifPanel) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setShowNotifPanel(false);
     };
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (panelRef.current?.contains(target)) return;
+      if (target.closest(".notif-trigger-btn")) return;
+      setShowNotifPanel(false);
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
   }, [showNotifPanel, setShowNotifPanel]);
 
   if (!showNotifPanel) return null;
 
   return (
-    <div className="notif-popover" role="dialog" aria-label="معاملات بانتظار الاعتماد">
+    <div
+      ref={panelRef}
+      className="notif-popover"
+      role="dialog"
+      aria-label="معاملات بانتظار الاعتماد"
+    >
       <div
         style={{
           display: "flex",
@@ -43,26 +63,35 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
         </strong>
         <button
           type="button"
-          className="btn btn-secondary"
-          style={{ padding: "0.15rem 0.45rem", fontSize: "0.75rem" }}
+          className="btn btn-secondary btn-small"
           onClick={() => setShowNotifPanel(false)}
         >
           إغلاق
         </button>
       </div>
       {pendingApprovals.length === 0 ? (
-        <div style={{ fontSize: "0.82rem", color: "var(--color-on-surface-variant)", padding: "0.5rem 0" }}>
+        <div
+          style={{
+            fontSize: "0.82rem",
+            color: "var(--color-on-surface-variant)",
+            padding: "0.5rem 0",
+          }}
+        >
           لا توجد معاملات معلقة بانتظار الاعتماد حالياً.
         </div>
       ) : (
         pendingApprovals.map((item, idx) => (
           <button
-            key={idx}
+            key={item.id ?? idx}
             type="button"
             className="notif-item-btn"
             onClick={() => {
               setShowNotifPanel(false);
-              setScreen((item.screen as ScreenKey) || "S06");
+              if (onSelectApproval) {
+                onSelectApproval(item);
+              } else {
+                setScreen((item.screen as ScreenKey) || "S06");
+              }
             }}
           >
             <strong style={{ color: "var(--color-primary)", fontSize: "0.84rem" }}>

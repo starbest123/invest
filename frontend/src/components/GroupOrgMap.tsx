@@ -2,17 +2,22 @@ import React from "react";
 import { formatDzd, formatRatioPercent } from "./SharedComponents";
 
 export interface GroupOrgMapProps {
+  parentName?: string;
   poolBalance: number;
+  unallocatedBalance?: number;
   subsidiaries: any[];
   onSelectSubsidiary: (subId: string) => void;
 }
 
 export const GroupOrgMap: React.FC<GroupOrgMapProps> = ({
+  parentName = "الشركة الأم القابضة",
   poolBalance,
+  unallocatedBalance = 0,
   subsidiaries,
   onSelectSubsidiary,
 }) => {
   if (subsidiaries.length === 0) return null;
+  const isFullyAllocated = unallocatedBalance <= 0.005;
 
   return (
     <div className="panel org-map-panel">
@@ -23,13 +28,17 @@ export const GroupOrgMap: React.FC<GroupOrgMapProps> = ({
             توزيع رأس المال المجمّع من الشركة الأم إلى الشركات الفرعية التشغيلية
           </span>
         </div>
-        <span className="exec-pill is-pos">توازن 100%</span>
+        <span className={`exec-pill ${isFullyAllocated ? "is-pos" : "is-warn"}`}>
+          {isFullyAllocated
+            ? "مخصّص 100%"
+            : `غير مخصّص: ${formatDzd(unallocatedBalance)}`}
+        </span>
       </div>
 
       <div className="org-tree">
         <div className="org-parent-node">
-          <div className="org-node-kicker">الشركة الأم القابضة</div>
-          <strong className="org-node-title">مجموعة KDS</strong>
+          <div className="org-node-kicker">الشركة الأم الحاضنة</div>
+          <strong className="org-node-title">{parentName}</strong>
           <div className="org-node-amount">{formatDzd(poolBalance)}</div>
         </div>
 
@@ -46,6 +55,7 @@ export const GroupOrgMap: React.FC<GroupOrgMapProps> = ({
                 key={sub.id}
                 type="button"
                 className="org-child-node"
+                aria-label={`فتح ميزانية ${sub.name}`}
                 onClick={() => onSelectSubsidiary(String(sub.id))}
               >
                 <div className="org-child-head">
@@ -54,8 +64,8 @@ export const GroupOrgMap: React.FC<GroupOrgMapProps> = ({
                 </div>
                 <div className="org-child-amt">{formatDzd(alloc)}</div>
                 <div className="org-split-bar" aria-hidden="true">
-                  <span style={{ width: `${effortPct}%`, background: "var(--color-brass)" }} />
-                  <span style={{ width: `${moneyPct}%`, background: "var(--color-primary)" }} />
+                  <span style={{ width: `${effortPct}%`, background: "var(--chart-effort)" }} />
+                  <span style={{ width: `${moneyPct}%`, background: "var(--chart-money)" }} />
                 </div>
                 <div className="org-child-meta">
                   جهد {formatRatioPercent(sub.effort_share || 0)} · مال{" "}

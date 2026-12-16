@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>عرض نظام التصميم المقترح — GROUP KDS Design System</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root, [data-theme="light"] {
+      --bg-canvas: #F4F6FA; --bg-surface: #FFFFFF; --bg-subtle: #F8FAFC;
+      --text-primary: #0F172A; --text-secondary: #475569;
+      --border-subtle: #E2E8F0; --border-control: #94A3B8;
+      --brand-navy: #0F294A; --action-primary: #1D4ED8; --action-primary-soft: #EFF6FF;
+      --success-fg: #166534; --success-bg: #DCFCE7; --success-solid: #15803D;
+      --warning-fg: #92400E; --warning-bg: #FEF3C7; --warning-border: #D97706;
+      --danger-fg: #991B1B; --danger-bg: #FEE2E2; --danger-solid: #DC2626;
+      --neutral-fg: #334155; --neutral-bg: #F1F5F9;
+    }
+    [data-theme="dark"] {
+      --bg-canvas: #0B1220; --bg-surface: #111A2E; --bg-subtle: #172238;
+      --text-primary: #F1F5F9; --text-secondary: #94A3B8;
+      --border-subtle: #23314D; --border-control: #475569;
+      --brand-navy: #1E3A5F; --action-primary: #3B82F6; --action-primary-soft: #172554;
+      --success-fg: #86EFAC; --success-bg: #14532D; --success-solid: #16A34A;
+      --warning-fg: #FCD34D; --warning-bg: #451A03; --warning-border: #F59E0B;
+      --danger-fg: #FCA5A5; --danger-bg: #450A0A; --danger-solid: #EF4444;
+      --neutral-fg: #CBD5E1; --neutral-bg: #1E293B;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "IBM Plex Sans Arabic", sans-serif; background: var(--bg-canvas); color: var(--text-primary); font-variant-numeric: tabular-nums; line-height: 1.6; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px; display: flex; flex-direction: column; gap: 24px; }
+    .head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 16px; }
+    .panel { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 14px; padding: 20px; }
+    .panel h2 { margin: 0 0 14px; font-size: 1.08rem; }
+    .swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+    .swatch { border: 1px solid var(--border-subtle); border-radius: 10px; overflow: hidden; }
+    .swatch-top { height: 56px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.84rem; }
+    .swatch-meta { padding: 8px 10px; font-size: 0.78rem; color: var(--text-secondary); }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .btn { min-height: 42px; padding: 0 16px; border-radius: 10px; font-family: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; border: 1px solid transparent; }
+    .btn-primary { background: var(--action-primary); color: #FFF; }
+    .btn-secondary { background: var(--bg-surface); color: var(--text-primary); border-color: var(--border-control); }
+    .btn-success { background: var(--success-solid); color: #FFF; }
+    .btn-danger-outline { background: transparent; color: var(--danger-fg); border-color: var(--danger-solid); }
+    .btn:disabled { opacity: .55; cursor: not-allowed; }
+    .badge { display: inline-flex; padding: 3px 10px; border-radius: 999px; font-size: .78rem; font-weight: 700; }
+    .b-ok { background: var(--success-bg); color: var(--success-fg); }
+    .b-warn { background: var(--warning-bg); color: var(--warning-fg); }
+    .b-err { background: var(--danger-bg); color: var(--danger-fg); }
+    .b-neu { background: var(--neutral-bg); color: var(--neutral-fg); }
+    .states-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+    .state-box { border: 1px dashed var(--border-control); border-radius: 12px; padding: 18px; text-align: center; background: var(--bg-subtle); }
+    .skel { height: 14px; border-radius: 6px; background: var(--border-subtle); margin: 8px auto; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <h1 style="margin:0;font-size:1.5rem">نظام التصميم المقترح — GROUP KDS (دفتر الخزينة المؤسسي)</h1>
+        <p style="margin:4px 0 0;color:var(--text-secondary)">رموز WCAG 2.2 AA للوضعين الفاتح والداكن · مكونات مالية موحّدة</p>
+      </div>
+      <div class="row">
+        <a href="index.html" class="btn btn-secondary" style="text-decoration:none;display:inline-flex;align-items:center">← العودة لنموذج الشاشات</a>
+        <button class="btn btn-primary" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'">تبديل الفاتح / الداكن ☾</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>1. لوحة الألوان الدلالية (مقاسة التباين WCAG 2.2 AA)</h2>
+      <div class="swatches">
+        <div class="swatch"><div class="swatch-top" style="background:var(--brand-navy);color:#FFF">كحلي مؤسسي</div><div class="swatch-meta">--brand-navy · #0F294A · 14.3:1</div></div>
+        <div class="swatch"><div class="swatch-top" style="background:var(--action-primary);color:#FFF">أزرق أساسي</div><div class="swatch-meta">--action-primary · #1D4ED8 · 6.7:1</div></div>
+        <div class="swatch"><div class="swatch-top" style="background:var(--success-bg);color:var(--success-fg)">زمردي (ربح/اعتماد)</div><div class="swatch-meta">#166534 على #DCFCE7 · 7.12:1 ✅</div></div>
+        <div class="swatch"><div class="swatch-top" style="background:var(--warning-bg);color:var(--warning-fg)">كهرماني (تحذير/انتظار)</div><div class="swatch-meta">#92400E على #FEF3C7 · 7.31:1 ✅</div></div>
+        <div class="swatch"><div class="swatch-top" style="background:var(--danger-bg);color:var(--danger-fg)">قرمزي (خسارة/خطر)</div><div class="swatch-meta">#991B1B على #FEE2E2 · 7.64:1 ✅</div></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>2. التسلسل الهرمي للأزرار والشارات</h2>
+      <div class="row" style="margin-bottom:16px">
+        <button class="btn btn-primary">إجراء أساسي وحيد</button>
+        <button class="btn btn-secondary">إجراء ثانوي</button>
+        <button class="btn btn-success">اعتماد نهائي (5.02:1)</button>
+        <button class="btn btn-danger-outline">عكس دفعة / أرشفة</button>
+        <button class="btn btn-primary" disabled>معطّل (مع سبب واضح)</button>
+      </div>
+      <div class="row">
+        <span class="badge b-ok">معتمدة</span>
+        <span class="badge b-warn">بانتظار الاعتماد</span>
+        <span class="badge b-warn">غير مخصّص جزئياً</span>
+        <span class="badge b-warn">مسودة غير مكتملة</span>
+        <span class="badge b-err">خسارة</span>
+        <span class="badge b-neu">مسودة</span>
+        <span class="badge b-neu">مؤرشفة</span>
+        <span class="badge b-neu">معطّل</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>3. الحالات القياسية المصمّمة (التحميل · الفراغ · الخطأ · الأرقام Bidi)</h2>
+      <div class="states-grid">
+        <div class="state-box">
+          <strong>حالة التحميل (Skeleton)</strong>
+          <div class="skel" style="width:70%"></div>
+          <div class="skel" style="width:90%"></div>
+          <div class="skel" style="width:55%"></div>
+          <div style="font-size:.76rem;color:var(--text-secondary)">لا تُعرض أصفار وهمية أبداً قبل وصول الرد</div>
+        </div>
+        <div class="state-box">
+          <strong>حالة الفراغ الموجّهة</strong>
+          <p style="font-size:.82rem;color:var(--text-secondary)">لا توجد ميزانيات مسجلة لسنة 2027 بعد.</p>
+          <button class="btn btn-primary" style="min-height:36px;font-size:.8rem">+ إنشاء أول ميزانية</button>
+        </div>
+        <div class="state-box" style="border-color:var(--danger-solid);background:var(--danger-bg);color:var(--danger-fg)">
+          <strong>حالة خطأ سياقي داخل النافذة</strong>
+          <p style="font-size:.82rem">المبلغ يتجاوز الرصيد المتاح في الفرعية (3,500,000.00 د.ج).</p>
+          <button class="btn btn-secondary" style="min-height:34px;font-size:.78rem">تعديل المبلغ</button>
+        </div>
+        <div class="state-box">
+          <strong>أرقام Bidi محمية بـ &lt;bdi dir="ltr"&gt;</strong>
+          <div style="font-size:1.15rem;font-weight:700;color:var(--success-fg);margin:8px 0"><bdi dir="ltr">+2,160,000.00</bdi> د.ج</div>
+          <div style="font-size:1.15rem;font-weight:700;color:var(--danger-fg)"><bdi dir="ltr">-1,620,000.00</bdi> د.ج</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

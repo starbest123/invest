@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>نموذج التصور الجديد — GROUP KDS (Institutional Treasury)</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root, [data-theme="light"] {
+      --bg-canvas: #F4F6FA;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #F8FAFC;
+      --text-primary: #0F172A;
+      --text-secondary: #475569;
+      --text-muted: #64748B;
+      --border-subtle: #E2E8F0;
+      --border-control: #94A3B8;
+      --brand-navy: #0F294A;
+      --action-primary: #1D4ED8;
+      --action-primary-hover: #1E40AF;
+      --action-primary-soft: #EFF6FF;
+      --success-fg: #166534;
+      --success-bg: #DCFCE7;
+      --success-solid: #15803D;
+      --warning-fg: #92400E;
+      --warning-bg: #FEF3C7;
+      --warning-border: #D97706;
+      --danger-fg: #991B1B;
+      --danger-bg: #FEE2E2;
+      --danger-solid: #DC2626;
+      --neutral-fg: #334155;
+      --neutral-bg: #F1F5F9;
+      --chart-effort: #1D4ED8;
+      --chart-money: #0D9488;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+    }
+
+    [data-theme="dark"] {
+      --bg-canvas: #0B1220;
+      --bg-surface: #111A2E;
+      --bg-subtle: #172238;
+      --text-primary: #F1F5F9;
+      --text-secondary: #94A3B8;
+      --text-muted: #94A3B8;
+      --border-subtle: #23314D;
+      --border-control: #475569;
+      --brand-navy: #1E3A5F;
+      --action-primary: #3B82F6;
+      --action-primary-hover: #2563EB;
+      --action-primary-soft: #172554;
+      --success-fg: #86EFAC;
+      --success-bg: #14532D;
+      --success-solid: #16A34A;
+      --warning-fg: #FCD34D;
+      --warning-bg: #451A03;
+      --warning-border: #F59E0B;
+      --danger-fg: #FCA5A5;
+      --danger-bg: #450A0A;
+      --danger-solid: #EF4444;
+      --neutral-fg: #CBD5E1;
+      --neutral-bg: #1E293B;
+      --chart-effort: #60A5FA;
+      --chart-money: #2DD4BF;
+      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 12px 28px rgba(0, 0, 0, 0.5);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.6;
+    }
+
+    /* Demo Control Ribbon */
+    .demo-ribbon {
+      background: var(--brand-navy);
+      color: #F8FAFC;
+      padding: 8px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.82rem;
+    }
+    .demo-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .demo-pill {
+      background: rgba(255,255,255,0.12);
+      border: 1px solid rgba(255,255,255,0.22);
+      color: #FFFFFF;
+      padding: 4px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    .demo-pill.active { background: #FFFFFF; color: #0F294A; }
+
+    /* Shell */
+    .shell { display: flex; min-height: calc(100vh - 44px); }
+    .sidebar {
+      width: 252px;
+      background: var(--bg-surface);
+      border-inline-end: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+    .brand {
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-mark {
+      width: 38px; height: 38px; border-radius: 10px;
+      background: var(--brand-navy); color: #FFFFFF;
+      display: grid; place-items: center; font-weight: 700; font-size: 1rem;
+    }
+    .nav { padding: 14px 12px; flex: 1; display: flex; flex-direction: column; gap: 16px; }
+    .nav-group-label { font-size: 0.72rem; font-weight: 700; color: var(--text-muted); padding: 0 10px 6px; }
+    .nav-item {
+      width: 100%; min-height: 44px; padding: 8px 12px;
+      display: flex; align-items: center; gap: 10px;
+      border: none; border-radius: 10px; background: transparent;
+      color: var(--text-primary); font-family: inherit; font-size: 0.88rem; font-weight: 500;
+      cursor: pointer; text-align: start; transition: background 140ms ease;
+    }
+    .nav-item:hover { background: var(--bg-subtle); }
+    .nav-item.active {
+      background: var(--action-primary-soft);
+      color: var(--action-primary);
+      font-weight: 700;
+      border-inline-start: 3px solid var(--action-primary);
+    }
+    .nav-item svg { width: 18px; height: 18px; flex-shrink: 0; }
+    .sidebar-foot { padding: 12px; border-top: 1px solid var(--border-subtle); }
+
+    /* Main Column */
+    .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .topbar {
+      height: 64px; padding: 0 24px;
+      background: var(--bg-surface); border-bottom: 1px solid var(--border-subtle);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      position: sticky; top: 0; z-index: 20;
+    }
+    .context-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .select-chip {
+      min-height: 40px; padding: 0 12px; border-radius: 10px;
+      border: 1px solid var(--border-control); background: var(--bg-subtle);
+      color: var(--text-primary); font-family: inherit; font-size: 0.85rem; font-weight: 600;
+    }
+    .topbar-tools { display: flex; align-items: center; gap: 8px; }
+    .icon-btn {
+      min-height: 40px; padding: 0 12px; border-radius: 10px;
+      border: 1px solid var(--border-control); background: var(--bg-surface);
+      color: var(--text-primary); font-family: inherit; font-size: 0.82rem; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+    }
+    .badge-dot {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 20px; height: 20px; border-radius: 999px;
+      background: var(--danger-solid); color: #FFFFFF; font-size: 0.72rem; font-weight: 700;
+    }
+    .user-pill { display: flex; align-items: center; gap: 8px; padding-inline-start: 8px; border-inline-start: 1px solid var(--border-subtle); }
+    .avatar { width: 34px; height: 34px; border-radius: 999px; background: var(--brand-navy); color: #FFF; display: grid; place-items: center; font-weight: 700; }
+
+    /* Content */
+    .content { padding: 24px; max-width: 1280px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+    .page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .page-head h1 { margin: 0; font-size: 1.45rem; font-weight: 700; }
+    .page-sub { margin: 4px 0 0; font-size: 0.88rem; color: var(--text-secondary); }
+
+    /* Buttons */
+    .btn {
+      min-height: 42px; padding: 0 16px; border-radius: 10px; font-family: inherit;
+      font-size: 0.88rem; font-weight: 600; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      border: 1px solid transparent; transition: all 140ms ease;
+    }
+    .btn-primary { background: var(--action-primary); color: #FFFFFF; }
+    .btn-primary:hover { background: var(--action-primary-hover); }
+    .btn-secondary { background: var(--bg-surface); color: var(--text-primary); border-color: var(--border-control); }
+    .btn-secondary:hover { background: var(--bg-subtle); }
+    .btn-success { background: var(--success-solid); color: #FFFFFF; }
+    .btn-danger-outline { background: transparent; color: var(--danger-fg); border-color: var(--danger-solid); }
+    .btn-danger-outline:hover { background: var(--danger-bg); }
+
+    /* Action Strip (Amber Warning Semantic!) */
+    .action-strip {
+      background: var(--warning-bg);
+      border: 1px solid var(--warning-border);
+      border-inline-start: 4px solid var(--warning-border);
+      border-radius: 14px;
+      padding: 14px 18px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .action-strip-title { font-weight: 700; color: var(--warning-fg); font-size: 0.92rem; display: flex; align-items: center; justify-content: space-between; }
+    .chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .task-chip {
+      min-height: 38px; padding: 6px 12px; border-radius: 10px;
+      border: 1px solid var(--warning-border); background: var(--bg-surface);
+      color: var(--text-primary); font-family: inherit; font-size: 0.82rem; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+    }
+    .task-chip:hover { border-color: var(--action-primary); }
+
+    /* Badges — WCAG 2.2 AA (>= 7:1) */
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 700; white-space: nowrap;
+    }
+    .badge-success { background: var(--success-bg); color: var(--success-fg); }
+    .badge-warning { background: var(--warning-bg); color: var(--warning-fg); }
+    .badge-danger { background: var(--danger-bg); color: var(--danger-fg); }
+    .badge-neutral { background: var(--neutral-bg); color: var(--neutral-fg); }
+
+    /* KPI Grid — Zero-Orphan Rule */
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+    .kpi-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .card {
+      background: var(--bg-surface); border: 1px solid var(--border-subtle);
+      border-radius: 14px; padding: 18px; box-shadow: var(--shadow-sm);
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .kpi-label { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); display: flex; justify-content: space-between; align-items: center; }
+    .kpi-val { font-size: 1.4rem; font-weight: 700; color: var(--text-primary); }
+    .kpi-meta { font-size: 0.78rem; color: var(--text-secondary); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .num { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+
+    /* Split Analytical Row */
+    .two-col { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); gap: 16px; }
+    .two-col.equal { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+    .panel-head h2 { margin: 0; font-size: 1.02rem; font-weight: 700; }
+
+    /* Clean Table */
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { padding: 11px 12px; border-bottom: 1px solid var(--border-subtle); text-align: start; }
+    th { background: var(--bg-subtle); color: var(--text-secondary); font-weight: 700; font-size: 0.8rem; white-space: nowrap; }
+    td.col-num, th.col-num { text-align: end; }
+    tbody tr:hover { background: var(--bg-subtle); }
+    .split-bar { display: flex; height: 6px; border-radius: 999px; overflow: hidden; margin-top: 4px; width: 110px; background: var(--border-subtle); }
+    .split-effort { background: var(--chart-effort); }
+    .split-money { background: var(--chart-money); }
+
+    /* Bar Chart Comparison */
+    .bar-list { display: flex; flex-direction: column; gap: 12px; }
+    .bar-row-head { display: flex; justify-content: space-between; font-size: 0.84rem; font-weight: 600; margin-bottom: 4px; }
+    .bar-track { height: 10px; background: var(--bg-subtle); border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; }
+
+    /* Inputs */
+    .money-input {
+      width: 150px; min-height: 38px; padding: 4px 10px;
+      border: 1px solid var(--border-control); border-radius: 8px;
+      background: var(--bg-surface); color: var(--text-primary);
+      font-family: inherit; font-size: 0.88rem; font-weight: 600;
+      direction: ltr; text-align: end;
+    }
+    .money-input:focus { outline: 2px solid var(--action-primary); outline-offset: 1px; border-color: var(--action-primary); }
+    .money-input.derived { background: var(--bg-subtle); border-style: dashed; color: var(--text-secondary); cursor: not-allowed; }
+
+    /* Tabs */
+    .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 8px; flex-wrap: wrap; }
+    .tab {
+      min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid transparent;
+      background: transparent; color: var(--text-secondary); font-family: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer;
+    }
+    .tab.active { background: var(--action-primary); color: #FFFFFF; }
+
+    /* Modal Preview */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: min(560px, 100%); background: var(--bg-surface);
+      border: 1px solid var(--border-subtle); border-radius: 18px; padding: 22px; box-shadow: var(--shadow-md);
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .impact-box { background: var(--bg-subtle); border: 1px dashed var(--border-control); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; font-size: 0.86rem; }
+    .impact-line { display: flex; justify-content: space-between; gap: 12px; }
+
+    .screen { display: none; flex-direction: column; gap: 20px; }
+    .screen.active { display: flex; }
+
+    /* Responsive Frame Preview Helper */
+    @media (max-width: 1024px) {
+      .sidebar { display: none; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .two-col, .two-col.equal { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 600px) {
+      .content { padding: 14px; }
+      .topbar { padding: 0 12px; }
+      .kpi-grid, .kpi-grid.cols-3 { grid-template-columns: 1fr; }
+      .hide-sm { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Prototype Interactive Bar -->
+  <div class="demo-ribbon">
+    <div><strong>معاينة التصور الجديد — GROUP KDS</strong> · نموذج تفاعلي عالي الدقة (RTL · WCAG 2.2 AA)</div>
+    <div class="demo-controls">
+      <span>الدور:</span>
+      <button class="demo-pill active" id="role-admin" onclick="setRole('admin')">مدير النظام (admin)</button>
+      <button class="demo-pill" id="role-partner" onclick="setRole('partner')">شريك الجهد (كريم منصوري)</button>
+      <span style="opacity:.4">|</span>
+      <button class="demo-pill" id="theme-btn" onclick="toggleTheme()">تبديل الوضع الداكن ☾</button>
+      <a href="design-system-showcase.html" class="demo-pill" style="text-decoration:none">عرض نظام التصميم ↗</a>
+    </div>
+  </div>
+
+  <div class="shell">
+    <!-- Unified 8-Destination Sidebar -->
+    <aside class="sidebar" aria-label="القائمة الرئيسية">
+      <div class="brand">
+        <div class="brand-mark">K</div>
+        <div>
+          <div style="font-weight:700;font-size:.95rem">مجموعة KDS</div>
+          <div style="font-size:.75rem;color:var(--text-secondary)">نظام الخزينة والمجموعة</div>
+        </div>
+      </div>
+      <nav class="nav">
+        <div>
+          <div class="nav-group-label">المتابعة والدورة السنوية</div>
+          <button class="nav-item active" data-screen="dashboard" onclick="goScreen('dashboard')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+            <span>الرئيسية والمهام</span>
+          </button>
+          <button class="nav-item" data-screen="budget" onclick="goScreen('budget')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+            <span>الدورة السنوية</span>
+          </button>
+        </div>
+        <div>
+          <div class="nav-group-label">الخزينة والعمليات</div>
+          <button class="nav-item" data-screen="capital" onclick="goScreen('capital')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 10h6M9 14h6"/></svg>
+            <span>رأس المال</span>
+          </button>
+          <button class="nav-item" onclick="goScreen('dashboard')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+            <span>الأصول والاهتلاك</span>
+          </button>
+          <button class="nav-item" onclick="goScreen('dashboard')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+            <span>السلف البينية</span>
+          </button>
+          <button class="nav-item" data-screen="zakat" onclick="goScreen('zakat')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/></svg>
+            <span>الزكاة</span>
+          </button>
+        </div>
+        <div>
+          <div class="nav-group-label">الحوكمة والتقارير</div>
+          <button class="nav-item" onclick="goScreen('dashboard')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span>الهيكل والشركاء</span>
+          </button>
+          <button class="nav-item" onclick="goScreen('dashboard')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>التقارير والتدقيق</span>
+          </button>
+        </div>
+      </nav>
+      <div class="sidebar-foot">
+        <button class="nav-item admin-only" onclick="alert('إدارة النظام بشريط تبويب وحيد: القواعد · السنوات · المستخدمون · الاستيراد')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>إدارة النظام</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="main-col">
+      <header class="topbar">
+        <div class="context-bar">
+          <select class="select-chip" aria-label="السنة التجارية">
+            <option>السنة التجارية: 2026</option>
+            <option>السنة التجارية: 2027</option>
+          </select>
+          <select class="select-chip hide-sm" aria-label="نطاق العرض">
+            <option>النطاق: كل المجموعة</option>
+            <option>KDS للتقنية</option>
+            <option>5G للاتصالات</option>
+            <option>Phonist للأجهزة</option>
+          </select>
+        </div>
+        <div class="topbar-tools">
+          <button class="icon-btn hide-sm" onclick="alert('البحث الشامل يفتح السجل المحدد مباشرة ويحترم صلاحيات الدور')">بحث سريع…</button>
+          <button class="icon-btn admin-only" onclick="goScreen('budget')">
+            <span>بانتظار الاعتماد</span>
+            <span class="badge-dot">3</span>
+          </button>
+          <div class="user-pill">
+            <div class="avatar" id="user-avatar">أ</div>
+            <div class="hide-sm">
+              <div style="font-size:.84rem;font-weight:700" id="user-name">أحمد بن علي</div>
+              <div style="font-size:.72rem;color:var(--text-secondary)" id="user-role-label">مدير النظام</div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- ================= SCREEN 1: DASHBOARD (Admin & Partner) ================= -->
+        <section class="screen active" id="screen-dashboard">
+          <div class="page-head">
+            <div>
+              <h1 id="dash-title">الرئيسية والمهام</h1>
+              <p class="page-sub" id="dash-sub">صورة تنفيذية موحّدة للسنة التجارية 2026 — الفلاتر متصلة بكافة البطاقات والجداول</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-secondary" onclick="goScreen('zakat')">ملخص الزكاة</button>
+              <button class="btn btn-primary admin-only" onclick="goScreen('capital')">+ عملية رأسمالية</button>
+              <button class="btn btn-primary partner-only" style="display:none" onclick="goScreen('budget')">متابعة ميزانية Phonist ←</button>
+            </div>
+          </div>
+
+          <!-- Admin Action Strip (Amber Semantic — NOT Blue!) -->
+          <div class="action-strip admin-only">
+            <div class="action-strip-title">
+              <span>مهام عاجلة بانتظار اعتمادك (3)</span>
+              <span style="font-size:.76rem;font-weight:500">نقرة واحدة تفتح المعاملة مباشرة</span>
+            </div>
+            <div class="chip-row">
+              <button class="task-chip" onclick="goScreen('budget')"><span class="badge badge-warning">مطابقة >50%</span> اعتماد ميزانية 5G للاتصالات (2026) ←</button>
+              <button class="task-chip" onclick="goScreen('capital')"><span class="badge badge-warning">تخصيص</span> تخصيص <bdi class="num">500,000.00</bdi> د.ج في صندوق الأم ←</button>
+              <button class="task-chip" onclick="openConfirm('اعتماد سلفة بينية','سيتم اعتماد سلفة بقيمة 200,000.00 د.ج من 5G للاتصالات إلى Tirget للخدمات وإدراجها تلقائياً في ميزانيتي الشركتين.')"><span class="badge badge-warning">اعتماد</span> سلفة 5G إلى Tirget ←</button>
+            </div>
+          </div>
+
+          <!-- Partner Action Strip (Strictly scoped to assigned subsidiaries!) -->
+          <div class="action-strip partner-only" style="display:none">
+            <div class="action-strip-title">
+              <span>المطلوب منك لفرعياتك المسندة (KDS للتقنية · Phonist للأجهزة)</span>
+              <span style="font-size:.76rem;font-weight:500">نطاق صلاحيات شريك الجهد</span>
+            </div>
+            <div class="chip-row">
+              <button class="task-chip" onclick="goScreen('budget')"><span class="badge badge-warning">مسودة</span> إكمال وتقديم ميزانية Phonist للأجهزة 2026 ←</button>
+              <button class="task-chip" onclick="alert('فتح نافذة التقييم السوقي لأصل Phonist فقط')"><span class="badge badge-warning">تقييم سوقي</span> إدخال القيمة السوقية لآلة الفحص (2026) ←</button>
+            </div>
+          </div>
+
+          <!-- KPI Cards: 4 Balanced (Desktop 4 | Tablet 2x2 | Mobile 1) -->
+          <div class="kpi-grid admin-only">
+            <div class="card">
+              <div class="kpi-label"><span>رأس المال المجمّع</span><span class="badge badge-warning">غير مخصّص جزئياً</span></div>
+              <div class="kpi-val"><bdi class="num">18,500,000.00</bdi> د.ج</div>
+              <div class="kpi-meta"><span>بانتظار التخصيص: <bdi class="num">500,000.00</bdi> د.ج</span><a href="#" onclick="goScreen('capital');return false" style="color:var(--action-primary);font-weight:600;text-decoration:none">تخصيص ←</a></div>
+            </div>
+            <div class="card">
+              <div class="kpi-label"><span>صافي أرباح 2026</span><span class="badge badge-success">بعد المنح</span></div>
+              <div class="kpi-val"><bdi class="num">3,825,000.00</bdi> د.ج</div>
+              <div class="kpi-meta"><span>معتمدة: 1 من 4 فرعيات</span><span style="color:var(--success-fg);font-weight:700">+18.4% مقارنة بـ 2025</span></div>
+            </div>
+            <div class="card">
+              <div class="kpi-label"><span>الاستحقاقات المعلقة</span><span class="badge badge-warning">قبل 1 أوت 2027</span></div>
+              <div class="kpi-val"><bdi class="num">1,076,140.80</bdi> د.ج</div>
+              <div class="kpi-meta"><span>المدفوع فعلياً: <bdi class="num">600,000.00</bdi> د.ج</span><span>متبقي 229 يوماً</span></div>
+            </div>
+            <div class="card">
+              <div class="kpi-label"><span>سلامة القيود والاتساق</span><span class="badge badge-warning">5 / 6 سليمة</span></div>
+              <div class="kpi-val">فحص واحد يحتاج انتباهاً</div>
+              <div class="kpi-meta"><span>رصيد غير مخصّص بالأم</span><a href="#" onclick="alert('درج تفاصيل فحوصات الاتساق الـ 6');return false" style="color:var(--action-primary);font-weight:600;text-decoration:none">التفاصيل ←</a></div>
+            </div>
+          </div>
+
+          <!-- Partner KPI Grid (3 Balanced Cards) -->
+          <div class="kpi-grid cols-3 partner-only" style="display:none">
+            <div class="card">
+              <div class="kpi-label"><span>فرعياتي المسندة</span><span class="badge badge-neutral">2 شركتان</span></div>
+              <div class="kpi-val">KDS (40%) · Phonist (100%)</div>
+              <div class="kpi-meta"><span>نسب الشريك من حصة الجهد</span></div>
+            </div>
+            <div class="card">
+              <div class="kpi-label"><span>استحقاقاتي المعلقة (2026)</span><span class="badge badge-warning">متبقي للسحب</span></div>
+              <div class="kpi-val"><bdi class="num">361,600.00</bdi> د.ج</div>
+              <div class="kpi-meta"><span>إجمالي نصيبي: <bdi class="num">561,600.00</bdi> · مدفوع: <bdi class="num">200,000.00</bdi></span></div>
+            </div>
+            <div class="card">
+              <div class="kpi-label"><span>حالة ميزانيات فرعياتي</span><span class="badge badge-success">1 معتمدة · 1 مسودة</span></div>
+              <div class="kpi-val">Phonist بانتظار التقديم</div>
+              <div class="kpi-meta"><a href="#" onclick="goScreen('budget');return false" style="color:var(--action-primary);font-weight:600;text-decoration:none">فتح محرر Phonist ←</a></div>
+            </div>
+          </div>
+
+          <!-- Analytical Row: Clean 5-Column Table (NO Horizontal Clipping at 1440px!) + Distinct-Color Distribution -->
+          <div class="two-col">
+            <div class="card">
+              <div class="panel-head">
+                <div>
+                  <h2>أداء الشركات الفرعية (2026)</h2>
+                  <div style="font-size:.78rem;color:var(--text-secondary)">5 أعمدة مركّزة بلا قص أفقي · انقر «فتح» للانتقال المباشر للميزانية</div>
+                </div>
+                <div style="display:flex;gap:12px;font-size:.76rem;color:var(--text-secondary)">
+                  <span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--chart-effort);margin-inline-end:4px"></i>حصة الجهد</span>
+                  <span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--chart-money);margin-inline-end:4px"></i>حصة المال</span>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>الشركة والتقسيم</th>
+                      <th class="col-num">المخصّص</th>
+                      <th class="col-num">الصافية (بعد المنح)</th>
+                      <th class="col-num">مردودية المال</th>
+                      <th>الميزانية</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>
+                        <strong>KDS للتقنية</strong>
+                        <div style="font-size:.74rem;color:var(--text-secondary)">جهد 65% · مال 35%</div>
+                        <div class="split-bar"><div class="split-effort" style="width:65%"></div><div class="split-money" style="width:35%"></div></div>
+                      </td>
+                      <td class="col-num"><bdi class="num">8,000,000.00</bdi></td>
+                      <td class="col-num" style="font-weight:700;color:var(--success-fg)"><bdi class="num">2,160,000.00</bdi></td>
+                      <td class="col-num"><bdi class="num">9.45%</bdi></td>
+                      <td><span class="badge badge-success">معتمدة</span></td>
+                    </tr>
+                    <tr>
+                      <td>
+                        <strong>5G للاتصالات</strong>
+                        <div style="font-size:.74rem;color:var(--text-secondary)">جهد 60% · مال 40%</div>
+                        <div class="split-bar"><div class="split-effort" style="width:60%"></div><div class="split-money" style="width:40%"></div></div>
+                      </td>
+                      <td class="col-num"><bdi class="num">5,000,000.00</bdi></td>
+                      <td class="col-num" style="font-weight:700"><bdi class="num">1,665,000.00</bdi></td>
+                      <td class="col-num"><bdi class="num">13.32%</bdi></td>
+                      <td><button class="btn btn-secondary" style="min-height:32px;padding:0 10px;font-size:.76rem" onclick="goScreen('budget')">مراجعة ↗</button></td>
+                    </tr>
+                    <tr>
+                      <td>
+                        <strong>Phonist للأجهزة</strong>
+                        <div style="font-size:.74rem;color:var(--text-secondary)">جهد 55% · مال 45%</div>
+                        <div class="split-bar"><div class="split-effort" style="width:55%"></div><div class="split-money" style="width:45%"></div></div>
+                      </td>
+                      <td class="col-num"><bdi class="num">3,500,000.00</bdi></td>
+                      <td class="col-num"><bdi class="num">558,000.00</bdi></td>
+                      <td class="col-num"><bdi class="num">7.17%</bdi></td>
+                      <td><span class="badge badge-neutral">مسودة</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="panel-head">
+                <h2>توزيع رأس المال المجمّع</h2>
+                <span class="badge badge-neutral"><bdi class="num">18.50</bdi> مليون د.ج</span>
+              </div>
+              <div class="bar-list">
+                <div>
+                  <div class="bar-row-head"><span>KDS للتقنية</span><span><bdi class="num">8,000,000</bdi> (43.2%)</span></div>
+                  <div class="bar-track"><div class="bar-fill" style="width:43.2%;background:#1D4ED8"></div></div>
+                </div>
+                <div>
+                  <div class="bar-row-head"><span>5G للاتصالات</span><span><bdi class="num">5,000,000</bdi> (27.0%)</span></div>
+                  <div class="bar-track"><div class="bar-fill" style="width:27%;background:#0D9488"></div></div>
+                </div>
+                <div>
+                  <div class="bar-row-head"><span>Phonist للأجهزة</span><span><bdi class="num">3,500,000</bdi> (18.9%)</span></div>
+                  <div class="bar-track"><div class="bar-fill" style="width:18.9%;background:#7C3AED"></div></div>
+                </div>
+                <div>
+                  <div class="bar-row-head"><span>Tirget للخدمات</span><span><bdi class="num">1,500,000</bdi> (8.1%)</span></div>
+                  <div class="bar-track"><div class="bar-fill" style="width:8.1%;background:#0284C7"></div></div>
+                </div>
+                <div>
+                  <div class="bar-row-head" style="color:var(--warning-fg)"><span>غير مخصّص (صندوق الأم)</span><span><bdi class="num">500,000</bdi> (2.7%)</span></div>
+                  <div class="bar-track"><div class="bar-fill" style="width:4%;background:#D97706"></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= SCREEN 2: LIVE BUDGET EDITOR & RECONCILIATION ================= -->
+        <section class="screen" id="screen-budget">
+          <div class="tabs" role="tablist">
+            <button class="tab active">1. الميزانيات</button>
+            <button class="tab" onclick="alert('التبويب 2: التوزيعات المتصلة بسياق نفس السنة')">2. التوزيعات</button>
+            <button class="tab" onclick="alert('التبويب 3: الاستحقاقات والمدفوعات مع اختيار طريقة الدفع')">3. الاستحقاقات والمدفوعات</button>
+          </div>
+
+          <div class="page-head">
+            <div>
+              <h1>الميزانية الختامية — Phonist للأجهزة (2026) <span class="badge badge-neutral">مسودة — الإصدار 1</span></h1>
+              <p class="page-sub">الحساب الحي يعمل لحظياً مع فحص توازن حقيقي — البنود المشتقة مقفلة ومرتبطة بمصادرها</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-secondary" onclick="openConfirm('إعادة الميزانية للمسودة للتعديل','سيتم إرجاع الميزانية إلى شريك الجهد مع توثيق السبب في سجل التدقيق حتى يتم تعديل البنود وإعادة التقديم.', true)">إعادة للتعديل (S08)</button>
+              <button class="btn btn-secondary" onclick="alert('تم حفظ المسودة بنجاح')">حفظ المسودة</button>
+              <button class="btn btn-primary" onclick="openConfirm('تأكيد تقديم/اعتماد الميزانية','سيتم تثبيت النتيجة الصافية المحسوبة (558,000.00 د.ج) وإتاحة الانتقال المباشر إلى معاينة التوزيع.')">تقديم للاعتماد ←</button>
+            </div>
+          </div>
+
+          <!-- Balanced 4-Card Equation Strip (NO Orphan 5th Card!) -->
+          <div class="kpi-grid">
+            <div class="card">
+              <div class="kpi-label"><span>مجموع الأصول</span></div>
+              <div class="kpi-val" id="b-assets"><bdi class="num">4,820,000.00</bdi> د.ج</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label"><span>رؤوس الأموال + الديون</span><span class="badge badge-neutral">مشتق + يدوي</span></div>
+              <div class="kpi-val" id="b-cap-debt"><bdi class="num">4,200,000.00</bdi> د.ج</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label"><span>النتيجة قبل المنح</span><span class="badge badge-success">متوازن 0.00</span></div>
+              <div class="kpi-val" id="b-before"><bdi class="num">620,000.00</bdi> د.ج</div>
+            </div>
+            <div class="card" style="border-inline-start:4px solid var(--success-solid)">
+              <div class="kpi-label"><span>النتيجة الصافية للدورة</span><span class="badge badge-success">بعد المنح 10%</span></div>
+              <div class="kpi-val" style="color:var(--success-fg)" id="b-net"><bdi class="num">558,000.00</bdi> د.ج</div>
+            </div>
+          </div>
+
+          <div class="two-col equal">
+            <div class="card">
+              <div class="panel-head"><h2>أولاً: الأصول</h2><span class="badge badge-neutral">عدّل الخزينة لتجربة الحساب الحي</span></div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>البند</th><th>المصدر</th><th class="col-num">المبلغ (د.ج)</th></tr></thead>
+                  <tbody>
+                    <tr><td>الاستثمارات الصافية (من سجل الأصول)</td><td><span class="badge badge-neutral">مشتق</span></td><td class="col-num"><input class="money-input derived" value="1,500,000.00" disabled /></td></tr>
+                    <tr><td>المواد الأولية والسلع</td><td>يدوي</td><td class="col-num"><input class="money-input" id="in-stock" value="1570000" oninput="recalcBudget()" /></td></tr>
+                    <tr><td>المستحقات والتسبيقات</td><td>يدوي + سلف</td><td class="col-num"><input class="money-input" id="in-rec" value="650000" oninput="recalcBudget()" /></td></tr>
+                    <tr><td><strong>الخزينة والحساب البنكي</strong></td><td>يدوي</td><td class="col-num"><input class="money-input" id="in-cash" value="1100000" oninput="recalcBudget()" /></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card">
+              <div class="panel-head"><h2>ثانياً: الخصوم والنتيجة</h2><span class="badge badge-success" id="b-eq-badge">معادلة متطابقة ✓</span></div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>البند</th><th>المصدر</th><th class="col-num">المبلغ (د.ج)</th></tr></thead>
+                  <tbody>
+                    <tr><td>رؤوس أموال الشركاء (تخصيص الأم)</td><td><span class="badge badge-neutral">مشتق</span></td><td class="col-num"><input class="money-input derived" value="3,500,000.00" disabled /></td></tr>
+                    <tr><td>الديون والالتزامات</td><td>يدوي + سلف</td><td class="col-num"><input class="money-input" id="in-debt" value="700000" oninput="recalcBudget()" /></td></tr>
+                    <tr><td>المنح المقتطعة (10% عند الربح)</td><td><span class="badge badge-neutral">مشتق</span></td><td class="col-num"><input class="money-input derived" id="out-grants" value="62,000.00" disabled /></td></tr>
+                    <tr><td><strong>النتيجة الصافية للدورة</strong></td><td><span class="badge badge-success">مشتق</span></td><td class="col-num"><input class="money-input derived" id="out-net" value="558,000.00" disabled style="font-weight:700;color:var(--success-fg)" /></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= SCREEN 3: HARDENED CAPITAL SCREEN ================= -->
+        <section class="screen" id="screen-capital">
+          <div class="page-head">
+            <div>
+              <h1>رأس المال والحركات الرأسمالية</h1>
+              <p class="page-sub">معالج موحّد محصّن يفحص السقف المتاح ويعرض أثر الفرعيتين قبل الاعتماد</p>
+            </div>
+            <button class="btn btn-primary admin-only" onclick="openConfirm('ملخص أثر إعادة التخصيص قبل الاعتماد','نقل 500,000.00 د.ج من صندوق الأم غير المخصّص إلى شركة Phonist للأجهزة:\n• صندوق الأم غير المخصّص: 500,000 ← 0.00 د.ج\n• تخصيص Phonist للأجهزة: 3,500,000 ← 4,000,000.00 د.ج\n• التوازن الكلي: 18,500,000 = 18,500,000 د.ج ✓')">+ تخصيص الرصيد المتبقي</button>
+          </div>
+          <div class="action-strip">
+            <div class="action-strip-title"><span>قاعدة التوازن الذهبية: يوجد 500,000.00 د.ج في صندوق الأم بانتظار التخصيص</span><span class="badge badge-warning">مخصّص 97.3%</span></div>
+          </div>
+          <div class="kpi-grid">
+            <div class="card"><div class="kpi-label">صندوق الأم المجمّع</div><div class="kpi-val"><bdi class="num">18,500,000.00</bdi> د.ج</div></div>
+            <div class="card"><div class="kpi-label">المخصّص للفرعيات</div><div class="kpi-val"><bdi class="num">18,000,000.00</bdi> د.ج</div></div>
+            <div class="card" style="border-inline-start:4px solid var(--warning-border)"><div class="kpi-label">غير مخصّص بالأم</div><div class="kpi-val" style="color:var(--warning-fg)"><bdi class="num">500,000.00</bdi> د.ج</div></div>
+            <div class="card"><div class="kpi-label">عدد المستثمرين النشطين</div><div class="kpi-val">3 مستثمرين</div></div>
+          </div>
+        </section>
+
+        <!-- ================= SCREEN 4: GUIDED ZAKAT WITH CORRECT BIDI ================= -->
+        <section class="screen" id="screen-zakat">
+          <div class="page-head">
+            <div>
+              <h1>وحدة الزكاة — السنة التجارية 2026</h1>
+              <p class="page-sub">مزامنة تلقائية مع سنة الشريط العلوي · إشارة السالب مصحّحة (Bidi) · بطاقات الفرعيات قابلة للنقر المباشر</p>
+            </div>
+            <button class="btn btn-primary admin-only" onclick="openConfirm('اعتماد الزكاة السنوية لـ 2026','سيتم اعتماد وعاء الزكاة لـ 3 شركاء (إجمالي الزكاة: 325,638.06 د.ج) وإنشاء قيود تسوية تسبيقات الزكاة تلقائياً دون إمكانية الحذف.')">اعتماد الزكاة</button>
+          </div>
+          <div class="kpi-grid">
+            <div class="card"><div class="kpi-label">الأموال الخاصة للشريك</div><div class="kpi-val"><bdi class="num">8,648,882.40</bdi> د.ج</div></div>
+            <div class="card"><div class="kpi-label">خصم غير الزكوية (مصحّح Bidi)</div><div class="kpi-val" style="color:var(--danger-fg)"><bdi class="num">-1,620,000.00</bdi> د.ج</div></div>
+            <div class="card"><div class="kpi-label">صافي الوعاء الزكوي</div><div class="kpi-val"><bdi class="num">7,028,882.40</bdi> د.ج</div></div>
+            <div class="card" style="border-inline-start:4px solid var(--success-solid)"><div class="kpi-label">المتبقي للعرض (يخرجه الشريك)</div><div class="kpi-val" style="color:var(--success-fg)"><bdi class="num">127,750.94</bdi> د.ج</div></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Unified ConfirmDialog with ImpactSummary & Optional Mandatory Reason -->
+  <div class="modal-backdrop" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h2 id="confirm-title" style="margin:0;font-size:1.1rem">تأكيد العملية</h2>
+        <button class="btn btn-secondary" style="min-height:36px;padding:0 10px" onclick="closeConfirm()">✕</button>
+      </div>
+      <div class="impact-box" id="confirm-body" style="white-space:pre-line"></div>
+      <div id="confirm-reason-wrap" style="display:none;flex-direction:column;gap:6px">
+        <label for="confirm-reason" style="font-size:.84rem;font-weight:700">السبب الإلزامي (يُسجّل في سجل التدقيق):</label>
+        <textarea id="confirm-reason" rows="2" style="width:100%;padding:8px;border:1px solid var(--border-control);border-radius:8px;font-family:inherit;background:var(--bg-surface);color:var(--text-primary)" placeholder="اكتب ملاحظة المراجعة أو السبب بوضوح..."></textarea>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button class="btn btn-secondary" onclick="closeConfirm()">إلغاء</button>
+        <button class="btn btn-primary" onclick="closeConfirm()">تأكيد وتوثيق في التدقيق</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function goScreen(id) {
+      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+      document.getElementById('screen-' + id).classList.add('active');
+      document.querySelectorAll('.nav-item[data-screen]').forEach(b => b.classList.toggle('active', b.dataset.screen === id));
+    }
+    function setRole(role) {
+      const isAdmin = role === 'admin';
+      document.getElementById('role-admin').classList.toggle('active', isAdmin);
+      document.getElementById('role-partner').classList.toggle('active', !isAdmin);
+      document.querySelectorAll('.admin-only').forEach(el => el.style.display = isAdmin ? '' : 'none');
+      document.querySelectorAll('.partner-only').forEach(el => el.style.display = isAdmin ? 'none' : '');
+      document.getElementById('user-name').textContent = isAdmin ? 'أحمد بن علي' : 'كريم منصوري';
+      document.getElementById('user-role-label').textContent = isAdmin ? 'مدير النظام' : 'شريك جهد';
+      document.getElementById('user-avatar').textContent = isAdmin ? 'أ' : 'ك';
+      document.getElementById('dash-title').textContent = isAdmin ? 'الرئيسية والمهام' : 'مساحة عمل شريك الجهد';
+      document.getElementById('dash-sub').textContent = isAdmin
+        ? 'صورة تنفيذية موحّدة للسنة التجارية 2026 — الفلاتر متصلة بكافة البطاقات والجداول'
+        : 'فرعياتك المسندة فقط (KDS للتقنية · Phonist للأجهزة) ونصيبك واستحقاقاتك للسنة 2026';
+    }
+    function toggleTheme() {
+      const root = document.documentElement;
+      const isDark = root.dataset.theme === 'dark';
+      root.dataset.theme = isDark ? 'light' : 'dark';
+      document.getElementById('theme-btn').textContent = isDark ? 'تبديل الوضع الداكن ☾' : 'العودة للوضع الفاتح ☀';
+    }
+    function fmt(n) {
+      return Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    function recalcBudget() {
+      const inv = 1500000;
+      const stock = Number(document.getElementById('in-stock').value || 0);
+      const rec = Number(document.getElementById('in-rec').value || 0);
+      const cash = Number(document.getElementById('in-cash').value || 0);
+      const debt = Number(document.getElementById('in-debt').value || 0);
+      const cap = 3500000;
+      const assets = inv + stock + rec + cash;
+      const before = assets - (cap + debt);
+      const grants = before > 0 ? before * 0.10 : 0;
+      const net = before - grants;
+      document.getElementById('b-assets').innerHTML = `<bdi class="num">${fmt(assets)}</bdi> د.ج`;
+      document.getElementById('b-cap-debt').innerHTML = `<bdi class="num">${fmt(cap + debt)}</bdi> د.ج`;
+      document.getElementById('b-before').innerHTML = `<bdi class="num">${fmt(before)}</bdi> د.ج`;
+      document.getElementById('b-net').innerHTML = `<bdi class="num">${fmt(net)}</bdi> د.ج`;
+      document.getElementById('out-grants').value = fmt(grants);
+      document.getElementById('out-net').value = fmt(net);
+    }
+    function openConfirm(title, body, needReason = false) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-body').textContent = body;
+      document.getElementById('confirm-reason-wrap').style.display = needReason ? 'flex' : 'none';
+      document.getElementById('confirm-modal').classList.add('open');
+    }
+    function closeConfirm() {
+      document.getElementById('confirm-modal').classList.remove('open');
+    }
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeConfirm(); });
+  </script>
+</body>
+</html>

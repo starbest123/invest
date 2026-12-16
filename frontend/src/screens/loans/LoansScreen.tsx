@@ -10,6 +10,8 @@ import { BudgetAmountInput } from "../../components/BudgetAmountInput";
 import { DateField } from "../../components/DateField";
 import { DataTable } from "../../components/DataTable";
 import { formatDate } from "../../utils/format";
+import { useDialogA11y } from "../../hooks/useDialogA11y";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 
 export interface LoansScreenProps {
   guard: SubmitGuard;
@@ -50,6 +52,10 @@ export interface LoansScreenProps {
   setReallocDate?: React.Dispatch<React.SetStateAction<string>>;
   reallocRef?: string;
   setReallocRef?: React.Dispatch<React.SetStateAction<string>>;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  allowedSubsidiaryIds?: number[];
 }
 
 export const LoansScreen: React.FC<LoansScreenProps> = ({
@@ -73,22 +79,53 @@ export const LoansScreen: React.FC<LoansScreenProps> = ({
   setErrorMsg,
   loans,
   repayDate,
+  loading = false,
+  error = null,
+  onRetry,
+  allowedSubsidiaryIds,
 }) => {
   const [loanAmtErr, setLoanAmtErr] = React.useState("");
   const [repayModalLoan, setRepayModalLoan] = React.useState<any | null>(null);
   const [modalRepayAmt, setModalRepayAmt] = React.useState("");
   const [modalRepayDate, setModalRepayDate] = React.useState(repayDate);
   const [modalRepayErr, setModalRepayErr] = React.useState("");
+  const [repayApiErr, setRepayApiErr] = React.useState("");
+  const [approveLoanTarget, setApproveLoanTarget] = React.useState<any | null>(null);
+
+  const repayBusy = Boolean(
+    repayModalLoan && guard.isBusy(`loan-repay-${repayModalLoan.id}`)
+  );
+  const repayDialogRef = useDialogA11y(
+    Boolean(repayModalLoan),
+    () => setRepayModalLoan(null),
+    repayBusy
+  );
+
+  const lenderOptions = React.useMemo(() => {
+    const activeSubs = subsidiaries.filter((s) => s.is_active !== false);
+    if (isAdmin || !allowedSubsidiaryIds) return activeSubs;
+    return activeSubs.filter((s) => allowedSubsidiaryIds.includes(s.id));
+  }, [subsidiaries, isAdmin, allowedSubsidiaryIds]);
+
+  const effectiveLenderId = lenderOptions.some((s) => String(s.id) === String(loanLenderId))
+    ? loanLenderId
+    : (lenderOptions[0] ? String(lenderOptions[0].id) : "");
 
   React.useEffect(() => {
-    if (loanLenderId && loanBorrowerId === loanLenderId) {
+    if (effectiveLenderId && loanBorrowerId === effectiveLenderId) {
       setLoanBorrowerId("");
     }
-  }, [loanLenderId, loanBorrowerId, setLoanBorrowerId]);
+  }, [effectiveLenderId, loanBorrowerId, setLoanBorrowerId]);
 
   const borrowerOptions = subsidiaries.filter(
-    (s) => String(s.id) !== String(loanLenderId)
+    (s) => s.is_active !== false && String(s.id) !== String(effectiveLenderId)
   );
+
+  const loanAmountNum = Number(loanAmount || 0);
+  const loanSaveReasons = [
+    ...(loanAmountNum > 0 ? [] : ["أدخل مبلغ سلفة أكبر من الصفر."]),
+    ...(loanDate ? [] : ["أدخل تاريخ السلفة."]),
+  ];
 
   const modalRepayNum = Number(modalRepayAmt || 0);
   const modalRepayRem = Number(repayModalLoan?.remaining || 0);
@@ -101,6 +138,7 @@ export const LoansScreen: React.FC<LoansScreenProps> = ({
     setModalRepayAmt(String(loan.remaining ?? "0"));
     setModalRepayDate(repayDate);
     setModalRepayErr("");
+    setRepayApiErr("");
   };
 
   return (
@@ -121,14 +159,19 @@ export const LoansScreen: React.FC<LoansScreenProps> = ({
             <label htmlFor="loan-lender">الشركة الممولة</label>
             <select
               id="loan-lender"
-              value={loanLenderId}
+              value={effectiveLenderId}
+              disabled={lenderOptions.length === 0}
               onChange={(e) => setLoanLenderId(e.target.value)}
             >
-              {subsidiaries.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
+              {lenderOptions.length === 0 ? (
+                <option value="">لا توجد شركة ممولة متاحة</option>
+              ) : (
+                lenderOptions.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))
+              )}
             </select>
           </div>
           <div className="form-field">
@@ -186,7 +229,12 @@ export const LoansScreen: React.FC<LoansScreenProps> = ({
           <button
             type="button"
             className="btn"
-            disabled={!loanDate || Boolean(loanAmtErr) || guard.isBusy("loan-create")}
+            disabled={
+              loanAmountNum <= 0 ||
+              !loanDate ||
+              Boolean(loanAmtErr) ||
+              guard.isBusy("loan-create")
+            }
             aria-describedby="loan-save-reason"
             onClick={() =>
               guard.run("loan-create", async () => {
@@ -197,7 +245,7 @@ export const LoansScreen: React.FC<LoansScreenProps> = ({
                   {
                     method: "POST",
                     body: JSON.stringify({
-                      lender_id: Number(loanLenderId),
+                      lender_id: Number(effectiveLenderId || loanLenderId),
                       borrower_id: Number(loanBorrowerId),
                       amount: loanAmount,
                       reason: loanReason,
@@ -207,6 +255,9 @@ export const LoansScreen: React.FC<LoansScreenProps> = ({
                   token
                 );
                 setSuccessMsg("تم تسجيل السلفة بنجاح.");
+                setLoanAmount("");
+                setLoanReason("");
+                setLoanBorrowerId("");
                 setLoans(await apiFetch("/api/loans/", {}, token));
               } catch (err: any) {
                 setErrorMsg(err.message);
@@ -214,12 +265,12 @@ export const LoansScreen: React.FC<LoansScreenProps> = ({
               })
             }
           >
-            حفظ السلفة
+            {guard.isBusy("loan-create") ? "جارٍ الحفظ…" : "حفظ السلفة"}
           </button>
         </div>
         <SubmitReason
           id="loan-save-reason"
-          reasons={loanDate ? [] : ["أدخل تاريخ السلفة."]}
+          reasons={loanSaveReasons}
         />
       </div>
 
@@ -228,6 +279,9 @@ export const LoansScreen: React.FC<LoansScreenProps> = ({
         <DataTable
           caption="قائمة السلف بين الشركات الفرعية"
           colSpan={isAdmin ? 8 : 7}
+          loading={loading}
+          error={error}
+          onRetry={onRetry}
           isEmpty={loans.length === 0}
           emptyMessage="لا توجد سلف مسجلة بعد."
           head={
@@ -250,16 +304,16 @@ export const LoansScreen: React.FC<LoansScreenProps> = ({
                 </td>
                 <td data-label="الشركة المستفيدة">{l.borrower_name}</td>
                 <td data-label="التاريخ">{formatDate(l.loan_date)}</td>
-                <td data-label="المبلغ">{formatDzd(l.amount)}</td>
+                <td data-label="المبلغ"><bdi className="num-bidi">{formatDzd(l.amount)}</bdi></td>
                 <td data-label="الرصيد المتبقي">
-                  <strong>{formatDzd(l.remaining)}</strong>
+                  <strong><bdi className="num-bidi">{formatDzd(l.remaining)}</bdi></strong>
                 </td>
                 <td data-label="السبب">{l.reason || "—"}</td>
                 <td data-label="الحالة">
                   <StatusBadge status={l.status} />
                 </td>
                 {isAdmin && (
-                  <td data-label="الإجراء">
+                  <td data-label="الإجراء" data-export-ignore="true">
                     {l.status === "draft" && (
                       <div>
                         <button
@@ -276,22 +330,10 @@ export const LoansScreen: React.FC<LoansScreenProps> = ({
                               ? "إحدى الشركتين مؤرشفة — ألغِ الأرشفة أولاً"
                               : undefined
                           }
-                          onClick={() =>
-                            guard.run(`loan-approve-${l.id}`, async () => {
+                          onClick={() => {
                             clearMessages();
-                            try {
-                              await apiFetch(
-                                `/api/loans/${l.id}/approve/`,
-                                { method: "POST", body: JSON.stringify({}) },
-                                token
-                              );
-                              setSuccessMsg("تم اعتماد السلفة بنجاح.");
-                              setLoans(await apiFetch("/api/loans/", {}, token));
-                            } catch (err: any) {
-                              setErrorMsg(err.message);
-                            }
-                            })
-                          }
+                            setApproveLoanTarget(l);
+                          }}
                         >
                           اعتماد
                         </button>
@@ -318,13 +360,47 @@ export const LoansScreen: React.FC<LoansScreenProps> = ({
         </DataTable>
       </div>
 
+      <ConfirmDialog
+        open={Boolean(approveLoanTarget)}
+        title="تأكيد اعتماد السلفة بين الشركات"
+        description={
+          approveLoanTarget
+            ? `هل تريد اعتماد السلفة من «${approveLoanTarget.lender_name}» إلى «${approveLoanTarget.borrower_name}» بمبلغ ${formatDzd(approveLoanTarget.amount)} بتاريخ ${formatDate(approveLoanTarget.loan_date)}؟ ستصبح السلفة نشطة وتدخل تلقائياً في بنود الميزانية.`
+            : ""
+        }
+        confirmLabel="تأكيد الاعتماد"
+        tone="warning"
+        busy={Boolean(approveLoanTarget && guard.isBusy(`loan-approve-${approveLoanTarget.id}`))}
+        onCancel={() => setApproveLoanTarget(null)}
+        onConfirm={() => {
+          if (!approveLoanTarget) return;
+          const targetId = approveLoanTarget.id;
+          void guard.run(`loan-approve-${targetId}`, async () => {
+            clearMessages();
+            try {
+              await apiFetch(
+                `/api/loans/${targetId}/approve/`,
+                { method: "POST", body: JSON.stringify({}) },
+                token
+              );
+              setApproveLoanTarget(null);
+              setSuccessMsg("تم اعتماد السلفة بنجاح.");
+              setLoans(await apiFetch("/api/loans/", {}, token));
+            } catch (err: any) {
+              setErrorMsg(err.message);
+            }
+          });
+        }}
+      />
+
       {repayModalLoan && (
         <div
           className="detail-modal-backdrop"
           role="presentation"
-          onClick={() => !guard.isBusy(`loan-repay-${repayModalLoan.id}`) && setRepayModalLoan(null)}
+          onClick={() => !repayBusy && setRepayModalLoan(null)}
         >
           <div
+            ref={repayDialogRef}
             className="detail-modal-card wizard-modal-card"
             role="dialog"
             aria-modal="true"
@@ -334,21 +410,27 @@ export const LoansScreen: React.FC<LoansScreenProps> = ({
             <div className="detail-modal-header">
               <div>
                 <h3 style={{ margin: 0 }}>
-                  تسديد سلفة — {repayModalLoan.lender_name} ← {repayModalLoan.borrower_name}
+                  تسديد سلفة — من {repayModalLoan.borrower_name} إلى {repayModalLoan.lender_name}
                 </h3>
                 <div className="muted">
-                  المتبقي: {formatDzd(repayModalLoan.remaining)}
+                  المتبقي: <bdi className="num-bidi">{formatDzd(repayModalLoan.remaining)}</bdi>
                 </div>
               </div>
               <button
                 type="button"
                 className="filters-close-btn"
+                disabled={repayBusy}
                 onClick={() => setRepayModalLoan(null)}
                 aria-label="إغلاق"
               >
                 ✕
               </button>
             </div>
+            {repayApiErr && (
+              <div className="alert-error modal-inline-error" role="alert">
+                {repayApiErr}
+              </div>
+            )}
             <div className="form-row">
               <div className="form-field">
                 <label htmlFor="modal-repay-amount">مبلغ التسديد (د.ج)</label>
@@ -426,7 +508,7 @@ export const LoansScreen: React.FC<LoansScreenProps> = ({
                       setRepayModalLoan(null);
                       setLoans(await apiFetch("/api/loans/", {}, token));
                     } catch (err: any) {
-                      setErrorMsg(err.message);
+                      setRepayApiErr(err?.message || "تعذر تسجيل التسديد.");
                     }
                   })
                 }

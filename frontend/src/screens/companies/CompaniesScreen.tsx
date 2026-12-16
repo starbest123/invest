@@ -50,6 +50,9 @@ export interface CompaniesScreenProps {
   setSplitRef: React.Dispatch<React.SetStateAction<string>>;
   companies: any[];
   setScreen?: React.Dispatch<React.SetStateAction<ScreenKey>>;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
 }
 
 export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
@@ -83,12 +86,19 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
   setSplitRef,
   companies,
   setScreen,
+  loading = false,
+  error = null,
+  onRetry,
 }) => {
   const [nameError, setNameError] = useState("");
+  const [createDrawerError, setCreateDrawerError] = useState("");
+  const [splitDrawerError, setSplitDrawerError] = useState("");
   const [archiveTarget, setArchiveTarget] = useState<any | null>(null);
   const [archiveReason, setArchiveReason] = useState("");
   const [archiveBlockers, setArchiveBlockers] = useState<any[]>([]);
   const [archiveAssets, setArchiveAssets] = useState<any[]>([]);
+  const [archiveCheckLoading, setArchiveCheckLoading] = useState(false);
+  const [archiveCheckError, setArchiveCheckError] = useState("");
   const [ackAssets, setAckAssets] = useState(false);
   const [unarchiveTarget, setUnarchiveTarget] = useState<any | null>(null);
   const [unarchiveReason, setUnarchiveReason] = useState("");
@@ -96,15 +106,41 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
   const [showSplitDrawer, setShowSplitDrawer] = useState(false);
   const [historyCompany, setHistoryCompany] = useState<any | null>(null);
 
-  const openSplitForCompany = (c: any) => {
-    clearMessages();
-    setSplitSubId(String(c.id));
-    if (c.effort_share !== undefined && c.effort_share !== null) {
-      const eff = Number(c.effort_share);
+  const syncSplitFieldsForSub = (subId: string) => {
+    setSplitSubId(subId);
+    const sub = subsidiaries.find((s) => String(s.id) === String(subId));
+    if (sub && sub.effort_share !== undefined && sub.effort_share !== null) {
+      const eff = Number(sub.effort_share);
       setSplitEffort(eff.toFixed(8));
       setSplitMoney(Math.max(0, 1 - eff).toFixed(8));
     }
+  };
+
+  const openSplitForCompany = (c: any) => {
+    clearMessages();
+    setSplitDrawerError("");
+    syncSplitFieldsForSub(String(c.id));
     setShowSplitDrawer(true);
+  };
+
+  const runArchiveCheck = (companyId: number) => {
+    setArchiveCheckLoading(true);
+    setArchiveCheckError("");
+    void apiFetch<any>(`/api/companies/${companyId}/archive-check/`, {}, token)
+      .then((res) => {
+        if (res && !Array.isArray(res)) {
+          setArchiveBlockers(Array.isArray(res.blockers) ? res.blockers : []);
+          setArchiveAssets(Array.isArray(res.assets) ? res.assets : []);
+        }
+      })
+      .catch((err: any) => {
+        setArchiveCheckError(
+          err?.message || "تعذر التحقق المسبق من موانع الأرشفة. يمكنك إعادة المحاولة."
+        );
+      })
+      .finally(() => {
+        setArchiveCheckLoading(false);
+      });
   };
 
   const startArchiveFlow = (c: any) => {
@@ -115,16 +151,7 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
     setArchiveBlockers([]);
     setArchiveAssets([]);
     setAckAssets(false);
-    void apiFetch<any>(`/api/companies/${c.id}/archive-check/`, {}, token)
-      .then((res) => {
-        if (res && !Array.isArray(res)) {
-          setArchiveBlockers(Array.isArray(res.blockers) ? res.blockers : []);
-          setArchiveAssets(Array.isArray(res.assets) ? res.assets : []);
-        }
-      })
-      .catch(() => {
-        // Fallback: server enforces all rules on POST /archive/
-      });
+    runArchiveCheck(c.id);
   };
 
   const companyReasons = [
@@ -156,6 +183,7 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
               onClick={() => {
                 clearMessages();
                 setNameError("");
+                setCreateDrawerError("");
                 setShowCreateDrawer(true);
               }}
             >
@@ -205,6 +233,8 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
           open={showCreateDrawer}
           onClose={() => setShowCreateDrawer(false)}
           title="إضافة شركة جديدة"
+          error={createDrawerError}
+          busy={guard.isBusy("company-create")}
         >
           <ImpactSummary
             summaryText={`سيتم تسجيل الشركة "${compName || "..."}" كـ${
@@ -280,9 +310,11 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
                   );
                   setSuccessMsg("تم إنشاء الشركة بنجاح.");
                   setCompName("");
+                  setCreateDrawerError("");
                   setShowCreateDrawer(false);
                   await loadCommonData(token);
                 } catch (err: any) {
+                  setCreateDrawerError(err?.message || "تعذر إنشاء الشركة.");
                   setErrorMsg(err.message);
                 }
               })
@@ -300,6 +332,8 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
           open={showSplitDrawer}
           onClose={() => setShowSplitDrawer(false)}
           title={`تحديث حصة الجهد وحصة المال — ${selectedSplitSub?.name || ""}`}
+          error={splitDrawerError}
+          busy={guard.isBusy("company-split")}
         >
           <div className="form-row">
             <div className="form-field">
@@ -307,7 +341,7 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
               <select
                 id="split-sub"
                 value={splitSubId}
-                onChange={(e) => setSplitSubId(e.target.value)}
+                onChange={(e) => syncSplitFieldsForSub(e.target.value)}
               >
                 {subsidiaries.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -366,9 +400,11 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
                     token
                   );
                   setSuccessMsg("تم حفظ تقسيم حصة الجهد والمال بنجاح.");
+                  setSplitDrawerError("");
                   setShowSplitDrawer(false);
                   await loadCommonData(token);
                 } catch (err: any) {
+                  setSplitDrawerError(err?.message || "تعذر حفظ تقسيم الحصص.");
                   setErrorMsg(err.message);
                 }
               })
@@ -418,6 +454,23 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
         </div>
         {isAdmin && archiveTarget && (
           <div className="panel" style={{ borderColor: "var(--color-primary)", marginBottom: "1rem" }}>
+            {archiveCheckLoading && (
+              <div className="alert-info" role="status" style={{ marginBottom: "0.75rem" }}>
+                جارٍ التحقق من موانع الأرشفة والأصول المرتبطة…
+              </div>
+            )}
+            {archiveCheckError && (
+              <div className="alert-warning" role="alert" style={{ marginBottom: "0.75rem", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                <span>{archiveCheckError}</span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={() => runArchiveCheck(archiveTarget.id)}
+                >
+                  إعادة المحاولة
+                </button>
+              </div>
+            )}
             {archiveBlockers.length > 0 && (
               <div className="alert-error" role="alert" style={{ marginBottom: "0.75rem" }}>
                 <strong>لا يمكن أرشفة الشركة حالياً لوجود الموانع التالية:</strong>
@@ -565,7 +618,12 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
           />
         )}
         <div className="mobile-cards-panel">
-        <DataTable caption="الشركات" head={<>
+        <DataTable
+          caption="الشركات"
+          loading={loading}
+          error={error}
+          onRetry={onRetry}
+          head={<>
               <th>المعرف</th>
               <th>الاسم</th>
               <th>النوع</th>
@@ -601,11 +659,11 @@ export const CompaniesScreen: React.FC<CompaniesScreenProps> = ({
                     ? formatRatioPercent(c.money_share ?? 0)
                     : "—"}
                 </td>
-                <td data-label="رأس المال المخصّص">{formatDzd(c.allocated_capital ?? "0.00")}</td>
+                <td data-label="رأس المال المخصّص"><bdi className="num-bidi">{formatDzd(c.allocated_capital ?? "0.00")}</bdi></td>
                 <td data-label="الحالة">
-                  <StatusBadge status={c.is_active ? "active" : "superseded"} />
+                  <StatusBadge status={c.is_active ? "active" : "archived"} />
                 </td>
-                <td data-label="الإجراء">
+                <td data-label="الإجراء" data-export-ignore="true">
                   <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
                     {c.type === "subsidiary" && (
                       <button

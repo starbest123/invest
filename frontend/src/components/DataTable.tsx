@@ -18,7 +18,7 @@ export interface DataTableProps {
   /** Number of columns, used by the state rows. */
   colSpan: number;
   loading?: boolean;
-  error?: string;
+  error?: string | null;
   onRetry?: () => void;
   isEmpty?: boolean;
   emptyMessage?: string;
@@ -48,14 +48,25 @@ function escapeCsvCell(text: string): string {
 
 export function buildCsvFromTable(table: HTMLTableElement): string {
   const rows: string[] = [];
-  const headerCells = Array.from(table.querySelectorAll("thead tr th"));
+  const headerCells = Array.from(table.querySelectorAll("thead tr th")).filter(
+    (th) => th.getAttribute("data-export-ignore") !== "true"
+  );
+  const ignoredIndices = new Set<number>();
+  Array.from(table.querySelectorAll("thead tr th")).forEach((th, idx) => {
+    if (th.getAttribute("data-export-ignore") === "true") {
+      ignoredIndices.add(idx);
+    }
+  });
   if (headerCells.length > 0) {
     rows.push(headerCells.map((th) => escapeCsvCell(th.textContent ?? "")).join(","));
   }
   const bodyRows = Array.from(table.querySelectorAll("tbody tr"));
   for (const tr of bodyRows) {
     if (tr.querySelector(".table-state-cell")) continue;
-    const cells = Array.from(tr.querySelectorAll("td, th"));
+    const cells = Array.from(tr.querySelectorAll("td, th")).filter(
+      (c, idx) =>
+        c.getAttribute("data-export-ignore") !== "true" && !ignoredIndices.has(idx)
+    );
     if (cells.length > 0) {
       rows.push(cells.map((c) => escapeCsvCell(c.textContent ?? "")).join(","));
     }
@@ -71,7 +82,7 @@ export const DataTable: React.FC<DataTableProps> = ({
   loading = false,
   error = "",
   onRetry,
-  isEmpty = false,
+  isEmpty,
   emptyMessage = "لا توجد بيانات لعرضها.",
   testId,
   exportable = true,
@@ -80,9 +91,9 @@ export const DataTable: React.FC<DataTableProps> = ({
 }) => {
   const tableRef = React.useRef<HTMLTableElement>(null);
   const [filterText, setFilterText] = React.useState("");
-  const state = loading ? "loading" : error ? "error" : isEmpty ? "empty" : "";
-
   const allRows = React.Children.toArray(children);
+  const effectiveEmpty = isEmpty !== undefined ? isEmpty : allRows.length === 0;
+  const state = loading ? "loading" : error ? "error" : effectiveEmpty ? "empty" : "";
   const showSearch =
     state === "" && (searchable === true || (searchable !== false && allRows.length >= 5));
   const q = filterText.trim().toLowerCase();
@@ -133,7 +144,7 @@ export const DataTable: React.FC<DataTableProps> = ({
               className="btn btn-secondary btn-small data-table-export-btn"
               onClick={handleExportCsv}
             >
-              تصدير CSV
+              تصدير جدول البيانات
             </button>
           )}
         </div>
@@ -154,8 +165,14 @@ export const DataTable: React.FC<DataTableProps> = ({
           {state === "loading" && (
             <tr>
               <td className="table-state-cell" colSpan={colSpan} aria-live="polite">
-                <span className="table-spinner" aria-hidden="true" />
-                جارٍ تحميل البيانات…
+                <div className="table-loading-stack">
+                  <div>
+                    <span className="table-spinner" aria-hidden="true" />
+                    جارٍ تحميل البيانات…
+                  </div>
+                  <div className="skeleton-line skeleton-line-lg" aria-hidden="true" />
+                  <div className="skeleton-line skeleton-line-md" aria-hidden="true" />
+                </div>
               </td>
             </tr>
           )}

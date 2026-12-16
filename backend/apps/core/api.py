@@ -6,7 +6,7 @@ from typing import Any
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.http import Http404
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
@@ -43,6 +43,7 @@ from apps.budgets.services import (
     compute_budget_totals,
     create_budget,
     preview_budget_totals,
+    return_budget_to_draft,
     submit_budget,
     update_manual_budget_line,
 )
@@ -69,7 +70,7 @@ from apps.core.permissions import (
     is_admin_user,
     user_can_manage_subsidiary,
 )
-from apps.core.services import create_app_user, set_rule
+from apps.core.services import audit, create_app_user, set_rule
 from apps.core.reset_service import (
     RESET_MODE_OPERATIONAL,
     execute_system_reset,
@@ -647,6 +648,12 @@ def budgets_view(request: Request) -> Response:
     """List budgets or create a budget (admin or effort partner of that subsidiary)."""
     if request.method == "GET":
         budgets = Budget.objects.select_related("subsidiary", "fiscal_year").order_by("-id")
+        fy_param = str(request.query_params.get("fiscal_year", "")).strip()
+        comp_param = str(request.query_params.get("company_id", "")).strip()
+        if fy_param:
+            budgets = budgets.filter(fiscal_year__label=fy_param)
+        if comp_param.isdigit():
+            budgets = budgets.filter(subsidiary_id=int(comp_param))
         rows = []
         for b in budgets:
             totals = compute_budget_totals(budget=b)
@@ -853,6 +860,22 @@ def budget_submit_view(request: Request, budget_id: int) -> Response:
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsAdminRole])
+def budget_return_to_draft_view(request: Request, budget_id: int) -> Response:
+    """Return a submitted budget to draft for revision (admin only)."""
+    budget = get_object_or_404(Budget, pk=budget_id)
+    try:
+        return_budget_to_draft(
+            budget=budget,
+            actor=request.user,
+            reason=str(request.data.get("reason", "")),
+        )
+        return Response({"id": budget.pk, "status": budget.status})
+    except CoreDomainError as exc:
+        return _domain_error_response(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsAdminRole])
 def budget_approve_view(request: Request, budget_id: int) -> Response:
     """Approve a submitted budget (admin only)."""
     budget = get_object_or_404(Budget, pk=budget_id)
@@ -910,6 +933,9 @@ def assets_view(request: Request) -> Response:
             )
             .order_by("-id")
         )
+        comp_param = str(request.query_params.get("company_id", "")).strip()
+        if comp_param.isdigit():
+            assets = assets.filter(subsidiary_id=int(comp_param))
         rows = []
         for a in assets:
             locked_entries = list(a.depreciation_entries.all())
@@ -1149,6 +1175,18 @@ def loans_view(request: Request) -> Response:
     """List loans or create a loan (admin or effort partner of the LENDER subsidiary)."""
     if request.method == "GET":
         loans = IntercompanyLoan.objects.select_related("lender", "borrower").order_by("-id")
+        comp_param = str(request.query_params.get("company_id", "")).strip()
+        fy_param = str(request.query_params.get("fiscal_year", "")).strip()
+        if comp_param.isdigit():
+            cid = int(comp_param)
+            loans = loans.filter(Q(lender_id=cid) | Q(borrower_id=cid))
+        if fy_param:
+            fy_obj = FiscalYear.objects.filter(label=fy_param).first()
+            if fy_obj is not None:
+                loans = loans.filter(
+                    loan_date__gte=fy_obj.start_date,
+                    loan_date__lte=fy_obj.end_date,
+                )
         return Response(
             [
                 {
@@ -1598,27 +1636,84 @@ def imports_excel_commit_view(request: Request) -> Response:
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def audit_logs_view(request: Request) -> Response:
-    """List audit logs (read-only)."""
-    logs = AuditLog.objects.select_related("actor").order_by("-at", "-id")[:200]
-    return Response(
-        [
+    """List audit logs (read-only), with optional server-side filters & pagination."""
+    qs = AuditLog.objects.select_related("actor").order_by("-at", "-id")
+
+    search = str(request.query_params.get("search", "")).strip()
+    object_type = str(request.query_params.get("object_type", "")).strip()
+    actor_param = str(request.query_params.get("actor", "")).strip()
+    date_from = str(request.query_params.get("date_from", "")).strip()
+    date_to = str(request.query_params.get("date_to", "")).strip()
+
+    if object_type:
+        qs = qs.filter(object_type=object_type)
+    if actor_param:
+        qs = qs.filter(actor__username__icontains=actor_param)
+    if date_from:
+        try:
+            qs = qs.filter(at__date__gte=date.fromisoformat(date_from))
+        except ValueError:
+            pass
+    if date_to:
+        try:
+            qs = qs.filter(at__date__lte=date.fromisoformat(date_to))
+        except ValueError:
+            pass
+    if search:
+        qs = qs.filter(
+            Q(actor__username__icontains=search)
+            | Q(action__icontains=search)
+            | Q(object_type__icontains=search)
+            | Q(reason__icontains=search)
+            | Q(decision_ref__icontains=search)
+        )
+
+    def _serialize_log(log: AuditLog) -> dict[str, Any]:
+        return {
+            "id": log.pk,
+            "at": log.at.isoformat(),
+            "actor": log.actor.username if log.actor else "system",
+            "action": log.action,
+            "object_type": log.object_type,
+            "object_id": log.object_id,
+            "old_value": log.old_value,
+            "new_value": log.new_value,
+            "reason": log.reason,
+            "decision_ref": log.decision_ref,
+            "effective_on": log.effective_on.isoformat() if log.effective_on else None,
+            "entered_at": log.entered_at.isoformat(),
+        }
+
+    paginated = str(request.query_params.get("paginated", "")).lower() in ("1", "true", "yes")
+    if paginated:
+        try:
+            page = max(1, int(request.query_params.get("page", 1)))
+        except (TypeError, ValueError):
+            page = 1
+        try:
+            page_size = min(200, max(1, int(request.query_params.get("page_size", 25))))
+        except (TypeError, ValueError):
+            page_size = 25
+        total = qs.count()
+        offset = (page - 1) * page_size
+        page_rows = list(qs[offset : offset + page_size])
+        object_types = list(
+            AuditLog.objects.order_by("object_type")
+            .values_list("object_type", flat=True)
+            .distinct()
+        )
+        return Response(
             {
-                "id": log.pk,
-                "at": log.at.isoformat(),
-                "actor": log.actor.username if log.actor else "system",
-                "action": log.action,
-                "object_type": log.object_type,
-                "object_id": log.object_id,
-                "old_value": log.old_value,
-                "new_value": log.new_value,
-                "reason": log.reason,
-                "decision_ref": log.decision_ref,
-                "effective_on": log.effective_on.isoformat() if log.effective_on else None,
-                "entered_at": log.entered_at.isoformat(),
+                "count": total,
+                "page": page,
+                "page_size": page_size,
+                "results": [_serialize_log(log) for log in page_rows],
+                "object_types": object_types,
             }
-            for log in logs
-        ]
-    )
+        )
+
+    logs = qs[:200]
+    return Response([_serialize_log(log) for log in logs])
 
 
 def _auth_user_payload(
@@ -2222,6 +2317,12 @@ def distributions_list_view(request: Request) -> Response:
         .prefetch_related("lines__participation__person")
         .order_by("-id")
     )
+    fy_param = str(request.query_params.get("fiscal_year", "")).strip()
+    comp_param = str(request.query_params.get("company_id", "")).strip()
+    if fy_param:
+        dists = dists.filter(company_result__budget__fiscal_year__label=fy_param)
+    if comp_param.isdigit():
+        dists = dists.filter(company_result__budget__subsidiary_id=int(comp_param))
     return Response(
         [
             {
@@ -2263,7 +2364,7 @@ def entitlements_list_view(request: Request) -> Response:
     from calc.rounding import round_money
 
     zero = Decimal("0.00")
-    ents = list(
+    ent_qs = (
         Entitlement.objects.select_related(
             "participation__person",
             "fiscal_year",
@@ -2277,6 +2378,15 @@ def entitlements_list_view(request: Request) -> Response:
         )
         .order_by("-id")
     )
+    fy_param = str(request.query_params.get("fiscal_year", "")).strip()
+    comp_param = str(request.query_params.get("company_id", "")).strip()
+    if fy_param:
+        ent_qs = ent_qs.filter(fiscal_year__label=fy_param)
+    if comp_param.isdigit():
+        ent_qs = ent_qs.filter(
+            distribution_line__distribution__company_result__budget__subsidiary_id=int(comp_param)
+        )
+    ents = list(ent_qs)
 
     reinv_by_ent: dict[int, Decimal] = {}
     prefetched_rules = None
@@ -2426,6 +2536,82 @@ def users_view(request: Request) -> Response:
         )
     except (CoreDomainError, KeyError, ValueError) as exc:
         return _domain_error_response(exc)
+
+
+@api_view(["PATCH"])
+@permission_classes([IsAuthenticated, IsAdminRole])
+def user_detail_view(request: Request, user_id: int) -> Response:
+    """Activate/deactivate or reset password for an effort_partner account (admin only)."""
+    from django.contrib.auth.password_validation import validate_password
+    from django.core.exceptions import ValidationError as DjangoValidationError
+
+    au = get_object_or_404(AppUser.objects.select_related("user", "person"), pk=user_id)
+    if au.role == AppUser.Role.ADMIN or au.user_id == request.user.pk:
+        return Response(
+            {"detail": "لا يمكن تعطيل أو تعديل حساب مدير النظام من هذه الشاشة."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    reason = str(request.data.get("reason", "")).strip()
+    has_is_active = "is_active" in request.data
+    new_password = request.data.get("new_password")
+
+    if not has_is_active and not new_password:
+        return Response(
+            {"detail": "حدد الإجراء المطلوب (تفعيل/تعطيل أو تعيين كلمة مرور جديدة)."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if not reason:
+        return Response(
+            {"detail": "سبب التعديل إلزامي للتوثيق في سجل التدقيق."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    old_state: dict[str, Any] = {"is_active": au.user.is_active}
+    new_state: dict[str, Any] = {"is_active": au.user.is_active}
+    update_fields: list[str] = []
+
+    if has_is_active:
+        target_active = bool(request.data["is_active"])
+        au.user.is_active = target_active
+        new_state["is_active"] = target_active
+        update_fields.append("is_active")
+
+    if new_password is not None and str(new_password) != "":
+        pwd_str = str(new_password)
+        try:
+            validate_password(pwd_str, user=au.user)
+        except DjangoValidationError as exc:
+            return Response(
+                {"detail": " ".join(exc.messages)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        au.user.set_password(pwd_str)
+        new_state["password_reset"] = True
+        update_fields.append("password")
+
+    with transaction.atomic():
+        if update_fields:
+            au.user.save(update_fields=update_fields)
+        audit(
+            actor=request.user,
+            action="update_app_user",
+            obj=au,
+            old=old_state,
+            new=new_state,
+            reason=reason,
+        )
+
+    return Response(
+        {
+            "id": au.pk,
+            "username": au.user.username,
+            "role": au.role,
+            "person_id": au.person_id,
+            "person_name": au.person.full_name if au.person else None,
+            "is_active": au.user.is_active,
+        }
+    )
 
 
 @api_view(["GET"])

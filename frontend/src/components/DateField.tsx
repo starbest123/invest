@@ -43,6 +43,7 @@ export const DateField: React.FC<DateFieldProps> = ({
   const lastEmitted = useRef<string>(value);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const errorId = useId();
+  const hintId = useId();
 
   // The form owns the value: resetting it (after save, on expiry, on tab switch)
   // must reset what the field shows.
@@ -122,7 +123,7 @@ export const DateField: React.FC<DateFieldProps> = ({
     }
     const parsed = parseDateText(text);
     if (!parsed.complete) {
-      setError("التاريخ غير مكتمل. اكتب التاريخ بصيغة yyyy/mm/dd مثل 2026/03/02.");
+      setError("التاريخ غير مكتمل. اكتب التاريخ مثل 2026/03/02 أو 02/03/2026.");
       emit("");
       return;
     }
@@ -161,10 +162,16 @@ export const DateField: React.FC<DateFieldProps> = ({
         onFocus={handleFocus}
         onBlur={handleBlur}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
+        aria-describedby={
+          [hint ? hintId : "", error ? errorId : ""].filter(Boolean).join(" ") || undefined
+        }
         className={error ? "input-invalid" : undefined}
       />
-      {hint && <span className="field-hint">{hint}</span>}
+      {hint && (
+        <span className="field-hint" id={hintId}>
+          {hint}
+        </span>
+      )}
       {error && (
         <span className="field-error" id={errorId} role="alert">
           {error}
