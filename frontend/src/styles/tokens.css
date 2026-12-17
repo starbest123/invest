@@ -57,6 +57,8 @@
 
   /* Semantic Status — Strictly Separated & WCAG 2.2 AA (>= 4.5:1 / >= 7:1 badges) */
   --color-success: #15803d;
+  --color-success-bg: #15803d;
+  --color-success-hover: #166534;
   --color-on-success: #ffffff;
   --color-success-container: #dcfce7;
   --color-on-success-container: #166534;
@@ -184,6 +186,8 @@
   --color-outline-control: #475569;
 
   --color-success: #16a34a;
+  --color-success-bg: #15803d;
+  --color-success-hover: #166534;
   --color-on-success: #ffffff;
   --color-success-container: #14532d;
   --color-on-success-container: #86efac;

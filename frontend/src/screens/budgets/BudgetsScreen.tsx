@@ -3,6 +3,7 @@ import { apiFetch } from "../../api";
 import { SubmitGuard } from "../../hooks/useSubmitGuard";
 import { StatusBadge, SubmitReason } from "../../components/SharedComponents";
 import { DataTable } from "../../components/DataTable";
+import { LtrBdi } from "../../components/ui/Bdi";
 
 export interface BudgetsScreenProps {
   guard: SubmitGuard;
@@ -80,10 +81,17 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
 
   const missingIds = !Number(effectiveSubId) || !Number(newBudgetFyId);
   return (
-    <>
-      <div className="panel">
-        <h3>ميزانية جديدة</h3>
-        <div className="form-row">
+    <div className="screen-stack">
+      <section className="panel budgets-create-panel">
+        <div className="screen-panel-head">
+          <div>
+            <h2>ميزانية جديدة</h2>
+            <p className="screen-panel-sub">
+              إنشاء مسودة ميزانية ختامية جديدة لإحدى الشركات الفرعية النشطة
+            </p>
+          </div>
+        </div>
+        <div className="budgets-create-grid">
           <div className="form-field">
             <label htmlFor="new-b-sub">الشركة الفرعية</label>
             <select
@@ -118,50 +126,59 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
               ))}
             </select>
           </div>
-          <button
-            type="button"
-            className="btn"
-            disabled={loading || Boolean(error) || missingIds || guard.isBusy("budget-create")}
-            aria-describedby="budget-create-reason"
-            onClick={() =>
-              guard.run("budget-create", async () => {
-              clearMessages();
-              if (missingIds) {
-                setErrorMsg("اختر الفرعية والسنة التجارية أولاً");
-                return;
+          <div className="budgets-create-action">
+            <button
+              type="button"
+              className="btn"
+              disabled={loading || Boolean(error) || missingIds || guard.isBusy("budget-create")}
+              aria-describedby="budget-create-reason"
+              onClick={() =>
+                guard.run("budget-create", async () => {
+                  clearMessages();
+                  if (missingIds) {
+                    setErrorMsg("اختر الفرعية والسنة التجارية أولاً");
+                    return;
+                  }
+                  try {
+                    const created = await apiFetch<{ id: number }>(
+                      "/api/budgets/",
+                      {
+                        method: "POST",
+                        body: JSON.stringify({
+                          subsidiary_id: Number(effectiveSubId),
+                          fiscal_year_id: Number(newBudgetFyId),
+                        }),
+                      },
+                      token
+                    );
+                    setBudgets(await apiFetch("/api/budgets/", {}, token));
+                    await openBudgetDetail(created.id);
+                  } catch (err: any) {
+                    setErrorMsg(err.message);
+                  }
+                })
               }
-              try {
-                const created = await apiFetch<{ id: number }>(
-                  "/api/budgets/",
-                  {
-                    method: "POST",
-                    body: JSON.stringify({
-                      subsidiary_id: Number(effectiveSubId),
-                      fiscal_year_id: Number(newBudgetFyId),
-                    }),
-                  },
-                  token
-                );
-                setBudgets(await apiFetch("/api/budgets/", {}, token));
-                await openBudgetDetail(created.id);
-              } catch (err: any) {
-                setErrorMsg(err.message);
-              }
-              })
-            }
-          >
-            {guard.isBusy("budget-create") ? "جارٍ الإنشاء…" : "ميزانية جديدة"}
-          </button>
+            >
+              {guard.isBusy("budget-create") ? "جارٍ الإنشاء…" : "ميزانية جديدة"}
+            </button>
+          </div>
         </div>
         <SubmitReason
           id="budget-create-reason"
           reasons={missingIds ? ["اختر الفرعية والسنة التجارية أولاً"] : []}
         />
-      </div>
+      </section>
 
-      <div className="panel">
-        <h3>قائمة الميزانيات</h3>
-        <div className="form-row">
+      <section className="panel budgets-table-panel">
+        <div className="screen-panel-head">
+          <div>
+            <h2>قائمة الميزانيات</h2>
+            <p className="screen-panel-sub">
+              استعراض وتصفية الميزانيات الختامية حسب الشركة الفرعية والسنة والحالة
+            </p>
+          </div>
+        </div>
+        <div className="budgets-filter-grid">
           <div className="form-field">
             <label htmlFor="bf-sub">فلتر الفرعية</label>
             <select
@@ -207,40 +224,47 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
             </select>
           </div>
         </div>
-        <DataTable
-          caption="الميزانيات الختامية"
-          colSpan={6}
-          loading={loading}
-          error={error}
-          onRetry={onRetry}
-          isEmpty={filteredBudgets.length === 0}
-          emptyMessage="لا توجد ميزانيات مطابقة للفلاتر المحددة."
-          head={
-            <>
-              <th>الشركة الفرعية</th>
-              <th>السنة</th>
-              <th>الإصدار</th>
-              <th>النوع</th>
-              <th>الحالة</th>
-              <th>الإجراء</th>
-            </>
-          }
-        >
+        <div className="mobile-cards-panel">
+          <DataTable
+            caption="الميزانيات الختامية"
+            colSpan={6}
+            loading={loading}
+            error={error}
+            onRetry={onRetry}
+            isEmpty={filteredBudgets.length === 0}
+            emptyMessage="لا توجد ميزانيات مطابقة للفلاتر المحددة."
+            head={
+              <>
+                <th>الشركة الفرعية</th>
+                <th>السنة</th>
+                <th>الإصدار</th>
+                <th>النوع</th>
+                <th>الحالة</th>
+                <th data-export-ignore="true">الإجراء</th>
+              </>
+            }
+          >
             {filteredBudgets.map((b) => (
               <tr key={b.id}>
-                <td>
+                <td data-label="الشركة الفرعية">
                   <strong>{b.subsidiary_name}</strong>
                 </td>
-                <td>{b.fiscal_year}</td>
-                <td>{b.version}</td>
-                <td>{b.kind === "original" ? "أصلية" : "تصحيحية"}</td>
-                <td>
+                <td data-label="السنة" className="cell-nowrap">
+                  <LtrBdi>{b.fiscal_year}</LtrBdi>
+                </td>
+                <td data-label="الإصدار" className="cell-nowrap">
+                  <LtrBdi>{b.version}</LtrBdi>
+                </td>
+                <td data-label="النوع">
+                  {b.kind === "original" ? "أصلية" : "تصحيحية"}
+                </td>
+                <td data-label="الحالة">
                   <StatusBadge status={b.status} />
                 </td>
-                <td data-export-ignore="true">
+                <td data-label="الإجراء" data-export-ignore="true">
                   <button
                     type="button"
-                    className="btn btn-secondary"
+                    className="btn btn-secondary btn-small budgets-open-btn"
                     onClick={() => openBudgetDetail(b.id)}
                   >
                     فتح الميزانية
@@ -248,8 +272,9 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
                 </td>
               </tr>
             ))}
-        </DataTable>
-      </div>
-    </>
+          </DataTable>
+        </div>
+      </section>
+    </div>
   );
 };

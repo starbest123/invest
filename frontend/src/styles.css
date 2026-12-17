@@ -670,15 +670,7 @@ tfoot td {
   background: var(--color-surface-low);
 }
 
-.btn-success {
-  background: var(--color-success);
-  color: var(--color-on-success);
-}
-
-.btn-warning {
-  background: var(--color-warning);
-  color: var(--color-on-warning);
-}
+/* Semantic button variants live in design-system.css and Step 6 section below */
 
 /* Badges */
 .badge {
@@ -3638,19 +3630,7 @@ h1, h2, h3, h4 {
   font-weight: 600;
 }
 
-.btn.btn-danger,
-.main-content .btn.btn-danger {
-  background: var(--color-error);
-  border-color: var(--color-error);
-  color: var(--color-on-error);
-}
-
-.btn.btn-danger:hover:not(:disabled),
-.main-content .btn.btn-danger:hover:not(:disabled) {
-  background: var(--color-error-hover);
-  border-color: var(--color-error-hover);
-  color: var(--color-on-error);
-}
+/* Semantic danger button rules unified in Step 6 section below */
 
 /* ============================================================================
    UX/UI Audit Implementation — Unified Institutional Treasury Enhancements
@@ -3912,8 +3892,8 @@ h1, h2, h3, h4 {
   }
 
   .budget-kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 0.5rem !important;
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
   }
 
   .budget-kpi-grid .card {
@@ -5308,5 +5288,342 @@ h1, h2, h3, h4 {
   .wizard-cancel-confirm-actions .btn {
     width: 100%;
     justify-content: center;
+  }
+}
+
+/* ============================================================================
+   Step 6 — Semantic Buttons Specificity Fix (S01–S08) + S06/S07/S08 Budgets
+   Uses approved tokens only (--color-success-bg & --color-success-hover added)
+   ============================================================================ */
+
+/* Guarantee semantic buttons are NEVER overridden by .btn or .main-content .btn */
+.btn.btn-success:not(:disabled),
+.main-content .btn.btn-success:not(:disabled) {
+  background: var(--color-success-bg);
+  border-color: var(--color-success-bg);
+  color: var(--color-on-success);
+}
+
+.btn.btn-success:hover:not(:disabled),
+.main-content .btn.btn-success:hover:not(:disabled) {
+  background: var(--color-success-hover);
+  border-color: var(--color-success-hover);
+  color: var(--color-on-success);
+}
+
+.btn.btn-warning:not(:disabled),
+.main-content .btn.btn-warning:not(:disabled) {
+  background: var(--color-warning-container);
+  border: 1.5px solid var(--color-warning-border);
+  color: var(--color-on-warning-container);
+}
+
+.btn.btn-warning:hover:not(:disabled),
+.main-content .btn.btn-warning:hover:not(:disabled) {
+  background: var(--color-warning-container);
+  border-color: var(--color-warning);
+  color: var(--color-on-warning-container);
+  opacity: 0.92;
+}
+
+.btn.btn-danger:not(:disabled),
+.main-content .btn.btn-danger:not(:disabled) {
+  background: var(--color-error);
+  border-color: var(--color-error);
+  color: var(--color-on-error);
+}
+
+:root[data-theme="dark"] .btn.btn-danger:not(:disabled),
+:root[data-theme="dark"] .main-content .btn.btn-danger:not(:disabled) {
+  background: var(--color-error-hover);
+  border-color: var(--color-error-hover);
+  color: var(--color-on-error);
+}
+
+.btn.btn-danger:hover:not(:disabled),
+.main-content .btn.btn-danger:hover:not(:disabled) {
+  background: var(--color-error-hover);
+  border-color: var(--color-error-hover);
+  color: var(--color-on-error);
+}
+
+/* S06 Budgets List & Create */
+.budgets-create-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr) auto;
+  gap: var(--space-3);
+  align-items: end;
+}
+
+.budgets-create-action {
+  display: flex;
+  align-items: flex-end;
+}
+
+.budgets-create-action .btn {
+  min-height: 44px;
+}
+
+.budgets-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.budgets-table-panel .data-table {
+  min-width: 0;
+}
+
+.budgets-open-btn {
+  white-space: nowrap;
+}
+
+/* S07/S08 Budget Detail & Reconciliation */
+.budget-top-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.budget-top-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.budget-alert-row {
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.budget-header-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.budget-header-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.budget-header-title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.budget-header-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 800;
+  color: var(--color-on-surface);
+  line-height: 1.35;
+}
+
+.budget-header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.budget-cta-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.budget-archived-notice,
+.budget-reconcile-box {
+  margin: 0;
+}
+
+.budget-reconcile-title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-base);
+  font-weight: 700;
+  color: inherit;
+}
+
+.budget-reconcile-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.budget-reconcile-note {
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.budget-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.budget-kpi-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+
+.budget-kpi-card .card-value {
+  font-size: 1.1rem;
+}
+
+.budget-detail-screen .budget-sticky-bar {
+  margin-bottom: 0;
+}
+
+.budget-col-unit {
+  font-size: var(--text-xs);
+  color: var(--color-on-primary);
+}
+
+.budget-col-table-pad {
+  padding: var(--space-4);
+}
+
+.budget-col-box .data-table {
+  min-width: 0;
+}
+
+.budget-col-box .data-table th,
+.budget-col-box .data-table td {
+  padding: 0.55rem 0.5rem;
+  vertical-align: middle;
+}
+
+/* Group header rows & derived rows — full Light + Dark AA contrast */
+.budget-col-box .data-table tr.budget-group-row,
+.budget-col-box .data-table tr.budget-group-row td,
+.budget-col-box .data-table tr.budget-group-row td:first-child {
+  background: var(--color-surface-container);
+  color: var(--color-on-surface);
+}
+
+.budget-group-title {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--color-on-surface);
+}
+
+.budget-group-total {
+  color: var(--color-primary-text);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.budget-col-box .data-table tr.budget-derived-row,
+.budget-col-box .data-table tr.budget-derived-row td,
+.budget-col-box .data-table tr.budget-derived-row td:first-child {
+  background: var(--color-derived-surface);
+  color: var(--color-on-surface);
+}
+
+.budget-line-name {
+  font-weight: 500;
+  color: var(--color-on-surface);
+}
+
+.budget-source-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.5rem;
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.budget-source-pill.is-derived {
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+}
+
+.budget-source-pill.is-manual {
+  background: var(--color-surface-container);
+  color: var(--color-on-surface-variant);
+}
+
+.budget-line-error {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+}
+
+.budget-balance-bar {
+  margin-bottom: 0;
+}
+
+.budget-balance-bar-body {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+@media (max-width: 1200px) {
+  .budget-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .budgets-create-grid,
+  .budgets-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .budgets-create-action {
+    grid-column: 1 / -1;
+  }
+
+  .budget-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .budgets-create-grid,
+  .budgets-filter-grid,
+  .budget-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .budgets-create-action .btn,
+  .budgets-open-btn,
+  .budget-top-toolbar-actions,
+  .budget-top-toolbar-actions .btn,
+  .budget-header-actions,
+  .budget-header-actions .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .budget-col-table-pad {
+    padding: var(--space-3);
   }
 }

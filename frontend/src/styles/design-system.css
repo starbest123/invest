@@ -97,69 +97,74 @@
   color: var(--color-on-primary-container);
 }
 
-.main-content .btn.btn-success {
-  background: var(--color-success);
-  border-color: var(--color-success);
+.btn.btn-success:not(:disabled),
+.main-content .btn.btn-success:not(:disabled) {
+  background: var(--color-success-bg);
+  border-color: var(--color-success-bg);
   color: var(--color-on-success);
 }
 
-:root[data-theme="dark"] .main-content .btn.btn-success {
-  background: var(--color-success-container);
-  border-color: var(--color-success);
-  color: var(--color-on-success-container);
-}
-
+.btn.btn-success:hover:not(:disabled),
 .main-content .btn.btn-success:hover:not(:disabled) {
-  opacity: 0.92;
+  background: var(--color-success-hover);
+  border-color: var(--color-success-hover);
+  color: var(--color-on-success);
 }
 
-.main-content .btn.btn-warning {
-  background: var(--color-warning);
-  border-color: var(--color-warning);
-  color: var(--color-on-warning);
-}
-
-:root[data-theme="dark"] .main-content .btn.btn-warning {
+.btn.btn-warning:not(:disabled),
+.main-content .btn.btn-warning:not(:disabled) {
   background: var(--color-warning-container);
-  border-color: var(--color-warning-border);
+  border: 1.5px solid var(--color-warning-border);
   color: var(--color-on-warning-container);
 }
 
+.btn.btn-warning:hover:not(:disabled),
 .main-content .btn.btn-warning:hover:not(:disabled) {
+  background: var(--color-warning-container);
+  border-color: var(--color-warning);
+  color: var(--color-on-warning-container);
   opacity: 0.92;
 }
 
-.main-content .btn.btn-danger {
+.btn.btn-danger:not(:disabled),
+.main-content .btn.btn-danger:not(:disabled) {
   background: var(--color-error);
   border-color: var(--color-error);
   color: var(--color-on-error);
 }
 
-:root[data-theme="dark"] .main-content .btn.btn-danger {
+:root[data-theme="dark"] .btn.btn-danger:not(:disabled),
+:root[data-theme="dark"] .main-content .btn.btn-danger:not(:disabled) {
   background: var(--color-error-hover);
   border-color: var(--color-error-hover);
   color: var(--color-on-error);
 }
 
+.btn.btn-danger:hover:not(:disabled),
 .main-content .btn.btn-danger:hover:not(:disabled) {
   background: var(--color-error-hover);
   border-color: var(--color-error-hover);
+  color: var(--color-on-error);
 }
 
+.btn.btn-danger-outline,
 .main-content .btn.btn-danger-outline {
   background: var(--color-surface-lowest);
   border-color: var(--color-error);
   color: var(--color-error);
 }
 
+:root[data-theme="dark"] .btn.btn-danger-outline,
 :root[data-theme="dark"] .main-content .btn.btn-danger-outline {
   background: var(--color-surface-lowest);
   border-color: var(--color-error);
   color: var(--color-on-error-container);
 }
 
+.btn.btn-danger-outline:hover:not(:disabled),
 .main-content .btn.btn-danger-outline:hover:not(:disabled) {
   background: var(--color-error-container);
+  border-color: var(--color-error);
   color: var(--color-on-error-container);
 }
 

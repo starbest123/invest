@@ -3,7 +3,6 @@ import { apiFetch } from "../../api";
 import { SubmitGuard } from "../../hooks/useSubmitGuard";
 import {
   formatDzd,
-  formatRatioPercent,
   ImpactSummary,
   ReasonDialog,
   StatusBadge,
@@ -11,6 +10,8 @@ import {
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { DataTable } from "../../components/DataTable";
 import { BudgetAmountInput } from "../../components/BudgetAmountInput";
+import { Amount, LtrBdi, Pct } from "../../components/ui/Bdi";
+import { StatusIcon } from "../../components/ui/AlertIcon";
 
 export interface BudgetDetailScreenProps {
   guard: SubmitGuard;
@@ -269,16 +270,16 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
       const groupTotal = computeGroupTotal(grp.items);
       return (
       <React.Fragment key={`${prefix}-grp-${grp.groupCode}`}>
-        <tr style={{ background: "#f7fafc" }}>
+        <tr className="budget-group-row">
           <td colSpan={2}>
-            <strong>{grp.label}</strong>
+            <strong className="budget-group-title">{grp.label}</strong>
           </td>
           <td>
             <strong
               data-testid={`budget-group-total-${grp.groupCode}`}
-              style={{ color: "#1e40af", whiteSpace: "nowrap" }}
+              className="budget-group-total cell-nowrap"
             >
-              <bdi className="num-bidi">{formatDzd(groupTotal)}</bdi>
+              <Amount value={groupTotal} />
             </strong>
           </td>
         </tr>
@@ -292,13 +293,21 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
           return (
             <tr
               key={line.code}
-              style={line.is_derived ? { background: "#edf2f7" } : undefined}
+              className={line.is_derived ? "budget-derived-row" : undefined}
             >
-              <td>
+              <td className="budget-line-name">
                 {line.is_derived ? "🔒 " : ""}
                 {line.name_ar}
               </td>
-              <td>{line.is_derived ? "بند مشتق تلقائياً 🔒" : "يدوي"}</td>
+              <td>
+                <span
+                  className={`budget-source-pill ${
+                    line.is_derived ? "is-derived" : "is-manual"
+                  }`}
+                >
+                  {line.is_derived ? "بند مشتق تلقائياً 🔒" : "يدوي"}
+                </span>
+              </td>
               <td>
                 <BudgetAmountInput
                   ariaLabel={line.name_ar}
@@ -353,11 +362,11 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
                 {fieldError && (
                   <div
                     id={errorId}
-                    className="field-error"
+                    className="field-error budget-line-error"
                     role="alert"
-                    style={{ marginTop: "0.25rem", fontSize: "0.8rem" }}
                   >
-                    {fieldError}
+                    <StatusIcon tone="error" size={14} />
+                    <span>{fieldError}</span>
                   </div>
                 )}
               </td>
@@ -369,9 +378,9 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
     });
 
   return (
-    <div>
-      <div className="form-row" style={{ alignItems: "center", justifyContent: "space-between" }}>
-        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+    <div className="screen-stack budget-detail-screen">
+      <div className="budget-top-toolbar">
+        <div className="budget-top-toolbar-actions">
           <button
             type="button"
             className="btn btn-secondary"
@@ -392,18 +401,27 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
           </button>
         </div>
         {hasUnsavedChanges && (
-          <span className="badge badge-incomplete" role="status">
-            تغييرات غير محفوظة {isPreviewLoading ? "— جارٍ تحديث المعاينة..." : previewError ? "— تعذر تحديث المعاينة" : "— معاينة حية"}
+          <span className="badge badge-incomplete effort-status-badge" role="status">
+            <StatusIcon tone={previewError ? "error" : "warning"} size={14} />
+            <span>
+              تغييرات غير محفوظة{" "}
+              {isPreviewLoading
+                ? "— جارٍ تحديث المعاينة..."
+                : previewError
+                  ? "— تعذر تحديث المعاينة"
+                  : "— معاينة حية"}
+            </span>
           </span>
         )}
       </div>
 
       {previewError && (
-        <div className="alert-error" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-          <span>{previewError}</span>
+        <div className="alert-error alert-with-icon budget-alert-row" role="alert">
+          <StatusIcon tone="error" size={18} />
+          <div className="alert-with-icon-body">{previewError}</div>
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className="btn btn-secondary btn-small"
             onClick={() => setPreviewRetryTick((t) => t + 1)}
           >
             إعادة المحاولة
@@ -412,30 +430,23 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
       )}
 
       {/* Header Card of Balance Sheet */}
-      <div className="panel">
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "1rem",
-          }}
-        >
-          <div>
-            <h3 style={{ margin: 0 }}>
+      <section className="panel budget-header-panel">
+        <div className="budget-header-bar">
+          <div className="budget-header-title-wrap">
+            <h2 className="budget-header-title">
               الميزانية الختامية — {selectedBudget.subsidiary_name} — السنة التجارية:{" "}
-              {selectedBudget.fiscal_year} (الإصدار {selectedBudget.version}){" "}
-              <StatusBadge status={selectedBudget.status} />
-            </h3>
+              <LtrBdi>{selectedBudget.fiscal_year}</LtrBdi> (الإصدار{" "}
+              <LtrBdi>{selectedBudget.version}</LtrBdi>)
+            </h2>
+            <StatusBadge status={selectedBudget.status} />
           </div>
 
-          <div className="form-row" style={{ marginBottom: 0 }}>
+          <div className="budget-header-actions">
             {isAdmin && selectedBudget.status === "submitted" && (
               <>
                 <button
                   type="button"
-                  className="btn btn-warning"
+                  className="btn btn-warning budget-cta-btn"
                   disabled={
                     isBusyBudget ||
                     selectedBudget.subsidiary_is_active === false ||
@@ -447,11 +458,12 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
                     setShowReturnDraftDialog(true);
                   }}
                 >
-                  إعادة للمسودة للتعديل
+                  <StatusIcon tone="warning" size={16} />
+                  <span>إعادة للمسودة للتعديل</span>
                 </button>
                 <button
                   type="button"
-                  className="btn btn-success"
+                  className="btn btn-success budget-cta-btn"
                   disabled={
                     isBusyBudget ||
                     selectedBudget.subsidiary_is_active === false ||
@@ -467,7 +479,10 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
                     setShowApproveConfirm(true);
                   }}
                 >
-                  {guard.isBusy("budget-approve") ? "جارٍ الاعتماد..." : "اعتماد الميزانية"}
+                  <StatusIcon tone="success" size={16} />
+                  <span>
+                    {guard.isBusy("budget-approve") ? "جارٍ الاعتماد..." : "اعتماد الميزانية"}
+                  </span>
                 </button>
               </>
             )}
@@ -475,7 +490,7 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
             {isAdmin && selectedBudget.status === "approved" && onGoToDistributionPreview && (
               <button
                 type="button"
-                className="btn btn-success"
+                className="btn budget-cta-btn"
                 onClick={onGoToDistributionPreview}
               >
                 الانتقال إلى معاينة التوزيع
@@ -485,7 +500,7 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
             {isAdmin && selectedBudget.status === "approved" && (
               <button
                 type="button"
-                className="btn btn-warning"
+                className="btn btn-warning budget-cta-btn"
                 disabled={isBusyBudget || selectedBudget.subsidiary_is_active === false}
                 title={
                   selectedBudget.subsidiary_is_active === false
@@ -494,85 +509,108 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
                 }
                 onClick={() => setShowCorrectionDialog(true)}
               >
-                إصدار نسخة تصحيحية
+                <StatusIcon tone="warning" size={16} />
+                <span>إصدار نسخة تصحيحية</span>
               </button>
             )}
           </div>
-          {selectedBudget.subsidiary_is_active === false && (
-            <div className="muted" style={{ marginTop: "0.45rem", fontSize: "0.85rem" }}>
+        </div>
+
+        {selectedBudget.subsidiary_is_active === false && (
+          <div className="alert-warning alert-with-icon budget-archived-notice" role="status">
+            <StatusIcon tone="warning" size={18} />
+            <div className="alert-with-icon-body">
               الشركة مؤرشفة — ألغِ الأرشفة أولاً لتعديل أو تقديم أو اعتماد الميزانية.
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* S08. شاشة مطابقة الميزانية للـ admin */}
         {selectedBudget.status === "submitted" && (
           <div
-            className={selectedBudget.needs_review ? "alert-warning" : "alert-info"}
-            style={{ marginTop: "1rem" }}
+            className={`${
+              selectedBudget.needs_review ? "alert-warning" : "alert-info"
+            } alert-with-icon budget-reconcile-box`}
+            role="status"
           >
-            <h4 style={{ margin: "0 0 0.35rem 0" }}>شاشة مطابقة الميزانية</h4>
-            <div>
-              النتيجة قبل خصم المنح لهذه السنة:{" "}
-              <strong>{formatDzd(selectedBudget.totals.result_before_grants)}</strong>{" "}
-              | نتيجة السنة السابقة:{" "}
-              <strong>
-                {selectedBudget.prev_result
-                  ? formatDzd(selectedBudget.prev_result)
-                  : "لا توجد"}
-              </strong>
-              {selectedBudget.diff_ratio !== null &&
-                selectedBudget.diff_ratio !== undefined && (
-                  <>
-                    {" "}
-                    | نسبة الفرق:{" "}
-                    <strong>{formatRatioPercent(selectedBudget.diff_ratio)}</strong>
-                  </>
-                )}
-            </div>
-            {selectedBudget.needs_review && (
-              <div>
-                تنبيه مراجعة: فرق النتيجة يتجاوز حد المطابقة المعتمد (تنبيه للمراجعة لا
-                يمنع الاعتماد).
+            <StatusIcon tone={selectedBudget.needs_review ? "warning" : "info"} size={18} />
+            <div className="alert-with-icon-body">
+              <h3 className="budget-reconcile-title">شاشة مطابقة الميزانية</h3>
+              <div className="budget-reconcile-metrics">
+                <span>
+                  النتيجة قبل خصم المنح لهذه السنة:{" "}
+                  <strong>
+                    <Amount value={selectedBudget.totals.result_before_grants} />
+                  </strong>
+                </span>
+                <span aria-hidden="true">|</span>
+                <span>
+                  نتيجة السنة السابقة:{" "}
+                  <strong>
+                    {selectedBudget.prev_result ? (
+                      <Amount value={selectedBudget.prev_result} />
+                    ) : (
+                      "لا توجد"
+                    )}
+                  </strong>
+                </span>
+                {selectedBudget.diff_ratio !== null &&
+                  selectedBudget.diff_ratio !== undefined && (
+                    <>
+                      <span aria-hidden="true">|</span>
+                      <span>
+                        نسبة الفرق:{" "}
+                        <strong>
+                          <Pct fraction={selectedBudget.diff_ratio} />
+                        </strong>
+                      </span>
+                    </>
+                  )}
               </div>
-            )}
+              {selectedBudget.needs_review && (
+                <div className="budget-reconcile-note">
+                  تنبيه مراجعة: فرق النتيجة يتجاوز حد المطابقة المعتمد (تنبيه للمراجعة لا
+                  يمنع الاعتماد).
+                </div>
+              )}
+            </div>
           </div>
         )}
 
         {/* Live Equation Summary Cards */}
-        <div className="card-grid budget-kpi-grid" style={{ marginTop: "1rem", marginBottom: 0 }}>
-          <div className="card">
+        <div className="budget-kpi-grid">
+          <div className="card budget-kpi-card">
             <div className="card-title">مجموع الأصول</div>
-            <div className="card-value" data-testid="budget-total-assets">
-              <bdi className="num-bidi">{formatDzd(displayedTotals.total_assets)}</bdi>
+            <div className="card-value cell-nowrap" data-testid="budget-total-assets">
+              <Amount value={displayedTotals.total_assets} />
             </div>
           </div>
-          <div className="card card-derived">
+          <div className="card card-derived budget-kpi-card">
             <div className="card-title">🔒 رؤوس أموال الشركاء</div>
-            <div className="card-value">
-              <bdi className="num-bidi">{formatDzd(displayedTotals.total_capital)}</bdi>
+            <div className="card-value cell-nowrap">
+              <Amount value={displayedTotals.total_capital} />
             </div>
           </div>
-          <div className="card">
+          <div className="card budget-kpi-card">
             <div className="card-title">مجموع الديون</div>
-            <div className="card-value">
-              <bdi className="num-bidi">{formatDzd(displayedTotals.total_debts)}</bdi>
+            <div className="card-value cell-nowrap">
+              <Amount value={displayedTotals.total_debts} />
             </div>
           </div>
-          <div className="card card-derived">
+          <div className="card card-derived budget-kpi-card">
             <div className="card-title">🔒 النتيجة قبل خصم المنح</div>
-            <div className="card-value" data-testid="budget-result-before-grants">
-              <bdi className="num-bidi">{formatDzd(displayedTotals.result_before_grants)}</bdi>
+            <div className="card-value cell-nowrap" data-testid="budget-result-before-grants">
+              <Amount value={displayedTotals.result_before_grants} />
             </div>
           </div>
-          <div className="card card-derived">
+          <div className="card card-derived budget-kpi-card">
             <div className="card-title">🔒 النتيجة الصافية للدورة</div>
-            <div className="card-value" data-testid="budget-net-result">
-              <bdi className="num-bidi">{formatDzd(displayedTotals.net_result)}</bdi>
+            <div className="card-value cell-nowrap" data-testid="budget-net-result">
+              <Amount value={displayedTotals.net_result} />
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
       <ConfirmDialog
         open={showApproveConfirm}
@@ -711,19 +749,37 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
       <div className="budget-sticky-bar" role="region" aria-label="ملخص وإجراءات الميزانية">
         <div className="budget-sticky-metrics">
           <span>
-            الأصول: <strong><bdi className="num-bidi">{formatDzd(displayedTotals.total_assets)}</bdi></strong>
+            الأصول:{" "}
+            <strong>
+              <Amount value={displayedTotals.total_assets} />
+            </strong>
           </span>
           <span>
-            النتيجة الصافية: <strong><bdi className="num-bidi">{formatDzd(displayedTotals.net_result)}</bdi></strong>
+            النتيجة الصافية:{" "}
+            <strong>
+              <Amount value={displayedTotals.net_result} />
+            </strong>
           </span>
           {isPreviewLoading ? (
-            <span className="badge badge-incomplete">جارٍ تحديث المعاينة…</span>
+            <span className="badge badge-incomplete effort-status-badge">
+              <StatusIcon tone="info" size={14} />
+              <span>جارٍ تحديث المعاينة…</span>
+            </span>
           ) : previewError ? (
-            <span className="badge badge-loss">تعذر التحقق من التوازن</span>
+            <span className="badge badge-loss effort-status-badge">
+              <StatusIcon tone="error" size={14} />
+              <span>تعذر التحقق من التوازن</span>
+            </span>
           ) : isBalanced ? (
-            <span className="badge badge-approved">التوازن: متوازن ✓</span>
+            <span className="badge badge-approved effort-status-badge">
+              <StatusIcon tone="success" size={14} />
+              <span>التوازن: متوازن</span>
+            </span>
           ) : (
-            <span className="badge badge-loss">التوازن: غير متوازن</span>
+            <span className="badge badge-loss effort-status-badge">
+              <StatusIcon tone="error" size={14} />
+              <span>التوازن: غير متوازن</span>
+            </span>
           )}
         </div>
         {selectedBudget.status === "draft" && canEditBudget && (
@@ -860,25 +916,32 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
           <div>
             <div className="budget-col-header">
               <h3>أولاً: الأصول</h3>
-              <span style={{ fontSize: "0.78rem", color: "#d6e3ff" }}>
-                القيم بالدينار الجزائري (د.ج)
-              </span>
+              <span className="budget-col-unit">القيم بالدينار الجزائري (د.ج)</span>
             </div>
-            <div style={{ padding: "1rem" }}>
-              <DataTable caption="بنود الأصول" searchable={false} exportable={false} scrollRegionTabIndex={-1} head={<>
+            <div className="budget-col-table-pad">
+              <DataTable
+                caption="بنود الأصول"
+                searchable={false}
+                exportable={false}
+                scrollRegionTabIndex={-1}
+                head={
+                  <>
                     <th>البند</th>
                     <th>المصدر</th>
                     <th>المبلغ (د.ج)</th>
-
-                </>} colSpan={3}>
-                  {renderLineRows(assetGroups, "asset")}
-
+                  </>
+                }
+                colSpan={3}
+              >
+                {renderLineRows(assetGroups, "asset")}
               </DataTable>
             </div>
           </div>
           <div className="budget-col-footer">
             <span>إجمالي الأصول</span>
-            <span><bdi className="num-bidi">{formatDzd(displayedTotals.total_assets)}</bdi></span>
+            <span className="cell-nowrap">
+              <Amount value={displayedTotals.total_assets} />
+            </span>
           </div>
         </div>
 
@@ -887,59 +950,81 @@ export const BudgetDetailScreen: React.FC<BudgetDetailScreenProps> = ({
           <div>
             <div className="budget-col-header">
               <h3>ثانياً: الخصوم والنتيجة</h3>
-              <span style={{ fontSize: "0.78rem", color: "#d6e3ff" }}>
-                القيم بالدينار الجزائري (د.ج)
-              </span>
+              <span className="budget-col-unit">القيم بالدينار الجزائري (د.ج)</span>
             </div>
-            <div style={{ padding: "1rem" }}>
-              <DataTable caption="بنود الخصوم والنتيجة" searchable={false} exportable={false} scrollRegionTabIndex={-1} head={<>
+            <div className="budget-col-table-pad">
+              <DataTable
+                caption="بنود الخصوم والنتيجة"
+                searchable={false}
+                exportable={false}
+                scrollRegionTabIndex={-1}
+                head={
+                  <>
                     <th>البند</th>
                     <th>المصدر</th>
                     <th>المبلغ (د.ج)</th>
-
-                </>} colSpan={3}>
-                  {renderLineRows(liabilityGroups, "liab")}
-
+                  </>
+                }
+                colSpan={3}
+              >
+                {renderLineRows(liabilityGroups, "liab")}
               </DataTable>
             </div>
           </div>
           <div className="budget-col-footer">
             <span>إجمالي الخصوم والنتيجة قبل المنح</span>
-            <span><bdi className="num-bidi">{formatDzd(liabilitiesSideTotal)}</bdi></span>
+            <span className="cell-nowrap">
+              <Amount value={liabilitiesSideTotal} />
+            </span>
           </div>
         </div>
       </div>
 
       {/* Sticky Bottom Balance Bar */}
       {isBalanced ? (
-        <div className="alert-success-bar">
-          <span>
-            ✓ حالة التوازن: الأصول تتطابق تماماً مع (رؤوس الأموال + الديون + النتيجة قبل
-            خصم المنح)
-          </span>
-          <span>الفارق: <bdi className="num-bidi">0.00 د.ج</bdi></span>
+        <div className="alert-success-bar alert-with-icon budget-balance-bar">
+          <StatusIcon tone="success" size={18} />
+          <div className="alert-with-icon-body budget-balance-bar-body">
+            <span>
+              حالة التوازن: الأصول تتطابق تماماً مع (رؤوس الأموال + الديون + النتيجة قبل
+              خصم المنح)
+            </span>
+            <span className="cell-nowrap">
+              الفارق: <Amount value="0.00" />
+            </span>
+          </div>
         </div>
       ) : previewError ? (
-        <div className="alert-error" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
-          <span>تعذر التحقق من توازن الميزانية بسبب خطأ في المعاينة.</span>
+        <div className="alert-error alert-with-icon budget-alert-row" role="alert">
+          <StatusIcon tone="error" size={18} />
+          <div className="alert-with-icon-body">
+            تعذر التحقق من توازن الميزانية بسبب خطأ في المعاينة.
+          </div>
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className="btn btn-secondary btn-small"
             onClick={() => setPreviewRetryTick((t) => t + 1)}
           >
             إعادة المحاولة
           </button>
         </div>
       ) : isPreviewLoading ? (
-        <div className="alert-info" role="status">
-          جارٍ احتساب التوازن والمعاينة الحية…
+        <div className="alert-info alert-with-icon" role="status">
+          <StatusIcon tone="info" size={18} />
+          <div className="alert-with-icon-body">جارٍ احتساب التوازن والمعاينة الحية…</div>
         </div>
       ) : (
-        <div className="alert-error" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
-          <span>
-            تنبيه توازن: مجموع الأصول لا يطابق (رؤوس الأموال + الديون + النتيجة قبل خصم المنح)
-          </span>
-          <span>الفارق: <bdi className="num-bidi">{formatDzd(balanceDiffText)}</bdi></span>
+        <div className="alert-error alert-with-icon budget-balance-bar" role="alert">
+          <StatusIcon tone="error" size={18} />
+          <div className="alert-with-icon-body budget-balance-bar-body">
+            <span>
+              تنبيه توازن: مجموع الأصول لا يطابق (رؤوس الأموال + الديون + النتيجة قبل خصم
+              المنح)
+            </span>
+            <span className="cell-nowrap">
+              الفارق: <Amount value={balanceDiffText} />
+            </span>
+          </div>
         </div>
       )}
     </div>
