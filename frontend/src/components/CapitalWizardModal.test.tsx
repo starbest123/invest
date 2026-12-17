@@ -344,4 +344,60 @@ describe("CapitalWizardModal — atomic deposit & double-click guard", () => {
     await waitFor(() => expect(onCompleted).toHaveBeenCalledTimes(1));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("clears amount and date when switching operations and confirms close when dirty via button or Esc", () => {
+    const onClose = vi.fn();
+    render(
+      <CapitalWizardModal
+        open={true}
+        onClose={onClose}
+        participants={[{ id: 1, full_name: "مصباح كمال", kind: "effort_and_money" }]}
+        subsidiaries={[
+          { id: 2, name: "KDS", allocated_capital: "600000.00", is_active: true },
+          { id: 3, name: "5G", allocated_capital: "400000.00", is_active: false },
+        ]}
+        capitalOverview={{ pool_balance: "1000000.00", investor_balances: [] }}
+        globalFyLabel="2026"
+        token="tok"
+        onCompleted={vi.fn()}
+      />,
+    );
+
+    // Untouched modal closes immediately
+    fireEvent.click(screen.getByRole("button", { name: "إلغاء" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    onClose.mockClear();
+
+    // Enter deposit amount and date
+    fireEvent.change(screen.getByLabelText("مبلغ الإيداع (د.ج)"), { target: { value: "250000" } });
+    const dInput = screen.getByLabelText("تاريخ السريان") as HTMLInputElement;
+    fireEvent.change(dInput, { target: { value: "05032026" } });
+    fireEvent.blur(dInput);
+    expect(dInput.value).toBe("2026/03/05");
+
+    // Attempting to close via X shows deposit-specific confirmation and does not close yet
+    fireEvent.click(screen.getByRole("button", { name: "إغلاق المعالج" }));
+    expect(screen.getByText("لم يُسجَّل الإيداع بعد، هل تريد الإلغاء؟")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Choosing continue keeps entered values intact
+    fireEvent.click(screen.getByRole("button", { name: "متابعة الإدخال" }));
+    expect(screen.queryByText("لم يُسجَّل الإيداع بعد، هل تريد الإلغاء؟")).not.toBeInTheDocument();
+    expect((screen.getByLabelText("تاريخ السريان") as HTMLInputElement).value).toBe("2026/03/05");
+
+    // Switching operation clears amount AND date and resets decision_ref
+    fireEvent.click(screen.getByRole("button", { name: "سحب رأسمالي" }));
+    expect((screen.getByLabelText("مبلغ السحب (د.ج)") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("تاريخ السريان") as HTMLInputElement).value).toBe("");
+
+    // Entering withdraw amount then pressing Esc shows withdraw-specific confirmation
+    fireEvent.change(screen.getByLabelText("مبلغ السحب (د.ج)"), { target: { value: "50000" } });
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByText("لم يُسجَّل السحب بعد، هل تريد الإلغاء؟")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Confirming cancel closes modal
+    fireEvent.click(screen.getByRole("button", { name: "نعم، إلغاء العملية" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
