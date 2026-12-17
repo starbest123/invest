@@ -1,5 +1,6 @@
 import React from "react";
 import { formatDzd, formatNumber } from "../utils/format";
+import { LtrBdi } from "./ui";
 
 export interface DonutSlice {
   id: string;
@@ -14,12 +15,35 @@ export interface CapitalDonutChartProps {
   onSelectSlice?: (id: string) => void;
 }
 
-const SLICE_COLORS = ["#1D4ED8", "#0D9488", "#7C3AED", "#0284C7", "#0F766E", "#475569"];
+const SLICE_COLORS = [
+  "var(--color-chart-1)",
+  "var(--color-chart-2)",
+  "var(--color-chart-3)",
+  "var(--color-chart-4)",
+  "var(--color-chart-5)",
+  "var(--color-chart-6)",
+];
 
-function formatCompactDzd(amount: number): string {
-  if (amount >= 1_000_000) return `${(amount / 1_000_000).toFixed(2)} مليون`;
-  if (amount >= 1_000) return `${(amount / 1_000).toFixed(1)} ألف`;
-  return `${formatNumber(amount)} د.ج`;
+function renderCompactDzd(amount: number): React.ReactNode {
+  if (amount >= 1_000_000) {
+    return (
+      <>
+        <LtrBdi>{(amount / 1_000_000).toFixed(2)}</LtrBdi> مليون
+      </>
+    );
+  }
+  if (amount >= 1_000) {
+    return (
+      <>
+        <LtrBdi>{(amount / 1_000).toFixed(1)}</LtrBdi> ألف
+      </>
+    );
+  }
+  return (
+    <>
+      <LtrBdi>{formatNumber(amount)}</LtrBdi> د.ج
+    </>
+  );
 }
 
 export function buildCapitalSlices(
@@ -39,7 +63,7 @@ export function buildCapitalSlices(
       id: "unallocated",
       label: "غير مخصّص (الأم)",
       value: unallocated,
-      color: "#D97706",
+      color: "var(--chart-unallocated)",
     });
   }
   return list;
@@ -93,13 +117,13 @@ export const CapitalDonutChart: React.FC<CapitalDonutChartProps> = ({
               r={radius}
               fill="none"
               stroke={seg.color}
-              strokeWidth={hoveredId === seg.id ? 22 : 18}
+              strokeWidth={hoveredId === seg.id ? 21 : 18}
               strokeDasharray={`${seg.dash} ${circumference}`}
               strokeDashoffset={seg.offset}
               transform="rotate(-90 74 74)"
               style={{
                 cursor: onSelectSlice && seg.id !== "unallocated" ? "pointer" : "default",
-                transition: "stroke-width 150ms ease, opacity 150ms ease",
+                transition: "opacity var(--motion-fast)",
                 opacity: hoveredId && hoveredId !== seg.id ? 0.45 : 1,
               }}
               onMouseEnter={() => setHoveredId(seg.id)}
@@ -115,9 +139,11 @@ export const CapitalDonutChart: React.FC<CapitalDonutChartProps> = ({
             {activeSlice ? activeSlice.label : "الإجمالي"}
           </span>
           <strong className="donut-center-val">
-            {activeSlice
-              ? `${(activeSlice.pct * 100).toFixed(1)}%`
-              : formatCompactDzd(safeTotal)}
+            {activeSlice ? (
+              <LtrBdi>{`${(activeSlice.pct * 100).toFixed(1)}%`}</LtrBdi>
+            ) : (
+              renderCompactDzd(safeTotal)
+            )}
           </strong>
         </div>
       </div>
@@ -141,9 +167,11 @@ export const CapitalDonutChart: React.FC<CapitalDonutChartProps> = ({
             >
               <span className="donut-swatch" style={{ background: seg.color }} />
               <span className="donut-legend-name">{seg.label}</span>
-              <span className="donut-legend-pct">{(seg.pct * 100).toFixed(1)}%</span>
+              <span className="donut-legend-pct">
+                <LtrBdi>{`${(seg.pct * 100).toFixed(1)}%`}</LtrBdi>
+              </span>
               <strong className="donut-legend-amt" title={formatDzd(seg.value)}>
-                {formatNumber(seg.value)}
+                <LtrBdi>{formatNumber(seg.value)}</LtrBdi>
               </strong>
             </button>
           );

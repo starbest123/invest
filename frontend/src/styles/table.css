@@ -81,7 +81,7 @@
   height: 14px;
   margin-inline-end: var(--space-2);
   border: 2px solid var(--color-outline-variant);
-  border-top-color: var(--color-info);
+  border-top-color: var(--color-primary-text);
   border-radius: var(--radius-full);
   animation: table-spin 700ms linear infinite;
   vertical-align: -2px;

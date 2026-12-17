@@ -24,6 +24,7 @@
 
   --color-primary: #1d4ed8;
   --color-primary-hover: #1e40af;
+  --color-primary-text: #1d4ed8;
   --color-on-primary: #ffffff;
   --color-primary-container: #eff6ff;
   --color-on-primary-container: #1e40af;
@@ -123,7 +124,7 @@
   --sidebar-width: 256px;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
-  --focus-ring: var(--focus-ring-width) solid var(--color-info);
+  --focus-ring: var(--focus-ring-width) solid var(--color-primary-text);
   --motion-fast: 150ms cubic-bezier(0.2, 0, 0, 1);
 
   /* Radii and elevation */
@@ -152,6 +153,7 @@
 
   --color-primary: #2563eb;
   --color-primary-hover: #1d4ed8;
+  --color-primary-text: #60a5fa;
   --color-on-primary: #ffffff;
   --color-primary-container: #172554;
   --color-on-primary-container: #bfdbfe;

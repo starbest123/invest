@@ -1,5 +1,5 @@
 import React from "react";
-import { formatDzd, formatRatioPercent } from "./SharedComponents";
+import { Amount, LtrBdi, Pct } from "./ui";
 
 export interface GroupOrgMapProps {
   parentName?: string;
@@ -29,9 +29,15 @@ export const GroupOrgMap: React.FC<GroupOrgMapProps> = ({
           </span>
         </div>
         <span className={`exec-pill ${isFullyAllocated ? "is-pos" : "is-warn"}`}>
-          {isFullyAllocated
-            ? "مخصّص 100%"
-            : `غير مخصّص: ${formatDzd(unallocatedBalance)}`}
+          {isFullyAllocated ? (
+            <>
+              مخصّص <LtrBdi>100%</LtrBdi>
+            </>
+          ) : (
+            <>
+              غير مخصّص: <Amount value={unallocatedBalance} />
+            </>
+          )}
         </span>
       </div>
 
@@ -39,7 +45,9 @@ export const GroupOrgMap: React.FC<GroupOrgMapProps> = ({
         <div className="org-parent-node">
           <div className="org-node-kicker">الشركة الأم الحاضنة</div>
           <strong className="org-node-title">{parentName}</strong>
-          <div className="org-node-amount">{formatDzd(poolBalance)}</div>
+          <div className="org-node-amount">
+            <Amount value={poolBalance} />
+          </div>
         </div>
 
         <div className="org-connector-line" aria-hidden="true" />
@@ -60,16 +68,20 @@ export const GroupOrgMap: React.FC<GroupOrgMapProps> = ({
               >
                 <div className="org-child-head">
                   <strong>{sub.name}</strong>
-                  <span className="exec-pill is-info">{sharePct.toFixed(1)}%</span>
+                  <span className="exec-pill is-info">
+                    <LtrBdi>{`${sharePct.toFixed(1)}%`}</LtrBdi>
+                  </span>
                 </div>
-                <div className="org-child-amt">{formatDzd(alloc)}</div>
+                <div className="org-child-amt">
+                  <Amount value={alloc} />
+                </div>
                 <div className="org-split-bar" aria-hidden="true">
                   <span style={{ width: `${effortPct}%`, background: "var(--chart-effort)" }} />
                   <span style={{ width: `${moneyPct}%`, background: "var(--chart-money)" }} />
                 </div>
                 <div className="org-child-meta">
-                  جهد {formatRatioPercent(sub.effort_share || 0)} · مال{" "}
-                  {formatRatioPercent(sub.money_share || 0)}
+                  جهد <Pct fraction={sub.effort_share || 0} /> · مال{" "}
+                  <Pct fraction={sub.money_share || 0} />
                 </div>
               </button>
             );

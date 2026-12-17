@@ -1,7 +1,6 @@
 import React from "react";
 import {
   formatDzd,
-  formatRatioPercent,
   StatusBadge,
 } from "../../components/SharedComponents";
 import { ScreenKey } from "../../types";
@@ -12,6 +11,26 @@ import { translateAction } from "../../i18n/technicalLabels";
 import { buildCapitalSlices, CapitalDonutChart } from "../../components/CapitalDonutChart";
 import { ProfitSimulatorModal } from "../../components/ProfitSimulatorModal";
 import { GroupOrgMap } from "../../components/GroupOrgMap";
+import { Amount, LtrBdi, Pct, StatusIcon } from "../../components/ui";
+
+/**
+ * Isolates signed numbers, percentages, ISO dates, and Latin tokens inside
+ * `<bdi dir="ltr">` inside dynamic Arabic sentences without changing text content.
+ */
+function renderWithBdi(text: string): React.ReactNode {
+  const parts = text.split(/([+-]?\d{4}-\d{2}-\d{2}|[+-]?\d[\d,]*(?:\.\d+)?%?|[A-Za-z][A-Za-z0-9_-]{1,})/g);
+  return parts.map((part, idx) => {
+    if (!part) return null;
+    if (/^([+-]?\d{4}-\d{2}-\d{2}|[+-]?\d[\d,]*(?:\.\d+)?%?|[A-Za-z][A-Za-z0-9_-]{1,})$/.test(part)) {
+      return (
+        <LtrBdi key={idx}>
+          {part}
+        </LtrBdi>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
 
 export interface DashboardScreenProps {
   loading?: boolean;
@@ -79,12 +98,15 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       <div className="exec-dashboard">
         <div className="page-header">
           <div>
-            <h2>الرئيسية والمهام</h2>
+            <h1>الرئيسية والمهام</h1>
             <p className="page-subtitle">تعذر تحميل بيانات لوحة المتابعة من الخادم.</p>
           </div>
         </div>
         <div className="panel screen-error-panel" role="alert">
-          <h3>تعذر تحميل لوحة المتابعة</h3>
+          <div className="screen-error-head">
+            <StatusIcon tone="error" size={20} />
+            <h2>تعذر تحميل لوحة المتابعة</h2>
+          </div>
           <p>{error}</p>
           {onRetry && (
             <button type="button" className="btn" onClick={onRetry}>
@@ -97,7 +119,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   }
 
   const poolNum = Number(dashboard?.cards?.pool_balance ?? 0);
-  const allocNum = Number(dashboard?.cards?.allocated_balance ?? 0);
   const unallocNum = Number(dashboard?.cards?.unallocated_balance ?? 0);
   const pendingEntNum = Number(dashboard?.cards?.pending_entitlements ?? 0);
   const totalEntNum = Number(dashboard?.cards?.total_entitled ?? 0);
@@ -152,14 +173,18 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       netAfterGrants,
       moneyShareAmt,
       roiPct,
-      status: res ? (netAfterGrants !== null && netAfterGrants < 0 ? "loss" : "approved") : sub.latest_budget_status || "draft",
+      status: res
+        ? netAfterGrants !== null && netAfterGrants < 0
+          ? "loss"
+          : "approved"
+        : sub.latest_budget_status || "draft",
     };
   });
 
   const totalSubAllocated = perfRows.reduce((s, r) => s + r.allocated, 0);
   const totalMoneyShare = perfRows.reduce((s, r) => s + (r.moneyShareAmt ?? 0), 0);
 
-  // Actionable tasks list
+  // Unified actionable tasks list (single source of truth — zero dropped tasks/links)
   const pendingApprovals: any[] = dashboard?.pending_approvals ?? [];
   const actionableTasks: {
     id: string;
@@ -273,13 +298,14 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       {/* Executive Page Header */}
       <div className="page-header">
         <div>
-          <h2>الرئيسية والمهام</h2>
+          <h1>الرئيسية والمهام</h1>
           <p className="page-subtitle">
-            صورة تنفيذية للسنة التجارية {globalFyLabel || "الحالية"} · النطاق:{" "}
+            صورة تنفيذية للسنة التجارية{" "}
+            {globalFyLabel ? <LtrBdi>{globalFyLabel}</LtrBdi> : "الحالية"} · النطاق:{" "}
             {selectedSub ? selectedSub.name : "المجموعة كاملة"} — كل رقم قابل للتتبع إلى سجله الأصلي.
           </p>
         </div>
-        <div className="exec-page-actions">
+        <div className="ds-header-actions exec-page-actions">
           <button
             type="button"
             className="btn btn-secondary"
@@ -307,35 +333,61 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         </div>
       </div>
 
-      {dashboard?.alerts?.map((al: string, idx: number) => (
-        <div key={idx} className="alert-warning" role="status">
-          تنبيه: {al}
+      {/* System Alerts — all alerts preserved with warning icon + BiDi-safe numbers/dates */}
+      {(dashboard?.alerts ?? []).length > 0 && (
+        <div className="exec-alerts-stack" aria-label="تنبيهات النظام">
+          {(dashboard?.alerts ?? []).map((al: string, idx: number) => (
+            <div key={idx} className="alert-warning alert-with-icon exec-alert-item" role="status">
+              <StatusIcon tone="warning" size={18} />
+              <div className="alert-with-icon-body">
+                <strong>تنبيه: </strong>
+                {renderWithBdi(al)}
+              </div>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
 
-      {/* Urgent Tasks / Next-Step Strip at top of N01 */}
-      {isDataReady && actionableTasks.length > 0 && (
-        <section className="urgent-tasks-strip" aria-label="المهام العاجلة">
+      {/* Unified Urgent & Pending Tasks Section (single source — no duplicate bottom list) */}
+      {isDataReady && (
+        <section className="urgent-tasks-strip" aria-label="المهام المنتظرة والعاجلة">
           <div className="urgent-tasks-strip-head">
-            <strong>مهام عاجلة تحتاج إجراءً ({actionableTasks.length})</strong>
-            <span style={{ fontSize: "0.78rem", color: "var(--color-on-surface-variant)" }}>
-              اضغط على أي مهمة للانتقال مباشرة إلى شاشتها
+            <div className="exec-tasks-head-title">
+              <StatusIcon
+                tone={actionableTasks.length > 0 ? "warning" : "success"}
+                size={18}
+              />
+              <strong>
+                المهام المنتظرة (<LtrBdi>{actionableTasks.length}</LtrBdi>)
+              </strong>
+            </div>
+            <span className="exec-tasks-head-hint">
+              {actionableTasks.length > 0
+                ? "اضغط على أي مهمة للانتقال مباشرة إلى شاشتها"
+                : "كافة المهام والاعتمادات مكتملة حالياً"}
             </span>
           </div>
-          <div className="urgent-tasks-strip-items">
-            {actionableTasks.map((task) => (
-              <button
-                key={task.id}
-                type="button"
-                className="urgent-task-chip"
-                onClick={() => (task.onAction ? task.onAction() : setScreen(task.targetScreen))}
-              >
-                <span className={`exec-pill is-${task.tagTone}`}>{task.tag}</span>
-                <span>{task.title}</span>
-                <span aria-hidden="true">←</span>
-              </button>
-            ))}
-          </div>
+          {actionableTasks.length > 0 && (
+            <div className="exec-tasks-unified-grid">
+              {actionableTasks.map((task) => (
+                <button
+                  key={task.id}
+                  type="button"
+                  className="exec-task-btn"
+                  onClick={() => (task.onAction ? task.onAction() : setScreen(task.targetScreen))}
+                >
+                  <span className={`exec-pill is-${task.tagTone}`}>{task.tag}</span>
+                  <span className="exec-task-btn-body">
+                    <strong>{renderWithBdi(task.title)}</strong>
+                    <span>{renderWithBdi(task.subtitle)}</span>
+                  </span>
+                  <span className="exec-task-btn-cta" aria-hidden="true">
+                    معالجة ←
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
@@ -351,165 +403,192 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           ))}
         </div>
       ) : (
-      <div className="card-grid exec-kpi-grid">
-        <div className="card exec-kpi-card">
-          <div className="exec-kpi-label">رأس المال المجمّع (الشركة الأم)</div>
-          <div className="exec-kpi-value">
-            <span>{formatNumber(poolNum)}</span> <small>د.ج</small>
-          </div>
-          <div className="exec-kpi-foot">
-            <span className={`exec-pill ${unallocNum > 0 ? "is-warn" : "is-pos"}`}>
-              {unallocNum > 0 ? "غير مخصّص جزئياً" : "متوازن"}
-            </span>
-            <span>
-              {unallocNum > 0
-                ? `غير مخصّص: ${formatDzd(unallocNum)}`
-                : "مخصّص بالكامل 100%"}
-            </span>
-            <button
-              type="button"
-              className="exec-src-btn"
-              onClick={() =>
-                setActiveSource({
-                  title: "رأس المال المجمّع (الشركة الأم)",
-                  value: formatDzd(poolNum),
-                  formula:
-                    "مجموع حركات الإيداع المعتمدة مطروحاً منه السحوبات المعتمدة في صندوق الشركة الأم.",
-                  tables: [
-                    "سجل حركات رأس المال المعتمدة",
-                    "سجل التخصيصات للفرعيات",
-                  ],
-                  note: "المخصّص للفرعيات + غير المخصّص في الأم يساوي دائماً رأس المال المجمّع بنسبة 100%.",
-                })
-              }
-            >
-              المصدر ↗
-            </button>
-          </div>
-        </div>
-
-        <div className="card exec-kpi-card">
-          <div className="exec-kpi-label">
-            النتيجة الصافية {globalFyLabel || ""}
-          </div>
-          <div className="exec-kpi-value">
-            <bdi className="num-bidi">{formatNumber(totalNetResult)}</bdi> <small>د.ج</small>
-          </div>
-          <div className="exec-kpi-foot">
-            <span className={`exec-pill ${companyResults.length > 0 ? (totalNetResult >= 0 ? "is-pos" : "is-neg") : "is-neutral"}`}>
-              {companyResults.length > 0 ? "بعد المنح" : "قيد الإعداد"}
-            </span>
-            <span>
-              {companyResults.length > 0
-                ? `${companyResults.length} ميزانيات معتمدة`
-                : `${subsidiaries.length} شركات فرعية`}
-            </span>
-            <button
-              type="button"
-              className="exec-src-btn"
-              onClick={() =>
-                setActiveSource({
-                  title: "النتيجة الصافية للسنة",
-                  value: formatDzd(totalNetResult),
-                  formula:
-                    "مجموع صافي النتائج المعتمدة للشركات الفرعية بعد خصم المنح المقررة.",
-                  tables: [
-                    "سجل الميزانيات المعتمدة للسنة",
-                    "سجل المنح المقتطعة من الأرباح",
-                  ],
-                })
-              }
-            >
-              المصدر ↗
-            </button>
-          </div>
-        </div>
-
-        <div className="card exec-kpi-card">
-          <div className="exec-kpi-label">الاستحقاقات القائمة</div>
-          <div className="exec-kpi-value">
-            <span>{formatNumber(pendingEntNum)}</span> <small>د.ج</small>
-          </div>
-          <div className="exec-kpi-foot">
-            <span className="exec-pill is-info">
-              {pendingEntNum > 0 ? "غير مسحوب" : "مسوّى"}
-            </span>
-            <span>المدفوع: {formatNumber(totalPaidNum)} د.ج</span>
-            {partnerDebtsNum > 0 && (
-              <span className="exec-pill is-neg">
-                ديون على الشركاء: {formatNumber(partnerDebtsNum)} د.ج
+        <div className="card-grid exec-kpi-grid">
+          <div className="card exec-kpi-card">
+            <div className="exec-kpi-label">رأس المال المجمّع (الشركة الأم)</div>
+            <div className="exec-kpi-value">
+              <LtrBdi>{formatNumber(poolNum)}</LtrBdi> <small>د.ج</small>
+            </div>
+            <div className="exec-kpi-foot">
+              <span className={`exec-pill ${unallocNum > 0 ? "is-warn" : "is-pos"}`}>
+                {unallocNum > 0 ? "غير مخصّص جزئياً" : "متوازن"}
               </span>
-            )}
-            <button
-              type="button"
-              className="exec-src-btn"
-              onClick={() =>
-                setActiveSource({
-                  title: "الاستحقاقات القائمة",
-                  value: formatDzd(pendingEntNum),
-                  formula:
-                    `صافي المستحق (الموجب + السالب: ${formatDzd(totalEntNum)}) مطروحاً منه المدفوع (${formatDzd(totalPaidNum)}) والمُعاد ضخه (${formatDzd(totalReinvestedNum)})${partnerDebtsNum > 0 ? ` — مع ديون مستقلة على الشركاء بقيمة ${formatDzd(partnerDebtsNum)}` : ""}.`,
-                  tables: [
-                    "سجل الاستحقاقات السنوية المعتمدة (مقاصة داخل نفس الشريك والشركة والسنة)",
-                    "سجل المدفوعات وإعادة الضخ",
-                  ],
-                })
-              }
-            >
-              المصدر ↗
-            </button>
+              <span>
+                {unallocNum > 0 ? (
+                  <>
+                    غير مخصّص: <Amount value={unallocNum} />
+                  </>
+                ) : (
+                  <>
+                    مخصّص بالكامل <LtrBdi>100%</LtrBdi>
+                  </>
+                )}
+              </span>
+              <button
+                type="button"
+                className="exec-src-btn"
+                onClick={() =>
+                  setActiveSource({
+                    title: "رأس المال المجمّع (الشركة الأم)",
+                    value: formatDzd(poolNum),
+                    formula:
+                      "مجموع حركات الإيداع المعتمدة مطروحاً منه السحوبات المعتمدة في صندوق الشركة الأم.",
+                    tables: [
+                      "سجل حركات رأس المال المعتمدة",
+                      "سجل التخصيصات للفرعيات",
+                    ],
+                    note: "المخصّص للفرعيات + غير المخصّص في الأم يساوي دائماً رأس المال المجمّع بنسبة 100%.",
+                  })
+                }
+              >
+                المصدر ↗
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div className="card exec-kpi-card">
-          <div className="exec-kpi-label">المهام المنتظرة</div>
-          <div className="exec-kpi-value">
-            <span>{actionableTasks.length}</span>{" "}
-            <small>{actionableTasks.length === 1 ? "مهمة" : "مهام"}</small>
+          <div className="card exec-kpi-card">
+            <div className="exec-kpi-label">
+              النتيجة الصافية {globalFyLabel ? <LtrBdi>{globalFyLabel}</LtrBdi> : ""}
+            </div>
+            <div className="exec-kpi-value">
+              <LtrBdi>{formatNumber(totalNetResult)}</LtrBdi> <small>د.ج</small>
+            </div>
+            <div className="exec-kpi-foot">
+              <span
+                className={`exec-pill ${
+                  companyResults.length > 0
+                    ? totalNetResult >= 0
+                      ? "is-pos"
+                      : "is-neg"
+                    : "is-neutral"
+                }`}
+              >
+                {companyResults.length > 0 ? "بعد المنح" : "قيد الإعداد"}
+              </span>
+              <span>
+                {companyResults.length > 0 ? (
+                  <>
+                    <LtrBdi>{companyResults.length}</LtrBdi> ميزانيات معتمدة
+                  </>
+                ) : (
+                  <>
+                    <LtrBdi>{subsidiaries.length}</LtrBdi> شركات فرعية
+                  </>
+                )}
+              </span>
+              <button
+                type="button"
+                className="exec-src-btn"
+                onClick={() =>
+                  setActiveSource({
+                    title: "النتيجة الصافية للسنة",
+                    value: formatDzd(totalNetResult),
+                    formula:
+                      "مجموع صافي النتائج المعتمدة للشركات الفرعية بعد خصم المنح المقررة.",
+                    tables: [
+                      "سجل الميزانيات المعتمدة للسنة",
+                      "سجل المنح المقتطعة من الأرباح",
+                    ],
+                  })
+                }
+              >
+                المصدر ↗
+              </button>
+            </div>
           </div>
-          <div className="exec-kpi-foot">
-            <span className={`exec-pill ${actionableTasks.length > 0 ? "is-warn" : "is-pos"}`}>
-              {actionableTasks.length > 0 ? "تحتاج إجراءً" : "لا مهام معلقة"}
-            </span>
-            <span>
-              {dashboard?.cards?.companies_count ?? 0} شركات ·{" "}
-              {dashboard?.cards?.participants_count ?? 0} مشاركين
-            </span>
-            <button
-              type="button"
-              className="exec-src-btn"
-              onClick={() =>
-                setActiveSource({
-                  title: "المهام والكيانات النشطة",
-                  value: `${actionableTasks.length} مهام · ${dashboard?.cards?.participants_count ?? 0} مشاركين`,
-                  formula:
-                    "تجميع المعاملات بانتظار الاعتماد ومتطلبات تهيئة السنة التجارية والميزانيات.",
-                  tables: [
-                    "سجل الشركات التابعة النشطة",
-                    "سجل المشاركات الفعّالة",
-                  ],
-                })
-              }
-            >
-              المصدر ↗
-            </button>
+
+          <div className="card exec-kpi-card">
+            <div className="exec-kpi-label">الاستحقاقات القائمة</div>
+            <div className="exec-kpi-value">
+              <LtrBdi>{formatNumber(pendingEntNum)}</LtrBdi> <small>د.ج</small>
+            </div>
+            <div className="exec-kpi-foot">
+              <span className="exec-pill is-info">
+                {pendingEntNum > 0 ? "غير مسحوب" : "مسوّى"}
+              </span>
+              <span>
+                المدفوع: <Amount value={totalPaidNum} />
+              </span>
+              {partnerDebtsNum > 0 && (
+                <span className="exec-pill is-neg">
+                  ديون على الشركاء: <Amount value={partnerDebtsNum} />
+                </span>
+              )}
+              <button
+                type="button"
+                className="exec-src-btn"
+                onClick={() =>
+                  setActiveSource({
+                    title: "الاستحقاقات القائمة",
+                    value: formatDzd(pendingEntNum),
+                    formula:
+                      `صافي المستحق (الموجب + السالب: ${formatDzd(totalEntNum)}) مطروحاً منه المدفوع (${formatDzd(totalPaidNum)}) والمُعاد ضخه (${formatDzd(totalReinvestedNum)})${partnerDebtsNum > 0 ? ` — مع ديون مستقلة على الشركاء بقيمة ${formatDzd(partnerDebtsNum)}` : ""}.`,
+                    tables: [
+                      "سجل الاستحقاقات السنوية المعتمدة (مقاصة داخل نفس الشريك والشركة والسنة)",
+                      "سجل المدفوعات وإعادة الضخ",
+                    ],
+                  })
+                }
+              >
+                المصدر ↗
+              </button>
+            </div>
+          </div>
+
+          <div className="card exec-kpi-card">
+            <div className="exec-kpi-label">المهام المنتظرة</div>
+            <div className="exec-kpi-value">
+              <LtrBdi>{actionableTasks.length}</LtrBdi>{" "}
+              <small>{actionableTasks.length === 1 ? "مهمة" : "مهام"}</small>
+            </div>
+            <div className="exec-kpi-foot">
+              <span className={`exec-pill ${actionableTasks.length > 0 ? "is-warn" : "is-pos"}`}>
+                {actionableTasks.length > 0 ? "تحتاج إجراءً" : "لا مهام"}
+              </span>
+              <span>
+                <LtrBdi>{dashboard?.cards?.companies_count ?? 0}</LtrBdi> شركات ·{" "}
+                <LtrBdi>{dashboard?.cards?.participants_count ?? 0}</LtrBdi> مشاركين
+              </span>
+              <button
+                type="button"
+                className="exec-src-btn"
+                onClick={() =>
+                  setActiveSource({
+                    title: "المهام المنتظرة والاعتمادات",
+                    value: `${actionableTasks.length} مهمة`,
+                    formula:
+                      "مجموع المعاملات المقدّمة بانتظار الاعتماد (الميزانيات، التوزيعات، السلف، الأصول) مضافاً إليها التنبيهات التنظيمية.",
+                    tables: [
+                      "جدول الميزانيات الختامية",
+                      "جدول التوزيعات والاستحقاقات",
+                    ],
+                  })
+                }
+              >
+                المصدر ↗
+              </button>
+            </div>
           </div>
         </div>
-      </div>
       )}
-      {/* Main Executive 2-Column Asymmetric Layout: Subsidiary Performance + Allocation Bars & Consistency */}
+
+      {/* Main Executive 2-Column Asymmetric Layout: Subsidiary Performance + Allocation & Consistency */}
       <div className="exec-grid-2-1">
-        <div className="panel exec-panel-flush">
+        <div className="panel exec-panel-flush exec-perf-panel mobile-cards-panel">
           <div className="exec-card-head">
             <div>
-              <h3 style={{ margin: 0 }}>أداء الشركات الفرعية</h3>
+              <h2 className="exec-panel-title">أداء الشركات الفرعية</h2>
               <span className="exec-card-sub">
                 رأس المال المخصّص والنتيجة بعد المنح وحصة المال — انقر على اسم الشركة لفتح ميزانيتها
               </span>
             </div>
             <div className="exec-legend">
-              <span><i className="dot-emerald" aria-hidden="true" /> حصة الجهد</span>
-              <span><i className="dot-blue" aria-hidden="true" /> حصة المال</span>
+              <span>
+                <i className="dot-emerald" aria-hidden="true" /> حصة الجهد
+              </span>
+              <span>
+                <i className="dot-blue" aria-hidden="true" /> حصة المال
+              </span>
             </div>
           </div>
 
@@ -539,7 +618,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 className="exec-clickable-row"
                 onClick={() => openSubsidiaryBudget(String(sub.id))}
               >
-                <td>
+                <td data-label="الشركة">
                   <button
                     type="button"
                     className="row-select-btn"
@@ -551,49 +630,62 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     {sub.name}
                   </button>
                   <div className="exec-sub-meta">
-                    جهد {formatRatioPercent(sub.effort_share || 0)} · مال{" "}
-                    {formatRatioPercent(sub.money_share || 0)}
+                    جهد <Pct fraction={sub.effort_share || 0} /> · مال{" "}
+                    <Pct fraction={sub.money_share || 0} />
                   </div>
                 </td>
-                <td className="exec-num"><bdi className="num-bidi">{formatNumber(allocated)}</bdi></td>
+                <td data-label="المخصّص" className="exec-num">
+                  <LtrBdi>{formatNumber(allocated)}</LtrBdi>
+                </td>
                 <td
+                  data-label="الصافية"
                   className={`exec-num ${
                     netAfterGrants !== null && netAfterGrants < 0 ? "is-neg-text" : "is-strong-num"
                   }`}
                 >
                   {netAfterGrants !== null ? (
-                    <bdi className="num-bidi">{formatNumber(netAfterGrants)}</bdi>
+                    <LtrBdi>{formatNumber(netAfterGrants)}</LtrBdi>
                   ) : (
                     "—"
                   )}
                 </td>
-                <td className="exec-num">
+                <td data-label="حصة المال" className="exec-num">
                   {moneyShareAmt !== null ? (
-                    <bdi className="num-bidi">{formatNumber(moneyShareAmt)}</bdi>
+                    <LtrBdi>{formatNumber(moneyShareAmt)}</LtrBdi>
                   ) : (
                     "—"
                   )}
                 </td>
-                <td className="exec-num">
-                  {roiPct !== null ? `${roiPct.toFixed(2)}%` : "—"}
+                <td data-label="المردودية" className="exec-num">
+                  {roiPct !== null ? <LtrBdi>{`${roiPct.toFixed(2)}%`}</LtrBdi> : "—"}
                 </td>
-                <td>
+                <td data-label="الحالة">
                   <StatusBadge status={status} />
                 </td>
               </tr>
             ))}
             {perfRows.length > 0 && (
               <tr className="exec-tfoot-row">
-                <td><strong>المجموع</strong></td>
-                <td className="exec-num"><strong>{formatNumber(totalSubAllocated)}</strong></td>
-                <td className="exec-num">
-                  <strong>{companyResults.length > 0 ? formatNumber(totalNetResult) : "—"}</strong>
+                <td data-label="المجموع">
+                  <strong>المجموع</strong>
                 </td>
-                <td className="exec-num">
-                  <strong>{companyResults.length > 0 ? formatNumber(totalMoneyShare) : "—"}</strong>
+                <td data-label="المخصّص" className="exec-num">
+                  <strong>
+                    <LtrBdi>{formatNumber(totalSubAllocated)}</LtrBdi>
+                  </strong>
                 </td>
-                <td className="exec-num">—</td>
-                <td />
+                <td data-label="الصافية" className="exec-num">
+                  <strong>
+                    {companyResults.length > 0 ? <LtrBdi>{formatNumber(totalNetResult)}</LtrBdi> : "—"}
+                  </strong>
+                </td>
+                <td data-label="حصة المال" className="exec-num">
+                  <strong>
+                    {companyResults.length > 0 ? <LtrBdi>{formatNumber(totalMoneyShare)}</LtrBdi> : "—"}
+                  </strong>
+                </td>
+                <td data-label="المردودية" className="exec-num">—</td>
+                <td data-label="الحالة" />
               </tr>
             )}
           </DataTable>
@@ -603,7 +695,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           {/* Interactive SVG Capital Allocation Donut */}
           <div className="panel">
             <div className="exec-side-head">
-              <h3 style={{ margin: 0 }}>توزيع رأس المال</h3>
+              <h2 className="exec-panel-title">توزيع رأس المال</h2>
               <button
                 type="button"
                 className="exec-src-btn"
@@ -624,10 +716,21 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   total={isScopedSub ? totalSubAllocated : poolNum}
                   onSelectSlice={(subId) => openSubsidiaryBudget(subId)}
                 />
-                <div className={`exec-balance-banner ${unallocNum === 0 ? "is-ok" : "is-warn"}`} style={{ marginTop: "0.75rem" }}>
-                  {unallocNum === 0
-                    ? "✓ مجموع التخصيصات يساوي رأس المال المجمّع تماماً."
-                    : `رصيد غير مخصّص في صندوق الأم: ${formatDzd(unallocNum)}`}
+                <div
+                  className={`exec-balance-banner alert-with-icon ${
+                    unallocNum === 0 ? "is-ok" : "is-warn"
+                  }`}
+                >
+                  <StatusIcon tone={unallocNum === 0 ? "success" : "warning"} size={16} />
+                  <div className="alert-with-icon-body">
+                    {unallocNum === 0 ? (
+                      "مجموع التخصيصات يساوي رأس المال المجمّع تماماً."
+                    ) : (
+                      <>
+                        رصيد غير مخصّص في صندوق الأم: <Amount value={unallocNum} />
+                      </>
+                    )}
+                  </div>
                 </div>
               </>
             )}
@@ -636,14 +739,14 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           {/* 6 Periodic Consistency Checks */}
           <div className="panel">
             <div className="exec-side-head">
-              <h3 style={{ margin: 0 }}>حالة الاتساق</h3>
+              <h2 className="exec-panel-title">حالة الاتساق</h2>
               {loading && checks.length === 0 ? (
                 <span className="exec-pill is-neutral">جارٍ الفحص…</span>
               ) : checks.length === 0 ? (
                 <span className="exec-pill is-neutral">بانتظار الفحص</span>
               ) : (
                 <span
-                  className={`badge ${
+                  className={`badge num-tabular ${
                     passedCount === checks.length ? "badge-approved" : "badge-incomplete"
                   }`}
                 >
@@ -654,10 +757,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             <ul className="exec-checks-list">
               {checks.map((chk: any) => (
                 <li key={chk.command} className="exec-check-row">
-                  <span className={chk.passed ? "check-ok" : "check-fail"}>
-                    {chk.passed ? "✓" : "✕"} {chk.title_ar}
+                  <span className={`exec-check-label ${chk.passed ? "check-ok" : "check-fail"}`}>
+                    <StatusIcon tone={chk.passed ? "success" : "error"} size={15} />
+                    <span>{renderWithBdi(String(chk.title_ar ?? ""))}</span>
                   </span>
-                  <span className="exec-check-msg">{formatCheckSummary(chk)}</span>
+                  <span className="exec-check-msg">{renderWithBdi(formatCheckSummary(chk))}</span>
                 </li>
               ))}
             </ul>
@@ -689,11 +793,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 >
                   {checks.map((chk: any) => (
                     <tr key={chk.command}>
-                      <td>{chk.title_ar}</td>
+                      <td>{renderWithBdi(String(chk.title_ar ?? ""))}</td>
                       <td>
                         <StatusBadge status={chk.passed ? "approved" : "draft_incomplete"} />
                       </td>
-                      <td>{formatCheckSummary(chk)}</td>
+                      <td>{renderWithBdi(formatCheckSummary(chk))}</td>
                     </tr>
                   ))}
                 </DataTable>
@@ -703,11 +807,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         </div>
       </div>
 
-      {/* Bottom 2-Column Grid: Recent Capital Operations + Actionable Pending Tasks */}
+      {/* Bottom 2-Column Grid: Recent Capital Operations + Active Intercompany Loans */}
       <div className="exec-grid-2">
-        <div className="panel">
+        <div className="panel mobile-cards-panel">
           <div className="exec-side-head">
-            <h3 style={{ margin: 0 }}>أحدث الحركات الرأسمالية</h3>
+            <h2 className="exec-panel-title">أحدث الحركات الرأسمالية</h2>
             <button
               type="button"
               className="exec-src-btn"
@@ -734,72 +838,59 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           >
             {(dashboard?.recent_capital_operations ?? []).slice(0, 6).map((op: any) => (
               <tr key={op.id}>
-                <td>{formatDate(op.effective_on)}</td>
-                <td>{translateAction(op.kind)}</td>
-                <td>{op.decision_ref || "—"}</td>
-                <td>{op.note || "—"}</td>
+                <td data-label="التاريخ">
+                  <LtrBdi>{formatDate(op.effective_on)}</LtrBdi>
+                </td>
+                <td data-label="النوع">{translateAction(op.kind)}</td>
+                <td data-label="مرجع القرار">
+                  {op.decision_ref ? <LtrBdi mono>{op.decision_ref}</LtrBdi> : "—"}
+                </td>
+                <td data-label="البيان">{op.note || "—"}</td>
               </tr>
             ))}
           </DataTable>
         </div>
 
-        <div className="panel">
+        <div className="panel mobile-cards-panel">
           <div className="exec-side-head">
-            <h3 style={{ margin: 0 }}>المهام المنتظرة</h3>
-            <span className="exec-pill is-neutral">{actionableTasks.length} مهمة</span>
+            <h2 className="exec-panel-title">السلف النشطة بين الشركات</h2>
+            <button
+              type="button"
+              className="exec-src-btn"
+              onClick={() => setScreen("S11")}
+            >
+              عرض الكل ←
+            </button>
           </div>
-          {actionableTasks.length === 0 ? (
-            <div className="exec-balance-banner is-ok">
-              ✓ كافة المهام والاعتمادات مكتملة حالياً.
-            </div>
-          ) : (
-            <div className="exec-tasks-list">
-              {actionableTasks.map((task) => (
-                <div key={task.id} className="exec-task-item">
-                  <span className={`exec-pill is-${task.tagTone}`}>{task.tag}</span>
-                  <div className="exec-task-body">
-                    <strong>{task.title}</strong>
-                    <span>{task.subtitle}</span>
-                  </div>
-                  <button
-                    type="button"
-                    className="exec-task-action"
-                    onClick={() => (task.onAction ? task.onAction() : setScreen(task.targetScreen))}
-                  >
-                    معالجة
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {(dashboard?.active_loans ?? []).length > 0 && (
-            <div style={{ marginTop: "1rem" }}>
-              <h4 style={{ margin: "0 0 0.5rem" }}>السلف النشطة بين الشركات</h4>
-              <DataTable
-                caption="ملخص السلف القائمة بين الشركات"
-                colSpan={4}
-                exportable={false}
-                head={
-                  <>
-                    <th>الممولة</th>
-                    <th>المستفيدة</th>
-                    <th>المبلغ</th>
-                    <th>القائم</th>
-                  </>
-                }
-              >
-                {(dashboard?.active_loans ?? []).map((ln: any) => (
-                  <tr key={ln.id}>
-                    <td>{ln.lender_name}</td>
-                    <td>{ln.borrower_name}</td>
-                    <td>{formatDzd(ln.amount)}</td>
-                    <td>{formatDzd(ln.remaining)}</td>
-                  </tr>
-                ))}
-              </DataTable>
-            </div>
-          )}
+          <DataTable
+            caption="ملخص السلف القائمة بين الشركات"
+            colSpan={4}
+            loading={loading}
+            exportable={false}
+            isEmpty={(dashboard?.active_loans ?? []).length === 0}
+            emptyMessage="لا توجد سلف قائمة بين الشركات حالياً."
+            head={
+              <>
+                <th>الممولة</th>
+                <th>المستفيدة</th>
+                <th>المبلغ</th>
+                <th>القائم</th>
+              </>
+            }
+          >
+            {(dashboard?.active_loans ?? []).map((ln: any) => (
+              <tr key={ln.id}>
+                <td data-label="الممولة">{ln.lender_name}</td>
+                <td data-label="المستفيدة">{ln.borrower_name}</td>
+                <td data-label="المبلغ">
+                  <Amount value={ln.amount} />
+                </td>
+                <td data-label="القائم">
+                  <Amount value={ln.remaining} />
+                </td>
+              </tr>
+            ))}
+          </DataTable>
         </div>
       </div>
 

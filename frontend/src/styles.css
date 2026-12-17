@@ -28,7 +28,7 @@ h2,
 h3,
 h4 {
   font-family: var(--font-family-heading);
-  color: var(--color-info);
+  color: var(--color-primary-text);
 }
 
 /* App Shell */
@@ -154,7 +154,7 @@ h4 {
 
 .nav-btn:hover {
   background: var(--color-surface-container);
-  color: var(--color-info);
+  color: var(--color-primary-text);
 }
 
 .nav-btn.active {
@@ -260,7 +260,7 @@ h4 {
 
 .filters-btn-label {
   font-weight: 700;
-  color: var(--color-info);
+  color: var(--color-primary-text);
   white-space: nowrap;
 }
 
@@ -352,7 +352,7 @@ h4 {
   padding: var(--space-2);
   font-size: 0.9rem;
   font-weight: 600;
-  color: var(--color-info);
+  color: var(--color-primary-text);
   font-family: inherit;
   min-height: 44px;
 }
@@ -472,7 +472,7 @@ h4 {
   margin: 0;
   font-size: 1.6rem;
   font-weight: 700;
-  color: var(--color-info);
+  color: var(--color-primary-text);
 }
 
 .page-subtitle {
@@ -545,7 +545,7 @@ h4 {
   font-family: var(--font-family-numeric);
   font-size: 1.28rem;
   font-weight: 700;
-  color: var(--color-info);
+  color: var(--color-primary-text);
   font-variant-numeric: tabular-nums slashed-zero;
 }
 
@@ -596,7 +596,7 @@ h4 {
 .panel h2,
 .panel h3 {
   margin-top: 0;
-  color: var(--color-info);
+  color: var(--color-primary-text);
 }
 
 /* Tables */
@@ -616,7 +616,7 @@ td {
 
 th {
   background: var(--color-surface-low);
-  color: var(--color-info);
+  color: var(--color-primary-text);
   font-weight: 700;
   font-size: 0.82rem;
 }
@@ -628,7 +628,7 @@ tbody tr:hover {
 tfoot td {
   background: var(--color-derived-surface);
   font-weight: 700;
-  color: var(--color-info);
+  color: var(--color-primary-text);
 }
 
 /* Buttons */
@@ -662,7 +662,7 @@ tfoot td {
 
 .btn-secondary {
   background: var(--color-surface-lowest);
-  color: var(--color-info);
+  color: var(--color-primary-text);
   border: 1px solid var(--color-outline-variant);
 }
 
@@ -796,7 +796,7 @@ tfoot td {
 
 .tab-btn.active {
   border-bottom-color: var(--color-secondary);
-  color: var(--color-info);
+  color: var(--color-primary-text);
   background: var(--color-surface-lowest);
   border-radius: 6px 6px 0 0;
 }
@@ -855,7 +855,7 @@ tfoot td {
   align-items: center;
   justify-content: space-between;
   font-weight: 700;
-  color: var(--color-info);
+  color: var(--color-primary-text);
 }
 
 .budget-sticky-bar {
@@ -1091,7 +1091,7 @@ tfoot td {
   font-family: inherit;
   font-size: 0.88rem;
   background: var(--color-surface);
-  color: var(--color-info);
+  color: var(--color-primary-text);
 }
 
 .form-field input:disabled {
@@ -1489,7 +1489,7 @@ tfoot td {
 .session-dialog-title {
   margin: 0 0 var(--space-3);
   font-size: var(--text-xl);
-  color: var(--color-info);
+  color: var(--color-primary-text);
 }
 
 .session-dialog-text {
@@ -1592,7 +1592,7 @@ tfoot td {
 
 .source-metric-val {
   font-size: var(--text-xl);
-  color: var(--color-info);
+  color: var(--color-primary-text);
   font-variant-numeric: tabular-nums slashed-zero;
 }
 
@@ -1675,7 +1675,7 @@ tfoot td {
 
 .statement-section h4 {
   margin: 0 0 var(--space-2);
-  color: var(--color-info);
+  color: var(--color-primary-text);
 }
 
 .statement-empty {
@@ -1814,7 +1814,7 @@ h1, h2, h3, h4 {
 
 .nav-btn:hover {
   background: var(--color-surface-container);
-  color: var(--color-info);
+  color: var(--color-primary-text);
 }
 
 .nav-btn.active {
@@ -1993,7 +1993,7 @@ h1, h2, h3, h4 {
   margin-inline-start: auto;
   border: 0;
   background: transparent;
-  color: var(--color-info);
+  color: var(--color-primary-text);
   font-family: inherit;
   font-size: 0.75rem;
   font-weight: 600;
@@ -2285,7 +2285,7 @@ h1, h2, h3, h4 {
 .exec-task-action {
   border: 0;
   background: transparent;
-  color: var(--color-info);
+  color: var(--color-primary-text);
   font-family: inherit;
   font-size: 0.78rem;
   font-weight: 700;
@@ -2330,7 +2330,7 @@ h1, h2, h3, h4 {
 .statement-loading-hint {
   margin-inline-start: auto;
   font-size: 0.78rem;
-  color: var(--color-info);
+  color: var(--color-primary-text);
   font-weight: 600;
 }
 
@@ -2360,7 +2360,7 @@ h1, h2, h3, h4 {
   display: block;
   width: 112px;
   height: 1.5px;
-  background: linear-gradient(90deg, transparent, var(--color-info), transparent);
+  background: linear-gradient(90deg, transparent, var(--color-primary-text), transparent);
   margin: 8px auto 0;
 }
 
@@ -2441,7 +2441,7 @@ h1, h2, h3, h4 {
   color: var(--color-on-surface);
   background: var(--color-surface-container);
   border: 1px solid var(--color-outline);
-  border-inline-start: 3px solid var(--color-info);
+  border-inline-start: 3px solid var(--color-primary-text);
   padding: 3px 10px;
   border-radius: 5px;
   margin-bottom: 6px;
@@ -2557,7 +2557,7 @@ h1, h2, h3, h4 {
   padding: 2px 11px;
   border-radius: 999px;
   background: var(--color-primary-container);
-  color: var(--color-info);
+  color: var(--color-primary-text);
   border: 1px solid var(--color-outline);
   font-weight: 700;
   font-size: 0.85rem;
@@ -2601,7 +2601,7 @@ h1, h2, h3, h4 {
   border-radius: var(--radius-md);
   background: var(--color-surface-low);
   border: 1px solid var(--color-outline);
-  border-inline-start: 4px solid var(--color-info);
+  border-inline-start: 4px solid var(--color-primary-text);
 }
 
 .stmt-pb-new-cap-banner {
@@ -2647,7 +2647,7 @@ h1, h2, h3, h4 {
 .stmt-pb-zakat-amount {
   font-size: 1.05rem;
   font-weight: 700;
-  color: var(--color-info);
+  color: var(--color-primary-text);
   font-variant-numeric: tabular-nums slashed-zero;
   white-space: nowrap;
 }
@@ -2690,7 +2690,7 @@ h1, h2, h3, h4 {
 }
 
 .statement-remaining-chip strong {
-  color: var(--color-info);
+  color: var(--color-primary-text);
   font-variant-numeric: tabular-nums slashed-zero;
 }
 
@@ -2870,7 +2870,7 @@ h1, h2, h3, h4 {
 .wiz-pill.is-current {
   border-color: var(--color-primary);
   background: var(--color-primary-container);
-  color: var(--color-info);
+  color: var(--color-primary-text);
   font-weight: 600;
 }
 
@@ -3071,7 +3071,7 @@ h1, h2, h3, h4 {
 }
 
 .tab-btn.active {
-  color: var(--color-info);
+  color: var(--color-primary-text);
   border-bottom-color: var(--color-primary);
   font-weight: 700;
 }
@@ -3084,7 +3084,7 @@ h1, h2, h3, h4 {
 
 .stepper-item.current {
   background: var(--color-primary-container);
-  color: var(--color-info);
+  color: var(--color-primary-text);
   border-color: var(--color-primary);
   font-weight: 700;
 }
@@ -3306,7 +3306,7 @@ h1, h2, h3, h4 {
 .org-node-amount {
   font-size: 0.92rem;
   font-weight: 700;
-  color: var(--color-info);
+  color: var(--color-primary-text);
   font-variant-numeric: tabular-nums slashed-zero;
 }
 
@@ -3442,7 +3442,7 @@ h1, h2, h3, h4 {
 }
 
 .sidebar-group-toggle.has-active {
-  color: var(--color-info);
+  color: var(--color-primary-text);
 }
 
 .sidebar-group-toggle .sidebar-group-title {
@@ -3839,7 +3839,7 @@ h1, h2, h3, h4 {
   font-family: inherit;
   font-size: inherit;
   font-weight: 700;
-  color: var(--color-info);
+  color: var(--color-primary-text);
   cursor: pointer;
   text-align: start;
   text-decoration: underline;
@@ -3989,7 +3989,7 @@ h1, h2, h3, h4 {
 .topbar-pwd-btn:hover,
 .topbar-pwd-btn:focus-visible {
   background: var(--color-surface-elevated);
-  color: var(--color-info);
+  color: var(--color-primary-text);
   border-color: var(--color-primary);
 }
 
@@ -4263,7 +4263,7 @@ h1, h2, h3, h4 {
 }
 
 .notif-popover-title {
-  color: var(--color-info);
+  color: var(--color-primary-text);
   font-size: 0.86rem;
   font-weight: 700;
 }
@@ -4275,7 +4275,7 @@ h1, h2, h3, h4 {
 }
 
 .notif-item-title {
-  color: var(--color-info);
+  color: var(--color-primary-text);
   font-size: 0.84rem;
   font-weight: 700;
 }
@@ -4294,5 +4294,198 @@ h1, h2, h3, h4 {
 @media (max-width: 640px) {
   .login-shell {
     padding: var(--space-5) var(--space-4);
+  }
+}
+
+/* ============================================================================
+   Step 3 — S02 Dashboard Polish (Zero inner table scroll, aligned axes, unified tasks)
+   ============================================================================ */
+.exec-panel-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--color-on-surface);
+}
+
+.exec-alerts-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.exec-alert-item {
+  margin-bottom: 0;
+}
+
+.exec-tasks-head-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-on-surface);
+}
+
+.exec-tasks-head-hint {
+  font-size: 0.78rem;
+  color: var(--color-on-surface-variant);
+}
+
+.exec-tasks-unified-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-2);
+}
+
+.exec-task-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  text-align: start;
+  padding: 0.6rem 0.85rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-outline-variant);
+  background: var(--color-surface-lowest);
+  color: var(--color-on-surface);
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform var(--motion-fast), opacity var(--motion-fast);
+}
+
+.exec-task-btn:hover {
+  border-color: var(--color-primary-text);
+  background: var(--color-surface-low);
+}
+
+.exec-task-btn:active {
+  transform: translateY(1px);
+}
+
+.exec-task-btn-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.exec-task-btn-body strong {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--color-on-surface);
+}
+
+.exec-task-btn-body span {
+  font-size: 0.76rem;
+  color: var(--color-on-surface-variant);
+}
+
+.exec-task-btn-cta {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--color-primary-text);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* KPI Card aligned vertical rhythm */
+.exec-kpi-card {
+  height: 100%;
+}
+
+.exec-kpi-foot {
+  margin-top: auto;
+}
+
+/* Subsidiaries Performance Table — zero horizontal scroll on 1440px & 768px */
+.exec-grid-2-1 {
+  grid-template-columns: minmax(0, 1.9fr) minmax(300px, 1fr);
+}
+
+.exec-panel-flush {
+  min-width: 0;
+}
+
+.main-content .exec-perf-panel .data-table {
+  min-width: 0;
+  width: 100%;
+}
+
+.main-content .exec-perf-panel .data-table thead th,
+.main-content .exec-perf-panel .data-table tbody td {
+  padding: 0.65rem 0.55rem;
+}
+
+.main-content .exec-perf-panel .data-table thead th:first-child,
+.main-content .exec-perf-panel .data-table tbody td:first-child {
+  position: static;
+  box-shadow: none;
+  background: transparent;
+  min-width: 148px;
+}
+
+.main-content .exec-perf-panel .data-table thead th:first-child {
+  background: var(--color-surface-container);
+}
+
+.main-content .exec-perf-panel .data-table tbody tr:hover td:first-child {
+  background: var(--color-surface-low);
+}
+
+.main-content .exec-perf-panel .exec-num {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.exec-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.exec-balance-banner {
+  margin-top: var(--space-3);
+}
+
+.exec-pill.is-info {
+  background: var(--color-info-container);
+  color: var(--color-on-info-container);
+}
+
+.org-map-toggle-row {
+  justify-content: flex-start;
+}
+
+.org-children-grid {
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+}
+
+@media (max-width: 1024px) {
+  .exec-grid-2-1 {
+    grid-template-columns: 1fr;
+  }
+
+  .exec-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .exec-tasks-unified-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .exec-task-btn {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .exec-task-btn-cta {
+    margin-inline-start: auto;
+  }
+
+  .main-content .exec-perf-panel .exec-num {
+    direction: rtl;
+    text-align: start;
   }
 }

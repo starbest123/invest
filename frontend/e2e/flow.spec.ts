@@ -16,7 +16,7 @@ test("Full financial flow: budget -> approval -> distribution -> entitlement (RT
   let distributionApproveCalls = 0;
 
   await page.route("**/api/**", async (route) => {
-    const url = route.request().url();
+    const url = new URL(route.request().url()).pathname;
     const method = route.request().method();
 
     if (url.endsWith("/api/auth/login/") && method === "POST") {
@@ -252,6 +252,37 @@ test("Full financial flow: budget -> approval -> distribution -> entitlement (RT
       });
     }
 
+    if (url.endsWith("/api/distributions/preview/") && method === "POST") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          budget_id: 101,
+          subsidiary_name: "فرعية التوزيع",
+          fiscal_year: "2026",
+          result_before_grants: "150000.00",
+          grants_total: "0.00",
+          net_result: "150000.00",
+          lines: [
+            {
+              id: 1,
+              participation_id: 1,
+              participant_name: "أمين شريك الجهد والمال",
+              component: "effort",
+              share_amount: "97500.00",
+            },
+            {
+              id: 2,
+              participation_id: 1,
+              participant_name: "أمين شريك الجهد والمال",
+              component: "money",
+              share_amount: "52500.00",
+            },
+          ],
+        }),
+      });
+    }
+
     if (url.endsWith("/api/distributions/approve/") && method === "POST") {
       distributionApproveCalls += 1;
       distributionApproved = true;
@@ -346,14 +377,14 @@ test("Full financial flow: budget -> approval -> distribution -> entitlement (RT
   await page.getByLabel("كلمة المرور", { exact: true }).fill("123456");
   await page.getByRole("button", { name: "دخول إلى النظام" }).click();
 
-  await expect(page.getByRole("heading", { name: "لوحة المتابعة" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "الرئيسية والمهام" })).toBeVisible();
 
-  // Verify no English words appear in visible body text
+  // Verify no English words appear in visible body text (exempting known brand name KDS)
   const visibleBodyText = await page.locator("body").innerText();
-  expect(visibleBodyText).not.toMatch(/[A-Za-z]{3,}/);
+  expect(visibleBodyText.replace(/\b(?:GROUP\s+KDS|KDS)\b/g, "")).not.toMatch(/[A-Za-z]{3,}/);
 
   // 2. Navigate to Budgets (S06) -> Create/open budget (S07)
-  await page.getByRole("button", { name: "الميزانيات" }).click();
+  await page.getByRole("button", { name: "الدورة السنوية" }).click();
   await page.getByRole("button", { name: "ميزانية جديدة" }).click();
 
   // Derived item 'تهيئة المحلات' is locked (disabled), manual item 'الحساب الجاري البنكي' is editable
@@ -370,11 +401,13 @@ test("Full financial flow: budget -> approval -> distribution -> entitlement (RT
   await page.getByRole("button", { name: "تقديم للاعتماد" }).click();
   await expect(page.getByText("شاشة مطابقة الميزانية")).toBeVisible();
   await page.getByRole("button", { name: "اعتماد الميزانية" }).click();
+  await page.getByRole("button", { name: "تأكيد الاعتماد النهائي" }).click();
   await expect(page.getByText("تم اعتماد الميزانية والنتيجة الختامية بنجاح.")).toBeVisible();
 
-  // 4. Navigate to Results & Distributions (S09) -> Approve distribution
-  await page.getByRole("button", { name: "الأرباح والاستحقاقات" }).click();
-  await page.getByRole("button", { name: "اعتماد توزيع فرعية التوزيع (2026)" }).click();
+  // 4. Navigate to Results & Distributions (S09) -> Preview & Approve distribution
+  await page.getByRole("button", { name: "2. التوزيعات" }).click();
+  await page.getByRole("button", { name: "معاينة واعتماد توزيع فرعية التوزيع (2026)" }).click();
+  await page.getByRole("button", { name: "تأكيد واعتماد التوزيع" }).click();
   await expect(page.getByText("أمين شريك الجهد والمال").first()).toBeVisible();
   await expect(page.getByText("97,500.00 د.ج")).toBeVisible();
   await expect(page.getByText("52,500.00 د.ج")).toBeVisible();
@@ -382,13 +415,13 @@ test("Full financial flow: budget -> approval -> distribution -> entitlement (RT
   expect(distributionApproveCalls).toBe(1);
 
   // 5. Navigate to Entitlements & Payments (S10) -> Verify created entitlement
-  await page.getByRole("button", { name: "ب. الاستحقاقات والمدفوعات" }).click();
+  await page.getByRole("button", { name: "3. الاستحقاقات والمدفوعات" }).click();
   await expect(page.getByText("استحقاق عادي")).toBeVisible();
   await expect(page.getByRole("cell", { name: "150,000.00 د.ج" }).first()).toBeVisible();
   await expect(page.getByText("متبقي 248 يوماً")).toHaveCount(1);
   await expect(page.getByText("انتهت المهلة")).toHaveCount(0);
 
-  // Final check: zero English words visible on screen
+  // Final check: zero English words visible on screen (exempting known brand name KDS)
   const finalBodyText = await page.locator("body").innerText();
-  expect(finalBodyText).not.toMatch(/[A-Za-z]{3,}/);
+  expect(finalBodyText.replace(/\b(?:GROUP\s+KDS|KDS)\b/g, "")).not.toMatch(/[A-Za-z]{3,}/);
 });
