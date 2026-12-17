@@ -1,4 +1,5 @@
 import React from "react";
+import { StatusIcon } from "./ui";
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -21,7 +22,10 @@ export class ErrorBoundary extends React.Component<
     if (this.state.hasError) {
       return (
         <div className="panel screen-error-panel" role="alert">
-          <h3>تعذر عرض هذه الشاشة</h3>
+          <div className="screen-error-head">
+            <StatusIcon tone="error" size={20} />
+            <h3>تعذر عرض هذه الشاشة</h3>
+          </div>
           <p className="page-subtitle">
             حدث خطأ غير متوقع أثناء عرض بيانات الشاشة. يمكنك إعادة المحاولة أو الانتقال إلى شاشة أخرى.
           </p>

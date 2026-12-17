@@ -1,4 +1,5 @@
 import React, { useEffect } from "react";
+import { StatusIcon } from "./AlertIcon";
 
 export interface ToastProps {
   message: string;
@@ -26,6 +27,9 @@ export const Toast: React.FC<ToastProps> = ({
       className={`ui-toast ui-toast-${tone}`}
       role={tone === "error" ? "alert" : "status"}
     >
+      <span className="ui-toast-icon">
+        <StatusIcon tone={tone} size={18} />
+      </span>
       <span className="ui-toast-msg">{message}</span>
       <button
         type="button"

@@ -1,5 +1,6 @@
 import React from "react";
 import { ScreenKey } from "../../types";
+import { LtrBdi } from "../ui";
 
 export interface NotificationsPopoverProps {
   showNotifPanel: boolean;
@@ -49,17 +50,9 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
       role="dialog"
       aria-label="معاملات بانتظار الاعتماد"
     >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          borderBottom: "1px solid var(--color-outline-variant)",
-          paddingBottom: "0.45rem",
-        }}
-      >
-        <strong style={{ color: "var(--color-primary)", fontSize: "0.86rem" }}>
-          معاملات بانتظار الاعتماد ({pendingCount})
+      <div className="notif-popover-head">
+        <strong className="notif-popover-title">
+          معاملات بانتظار الاعتماد (<LtrBdi>{pendingCount}</LtrBdi>)
         </strong>
         <button
           type="button"
@@ -70,13 +63,7 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
         </button>
       </div>
       {pendingApprovals.length === 0 ? (
-        <div
-          style={{
-            fontSize: "0.82rem",
-            color: "var(--color-on-surface-variant)",
-            padding: "0.5rem 0",
-          }}
-        >
+        <div className="notif-popover-empty">
           لا توجد معاملات معلقة بانتظار الاعتماد حالياً.
         </div>
       ) : (
@@ -94,12 +81,8 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
               }
             }}
           >
-            <strong style={{ color: "var(--color-primary)", fontSize: "0.84rem" }}>
-              {item.title}
-            </strong>
-            <span style={{ color: "var(--color-on-surface-variant)", fontSize: "0.76rem" }}>
-              {item.subtitle}
-            </span>
+            <strong className="notif-item-title">{item.title}</strong>
+            <span className="notif-item-subtitle">{item.subtitle}</span>
           </button>
         ))
       )}

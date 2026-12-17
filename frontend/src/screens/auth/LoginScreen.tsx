@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { FieldError } from "../../components/SharedComponents";
+import { LtrBdi, StatusIcon } from "../../components/ui";
 import { SubmitGuard } from "../../hooks/useSubmitGuard";
 
 export interface LoginScreenProps {
@@ -38,92 +39,95 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const isBusy = guard.isBusy("login");
 
   return (
-    <div
-      className="main-content"
-      dir="rtl"
-      style={{ maxWidth: "460px", margin: "4.5rem auto" }}
-    >
-      <div
-        className="parent-hero-card"
-        style={{ marginBottom: "1rem", justifyContent: "center", textAlign: "center" }}
-      >
-        <div>
-          <h3>النظام المالي المجمّع — مجموعة الشركات</h3>
-          <div style={{ fontSize: "0.84rem", color: "#d6e3ff", marginTop: "0.25rem" }}>
+    <main className="main-content login-shell" dir="rtl">
+      <div className="login-container">
+        <header className="login-hero">
+          <div className="login-hero-brand">
+            <LtrBdi>GROUP KDS</LtrBdi>
+          </div>
+          <h1 className="login-hero-title">النظام المالي المجمّع — مجموعة الشركات</h1>
+          <p className="login-hero-subtitle">
             إدارة الشركة الأم الحاضنة لرأس المال والشركات الفرعية والميزانيات والزكاة
-          </div>
-        </div>
-      </div>
-      <div className="panel">
-        <h2>تسجيل الدخول — نظام مجموعة الشركات</h2>
-        {errorMsg && (
-          <div className="alert-error" role="alert">
-            {errorMsg}
-          </div>
-        )}
-        <form onSubmit={submit} noValidate>
-          <div className="form-field" style={{ marginBottom: "1rem" }}>
-            <label htmlFor="login-username">اسم المستخدم</label>
-            <input
-              id="login-username"
-              type="text"
-              dir="ltr"
-              autoComplete="username"
-              value={usernameInput}
-              onChange={(e) => {
-                setUsernameInput(e.target.value);
-                if (errors.username) setErrors((prev) => ({ ...prev, username: "" }));
-              }}
-              required
-              aria-invalid={errors.username ? true : undefined}
-              aria-describedby={errors.username ? "login-username-error" : undefined}
-              className={errors.username ? "input-invalid" : undefined}
-            />
-            {errors.username && (
-              <FieldError id="login-username-error">{errors.username}</FieldError>
-            )}
-          </div>
-          <div className="form-field" style={{ marginBottom: "1.25rem" }}>
-            <label htmlFor="login-password">كلمة المرور</label>
-            <div className="password-input-wrap">
+          </p>
+        </header>
+
+        <section className="panel login-card" aria-labelledby="login-card-heading">
+          <h2 id="login-card-heading" className="login-card-title">
+            تسجيل الدخول — نظام مجموعة الشركات
+          </h2>
+          {errorMsg && (
+            <div className="alert-error alert-with-icon" role="alert">
+              <StatusIcon tone="error" />
+              <div className="alert-with-icon-body">{errorMsg}</div>
+            </div>
+          )}
+          <form onSubmit={submit} noValidate>
+            <div className="form-field login-field">
+              <label htmlFor="login-username">اسم المستخدم</label>
               <input
-                id="login-password"
-                type={showPassword ? "text" : "password"}
-                autoComplete="current-password"
-                value={passwordInput}
+                id="login-username"
+                name="username"
+                type="text"
+                dir="ltr"
+                spellCheck={false}
+                autoComplete="username"
+                value={usernameInput}
                 onChange={(e) => {
-                  setPasswordInput(e.target.value);
-                  if (errors.password) setErrors((prev) => ({ ...prev, password: "" }));
+                  setUsernameInput(e.target.value);
+                  if (errors.username) setErrors((prev) => ({ ...prev, username: "" }));
                 }}
                 required
-                aria-invalid={errors.password ? true : undefined}
-                aria-describedby={errors.password ? "login-password-error" : undefined}
-                className={errors.password ? "input-invalid" : undefined}
+                aria-invalid={errors.username ? true : undefined}
+                aria-describedby={errors.username ? "login-username-error" : undefined}
+                className={errors.username ? "input-invalid" : undefined}
               />
-              <button
-                type="button"
-                className="password-toggle-btn"
-                onClick={() => setShowPassword((v) => !v)}
-                aria-label={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
-              >
-                {showPassword ? "إخفاء" : "إظهار"}
-              </button>
+              {errors.username && (
+                <FieldError id="login-username-error">{errors.username}</FieldError>
+              )}
             </div>
-            {errors.password && (
-              <FieldError id="login-password-error">{errors.password}</FieldError>
-            )}
-          </div>
-          <button
-            type="submit"
-            className="btn"
-            style={{ width: "100%" }}
-            disabled={isBusy}
-            aria-busy={isBusy || undefined}
-          >
-            {isBusy ? "جارٍ تسجيل الدخول…" : "دخول إلى النظام"}
-          </button>
-        </form>
+            <div className="form-field login-field-last">
+              <label htmlFor="login-password">كلمة المرور</label>
+              <div className="password-input-wrap">
+                <input
+                  id="login-password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  spellCheck={false}
+                  autoComplete="current-password"
+                  value={passwordInput}
+                  onChange={(e) => {
+                    setPasswordInput(e.target.value);
+                    if (errors.password) setErrors((prev) => ({ ...prev, password: "" }));
+                  }}
+                  required
+                  aria-invalid={errors.password ? true : undefined}
+                  aria-describedby={errors.password ? "login-password-error" : undefined}
+                  className={errors.password ? "input-invalid" : undefined}
+                />
+                <button
+                  type="button"
+                  className="password-toggle-btn"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
+                >
+                  {showPassword ? "إخفاء" : "إظهار"}
+                </button>
+              </div>
+              {errors.password && (
+                <FieldError id="login-password-error">{errors.password}</FieldError>
+              )}
+            </div>
+            <button
+              type="submit"
+              className="btn login-submit-btn"
+              disabled={isBusy}
+              aria-busy={isBusy || undefined}
+            >
+              {isBusy ? "جارٍ تسجيل الدخول…" : "دخول إلى النظام"}
+            </button>
+          </form>
+        </section>
       </div>
-    </div>
+    </main>
   );
 };

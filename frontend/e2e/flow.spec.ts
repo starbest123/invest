@@ -343,7 +343,7 @@ test("Full financial flow: budget -> approval -> distribution -> entitlement (RT
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   await page.getByLabel("اسم المستخدم").fill("مدير_المجموعة");
-  await page.getByLabel("كلمة المرور").fill("123456");
+  await page.getByLabel("كلمة المرور", { exact: true }).fill("123456");
   await page.getByRole("button", { name: "دخول إلى النظام" }).click();
 
   await expect(page.getByRole("heading", { name: "لوحة المتابعة" })).toBeVisible();

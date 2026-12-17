@@ -4,7 +4,8 @@
  */
 import React, { useId, useState } from "react";
 
-import { formatDate, formatDzd, formatFractionPercent, formatNumber } from "../utils/format";
+import { formatDate, formatFractionPercent, formatNumber } from "../utils/format";
+import { Amount, StatusIcon } from "./ui";
 
 // One implementation lives in utils/format.ts; these exports keep the existing
 // call sites (and their tests) on the same formatter.
@@ -42,7 +43,8 @@ export const FieldError: React.FC<{ id: string; children: React.ReactNode }> = (
   children,
 }) => (
   <span className="field-error" id={id} role="alert">
-    {children}
+    <StatusIcon tone="error" size={14} />
+    <span>{children}</span>
   </span>
 );
 
@@ -144,9 +146,12 @@ export const PercentInput: React.FC<PercentInputProps> = ({
 };
 
 export const ImpactSummary: React.FC<{ summaryText: string }> = ({ summaryText }) => (
-  <div className="alert-info" role="status">
-    <strong>ملخص الأثر قبل التأكيد: </strong>
-    <span>{summaryText}</span>
+  <div className="alert-info alert-with-icon" role="status">
+    <StatusIcon tone="info" size={18} />
+    <div className="alert-with-icon-body">
+      <strong>ملخص الأثر قبل التأكيد: </strong>
+      <span>{summaryText}</span>
+    </div>
   </div>
 );
 
@@ -159,20 +164,28 @@ export const BalanceCheck: React.FC<{
     unallocatedTotal !== undefined ? unallocatedTotal : Math.max(0, poolTotal - allocatedTotal);
   const isBalanced = Math.abs(poolTotal - (allocatedTotal + unalloc)) < 0.005 && unalloc >= -0.005;
   return (
-    <div className={isBalanced ? "alert-info" : "alert-error"}>
-      <div>
-        <strong>فحص توازن رأس المال: </strong>
-        <span>
-          إجمالي رأس المال في الشركة الأم: {formatDzd(poolTotal)} | المخصّص للفرعيات:{" "}
-          {formatDzd(allocatedTotal)} | الرصيد غير المخصّص (صندوق الأم): {formatDzd(unalloc)}
-        </span>
-      </div>
-      <div>
-        {isBalanced
-          ? unalloc > 0.005
-            ? `التوازن متحقق (رأس مال المستثمرين = المخصص للفرعيات + ${formatDzd(unalloc)} في صندوق الشركة الأم بانتظار التخصيص)`
-            : "التوازن متحقق (مجموع التخصيصات يساوي رأس المال المجمّع تماماً 100%)"
-          : "تحذير: معادلة توازن رأس المال غير متحققة — العملية مرفوضة"}
+    <div className={`${isBalanced ? "alert-info" : "alert-error"} alert-with-icon`} role={isBalanced ? "status" : "alert"}>
+      <StatusIcon tone={isBalanced ? "info" : "error"} size={18} />
+      <div className="alert-with-icon-body">
+        <div>
+          <strong>فحص توازن رأس المال: </strong>
+          <span>
+            إجمالي رأس المال في الشركة الأم: <Amount value={poolTotal} /> | المخصّص للفرعيات:{" "}
+            <Amount value={allocatedTotal} /> | الرصيد غير المخصّص (صندوق الأم):{" "}
+            <Amount value={unalloc} />
+          </span>
+        </div>
+        <div>
+          {isBalanced
+            ? unalloc > 0.005
+              ? (
+                <>
+                  التوازن متحقق (رأس مال المستثمرين = المخصص للفرعيات + <Amount value={unalloc} /> في صندوق الشركة الأم بانتظار التخصيص)
+                </>
+              )
+              : "التوازن متحقق (مجموع التخصيصات يساوي رأس المال المجمّع تماماً 100%)"
+            : "تحذير: معادلة توازن رأس المال غير متحققة — العملية مرفوضة"}
+        </div>
       </div>
     </div>
   );

@@ -33,6 +33,7 @@ import { FiltersProvider } from "./context/FiltersContext";
 import { SessionExpiryDialog } from "./components/SessionExpiryDialog";
 import { ChangePasswordModal } from "./components/ChangePasswordModal";
 import { Toast } from "./components/ui/Toast";
+import { StatusIcon } from "./components/ui/AlertIcon";
 import { Sidebar } from "./components/layout/Sidebar";
 import { TopBar } from "./components/layout/TopBar";
 import { buildHashForRoute, parseHashRoute } from "./utils/hashRouter";
@@ -198,6 +199,44 @@ export const App: React.FC<{
   );
   const [pnlTab, setPnlTab] = useState<"all" | "profit" | "loss">("all");
   const [interCompanyTab, setInterCompanyTab] = useState<"loans" | "reallocate">("loans");
+
+  // Per-screen Arabic document.title (UI polish — does not touch routing or session)
+  useEffect(() => {
+    const BRAND = "GROUP KDS";
+    if (!user) {
+      document.title = `تسجيل الدخول — ${BRAND}`;
+      return;
+    }
+    const titles: Record<ScreenKey, string> = {
+      S02: "لوحة المتابعة والمهام",
+      S03: "الشركات والهيكل",
+      S04: "المشاركون ونسب الجهد",
+      S05: "رأس المال والحركات الرأسمالية",
+      S06: selectedBudget ? "تفصيل ومطابقة الميزانية" : "الميزانيات الختامية",
+      S09: profitsSectionTab === "entitlements" ? "الاستحقاقات والمدفوعات" : "النتائج والتوزيعات",
+      S10: profitsSectionTab === "distributions" ? "النتائج والتوزيعات" : "الاستحقاقات والمدفوعات",
+      S11: "السلف بين الشركات",
+      S12: "الأصول والاهتلاكات",
+      S13: "وحدة الزكاة",
+      S14: reportsHubTab === "statement" ? "كشف حساب الشريك" : "التقارير والتصدير",
+      S15: "سجل التدقيق",
+      S16:
+        adminSectionTab === "users"
+          ? "حسابات شركاء الجهد"
+          : adminSectionTab === "years"
+            ? "السنوات التجارية"
+            : adminSectionTab === "import"
+              ? "الاستيراد والترحيل"
+              : "الإعدادات وإصدارات القواعد",
+      S17:
+        adminSectionTab === "users"
+          ? "حسابات شركاء الجهد"
+          : adminSectionTab === "settings"
+            ? "الإعدادات وإصدارات القواعد"
+            : "الاستيراد والترحيل",
+    };
+    document.title = `${titles[screen] ?? "النظام المالي المجمّع"} — ${BRAND}`;
+  }, [user, screen, selectedBudget, profitsSectionTab, reportsHubTab, adminSectionTab]);
 
   // Form states — S03 Companies & Company Split
   const [compName, setCompName] = useState<string>("");
@@ -1127,6 +1166,9 @@ export const App: React.FC<{
       }}
     >
     <div className="app-shell" dir="rtl">
+      <a className="skip-link" href="#main-content">
+        تخطي إلى المحتوى الرئيسي
+      </a>
       {mobileMenuOpen && (
         <div
           className="sidebar-backdrop mobile-open"
@@ -1134,7 +1176,7 @@ export const App: React.FC<{
           aria-hidden="true"
         />
       )}
-      {/* Right Fixed Institutional Navy Sidebar (#1A365D) */}
+      {/* Inline-start sticky navigation sidebar */}
       <Sidebar
         mobileMenuOpen={mobileMenuOpen}
         setMobileMenuOpen={setMobileMenuOpen}
@@ -1227,10 +1269,11 @@ export const App: React.FC<{
           />
         )}
 
-        <main className="main-content">
+        <main id="main-content" className="main-content">
           {errorMsg && (
-            <div className="alert-error" role="alert">
-              {errorMsg}
+            <div className="alert-error alert-with-icon" role="alert">
+              <StatusIcon tone="error" />
+              <div className="alert-with-icon-body">{errorMsg}</div>
             </div>
           )}
           {successMsg && (
@@ -1243,8 +1286,11 @@ export const App: React.FC<{
 
           {globalSubId !== "all" && (screen === "S03" || screen === "S04" || screen === "S15" || screen === "S16" || screen === "S17") && (
             <div className="global-scope-note" role="note">
-              <span>
-                نطاق العرض: هذه الشاشة تعرض بيانات المجموعة بالكامل بغض النظر عن فلتر الشركة المختار في الشريط العلوي.
+              <span className="alert-with-icon">
+                <StatusIcon tone="info" size={16} />
+                <span>
+                  نطاق العرض: هذه الشاشة تعرض بيانات المجموعة بالكامل بغض النظر عن فلتر الشركة المختار في الشريط العلوي.
+                </span>
               </span>
               <button
                 type="button"

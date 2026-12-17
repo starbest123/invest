@@ -1,5 +1,6 @@
 import React from "react";
 import { AuthUser } from "../../api";
+import { LtrBdi } from "../ui";
 import { FiltersPanel } from "./FiltersPanel";
 import {
   applyTheme,
@@ -89,7 +90,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           >
             <span className="filters-btn-label">الفلاتر</span>
             {selectedFy?.label && (
-              <span className="filters-fy-compact">{selectedFy.label}</span>
+              <span className="filters-fy-compact">
+                <LtrBdi>{selectedFy.label}</LtrBdi>
+              </span>
             )}
             <span className="filters-btn-summary">{summary}</span>
             {!globalFyLabel && (
@@ -178,7 +181,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             </svg>
             <span className="notif-label">بانتظار الاعتماد</span>
             <span className={`notif-count-badge ${pendingCount > 0 ? "has-pending" : ""}`}>
-              {pendingCount}
+              <LtrBdi>{pendingCount}</LtrBdi>
             </span>
           </button>
         )}
@@ -190,15 +193,10 @@ export const TopBar: React.FC<TopBarProps> = ({
             {user.username.slice(0, 1)}
           </div>
           <div className="user-meta">
-            <div style={{ fontSize: "0.85rem", fontWeight: 700 }}>
-              {user.username}
+            <div className="topbar-user-name">
+              <LtrBdi>{user.username}</LtrBdi>
             </div>
-            <div
-              style={{
-                fontSize: "0.75rem",
-                color: "var(--color-on-surface-variant)",
-              }}
-            >
+            <div className="topbar-user-role">
               {isAdmin ? "مدير النظام" : "شريك جهد"}
             </div>
           </div>

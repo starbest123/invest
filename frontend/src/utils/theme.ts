@@ -29,6 +29,7 @@ export function applyTheme(pref: ThemePreference, _persist = false): void {
   if (typeof document !== "undefined") {
     const effective = resolveEffectiveTheme(pref);
     document.documentElement.dataset.theme = effective;
+    document.documentElement.style.colorScheme = effective;
   }
   themeListeners.forEach((listener) => listener(pref));
 }

@@ -1,4 +1,5 @@
 import React from "react";
+import { StatusIcon } from "../ui";
 
 export interface FiltersPanelProps {
   open: boolean;
@@ -109,10 +110,13 @@ export const FiltersPanel: React.FC<FiltersPanelProps> = ({
         </div>
 
         {!fiscalYearLabel && (
-          <div className="alert-info filters-warning" role="status">
-            {fiscalYears.length === 0
-              ? "لا توجد سنوات تجارية؛ لن يُنشأ شيء تلقائياً. أضف سنة من إدارة النظام."
-              : "السنة الحالية غير موجودة ضمن السنوات التجارية. اختر سنة يدوياً، ولن يُنشأ شيء تلقائياً."}
+          <div className="alert-info filters-warning alert-with-icon" role="status">
+            <StatusIcon tone="info" size={16} />
+            <div className="alert-with-icon-body">
+              {fiscalYears.length === 0
+                ? "لا توجد سنوات تجارية؛ لن يُنشأ شيء تلقائياً. أضف سنة من إدارة النظام."
+                : "السنة الحالية غير موجودة ضمن السنوات التجارية. اختر سنة يدوياً، ولن يُنشأ شيء تلقائياً."}
+            </div>
           </div>
         )}
 

@@ -1,7 +1,10 @@
 /**
- * Institutional Treasury Design Tokens ("دفتر الخزينة المؤسسي") — Light & Dark Modes.
+ * Institutional Treasury Design Tokens ("أزرق مصرفي" — Banking Blue) — Light & Dark Modes.
  * WCAG 2.2 AA verified contrast ratios across every foreground/background pair:
  * - Primary text >= 15:1 | Secondary text >= 6.8:1
+ * - Button backgrounds (--color-primary / --color-on-primary) >= 5.17:1 (Dark) / 6.70:1 (Light)
+ * - Accent links/headings/focus (--color-info) >= 5.04:1 across ALL Dark & Light surfaces
+ * - Disabled text (--color-disabled-fg on --color-surface-container) >= 5.71:1 (Dark) / 6.92:1 (Light)
  * - Semantic badges (Success / Warning / Danger) >= 7.1:1
  * - Control borders >= 3.0:1 (WCAG 1.4.11 Non-Text Contrast)
  */
@@ -12,8 +15,13 @@
   --ink-700: #f4f6fa;
   --ink-500: #475569;
 
-  /* Brand Navy & Primary Action */
+  /* Brand Navy, Hero Banner & Primary Action */
   --color-brand-navy: #0f294a;
+  --color-brand-hero-bg: #0f294a;
+  --color-brand-hero-accent: #1d4ed8;
+  --color-on-brand-hero: #ffffff;
+  --color-on-brand-hero-muted: #dbeafe;
+
   --color-primary: #1d4ed8;
   --color-primary-hover: #1e40af;
   --color-on-primary: #ffffff;
@@ -33,12 +41,15 @@
   --color-surface-lowest: #ffffff;
   --color-surface-low: #f8fafc;
   --color-surface-container: #f1f5f9;
+  --color-surface-elevated: #e2e8f0;
   --color-derived-surface: #f8fafc;
   --color-neutral-ref: #475569;
+  --color-backdrop: rgba(15, 23, 42, 0.48);
 
   --color-on-surface: #0f172a;
   --color-on-surface-variant: #475569;
   --color-faint: #64748b;
+  --color-disabled-fg: #475569;
   --color-outline: #e2e8f0;
   --color-outline-variant: #e2e8f0;
   --color-outline-control: #94a3b8;
@@ -56,20 +67,28 @@
   --color-warning-border: #d97706;
 
   --color-error: #dc2626;
+  --color-error-hover: #b91c1c;
   --color-on-error: #ffffff;
   --color-error-container: #fee2e2;
   --color-on-error-container: #991b1b;
 
+  /* Accent Text / Links / Focus Ring — AA >= 6.12:1 on all light surfaces */
   --color-info: #1d4ed8;
   --color-info-container: #eff6ff;
   --color-on-info-container: #1e40af;
 
-  /* Chart & Split Semantic Tokens */
-  --chart-effort: #1d4ed8;
-  --chart-money: #0d9488;
+  /* Chart & Split Semantic Tokens (Banking Blue Palette) */
+  --color-chart-1: #1d4ed8;
+  --color-chart-2: #0f4c81;
+  --color-chart-3: #0284c7;
+  --color-chart-4: #0d9488;
+  --color-chart-5: #334155;
+  --color-chart-6: #64748b;
+  --chart-effort: var(--color-chart-1);
+  --chart-money: var(--color-chart-4);
   --chart-unallocated: #d97706;
 
-  /* Typography — IBM Plex Sans Arabic + tabular numerals */
+  /* Typography — IBM Plex Sans Arabic + tabular numerals & slashed-zero */
   --font-family-base: "IBM Plex Sans Arabic", "Noto Sans Arabic", "Cairo",
     "Tajawal", "Segoe UI", Tahoma, sans-serif;
   --font-family-heading: "IBM Plex Sans Arabic", "Cairo", "Noto Sans Arabic",
@@ -99,16 +118,20 @@
   --space-8: 1.5rem;
   --space-9: 2rem;
 
-  /* Layout & focus */
+  /* Layout, focus & motion */
   --topbar-height: 64px;
   --sidebar-width: 256px;
-  --focus-ring: 2px solid var(--color-primary);
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+  --focus-ring: var(--focus-ring-width) solid var(--color-info);
+  --motion-fast: 150ms cubic-bezier(0.2, 0, 0, 1);
 
   /* Radii and elevation */
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
   --radius-xl: 18px;
+  --radius-full: 9999px;
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.03);
   --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
   --shadow-lg: 0 18px 40px rgba(15, 23, 42, 0.14);
@@ -120,14 +143,20 @@
   --ink-700: #0b1220;
   --ink-500: #94a3b8;
 
+  /* Hero Banner & Primary Button Background (5.17:1 with #ffffff) */
   --color-brand-navy: #1e3a5f;
-  --color-primary: #3b82f6;
-  --color-primary-hover: #2563eb;
+  --color-brand-hero-bg: #0f294a;
+  --color-brand-hero-accent: #1e40af;
+  --color-on-brand-hero: #f8fafc;
+  --color-on-brand-hero-muted: #dbeafe;
+
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
   --color-on-primary: #ffffff;
   --color-primary-container: #172554;
   --color-on-primary-container: #bfdbfe;
 
-  --color-secondary: #3b82f6;
+  --color-secondary: #2563eb;
   --color-on-secondary: #ffffff;
   --color-secondary-container: #172554;
   --color-on-secondary-container: #bfdbfe;
@@ -139,12 +168,15 @@
   --color-surface-lowest: #111a2e;
   --color-surface-low: #172238;
   --color-surface-container: #1e293b;
+  --color-surface-elevated: #24324d;
   --color-derived-surface: #172238;
   --color-neutral-ref: #94a3b8;
+  --color-backdrop: rgba(2, 6, 23, 0.68);
 
   --color-on-surface: #f1f5f9;
   --color-on-surface-variant: #94a3b8;
   --color-faint: #94a3b8;
+  --color-disabled-fg: #94a3b8;
   --color-outline: #23314d;
   --color-outline-variant: #23314d;
   --color-outline-control: #475569;
@@ -161,16 +193,24 @@
   --color-warning-border: #f59e0b;
 
   --color-error: #ef4444;
+  --color-error-hover: #dc2626;
   --color-on-error: #ffffff;
   --color-error-container: #450a0a;
   --color-on-error-container: #fca5a5;
 
+  /* Accent Text / Links / Focus Ring — AA >= 5.04:1 on ALL dark surfaces */
   --color-info: #60a5fa;
   --color-info-container: #172554;
   --color-on-info-container: #bfdbfe;
 
-  --chart-effort: #60a5fa;
-  --chart-money: #2dd4bf;
+  --color-chart-1: #60a5fa;
+  --color-chart-2: #38bdf8;
+  --color-chart-3: #2dd4bf;
+  --color-chart-4: #818cf8;
+  --color-chart-5: #94a3b8;
+  --color-chart-6: #cbd5e1;
+  --chart-effort: var(--color-chart-1);
+  --chart-money: var(--color-chart-3);
   --chart-unallocated: #f59e0b;
 
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
@@ -180,5 +220,11 @@
 
 :focus-visible {
   outline: var(--focus-ring);
-  outline-offset: 2px;
+  outline-offset: var(--focus-ring-offset);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0.01ms;
+  }
 }

@@ -1,6 +1,18 @@
 import React from "react";
 import { AuthUser } from "../../api";
 import { ADMIN_FOOTER_ITEM, NAV_GROUPS, ScreenKey } from "../../types";
+import { LtrBdi } from "../ui";
+
+const renderGroupTitle = (title: string): React.ReactNode => {
+  const m = /^(\d+\.)\s+(.*)$/.exec(title);
+  if (!m) return title;
+  return (
+    <span className="sidebar-group-heading">
+      <LtrBdi>{m[1]}</LtrBdi>
+      <span>{m[2]}</span>
+    </span>
+  );
+};
 
 const renderNavIcon = (key: ScreenKey | "logout") => {
   const common = {
@@ -145,7 +157,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           K
         </div>
         <div>
-          <div className="sidebar-brand-title">مجموعة KDS</div>
+          <div className="sidebar-brand-title">
+            مجموعة <LtrBdi>KDS</LtrBdi>
+          </div>
           <div className="sidebar-brand-subtitle">النظام المالي المجمّع</div>
         </div>
         <button
@@ -174,7 +188,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 aria-expanded={isOpen}
                 onClick={() => toggleGroup(grp.groupTitle)}
               >
-                <span className="sidebar-group-title">{grp.groupTitle}</span>
+                <span className="sidebar-group-title">{renderGroupTitle(grp.groupTitle)}</span>
                 <svg
                   width="14"
                   height="14"

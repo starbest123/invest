@@ -23,8 +23,8 @@
 }
 
 .table-scroll:focus-visible {
-  outline: 2px solid var(--color-secondary);
-  outline-offset: 2px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
 }
 
 .data-table {
@@ -32,6 +32,10 @@
   min-width: 520px;
   border-collapse: collapse;
   font-size: var(--text-sm);
+}
+
+.data-table td {
+  font-variant-numeric: tabular-nums slashed-zero;
 }
 
 .data-table caption.visually-hidden {
@@ -46,7 +50,7 @@
 .data-table th:first-child,
 .data-table td:first-child {
   position: sticky;
-  right: 0;
+  inset-inline-start: 0;
   background: var(--color-surface-lowest);
   z-index: 1;
 }
@@ -77,8 +81,8 @@
   height: 14px;
   margin-inline-end: var(--space-2);
   border: 2px solid var(--color-outline-variant);
-  border-top-color: var(--color-secondary);
-  border-radius: 50%;
+  border-top-color: var(--color-info);
+  border-radius: var(--radius-full);
   animation: table-spin 700ms linear infinite;
   vertical-align: -2px;
 }
@@ -86,6 +90,13 @@
 @keyframes table-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .table-spinner {
+    animation: none;
+    border-style: dotted;
   }
 }
 
@@ -99,5 +110,18 @@
   .data-table td {
     padding: 0.4rem 0.5rem;
   }
-}
 
+  /* Reset sticky column inside stacked mobile-card tables so row 1 spans full card width */
+  .mobile-cards-panel .data-table th:first-child,
+  .mobile-cards-panel .data-table td:first-child,
+  .entitlements-cards-panel .data-table th:first-child,
+  .entitlements-cards-panel .data-table td:first-child,
+  .budget-col-box .data-table th:first-child,
+  .budget-col-box .data-table td:first-child {
+    position: static;
+    inset-inline-start: auto;
+    max-width: none;
+    box-shadow: none;
+    background: transparent;
+  }
+}
