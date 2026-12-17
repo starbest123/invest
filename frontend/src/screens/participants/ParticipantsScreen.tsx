@@ -257,6 +257,7 @@ export const ParticipantsScreen: React.FC<ParticipantsScreenProps> = ({
                   <label htmlFor="part-name">الاسم الكامل</label>
                   <input
                     id="part-name"
+                    maxLength={200}
                     placeholder="مثال: عبد الرحمن بن علي"
                     value={partName}
                     onChange={(e) => {
