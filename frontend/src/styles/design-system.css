@@ -147,15 +147,15 @@
   color: var(--color-on-error);
 }
 
-.btn.btn-danger-outline,
-.main-content .btn.btn-danger-outline {
+.btn.btn-danger-outline:not(:disabled),
+.main-content .btn.btn-danger-outline:not(:disabled) {
   background: var(--color-surface-lowest);
   border-color: var(--color-error);
   color: var(--color-error);
 }
 
-:root[data-theme="dark"] .btn.btn-danger-outline,
-:root[data-theme="dark"] .main-content .btn.btn-danger-outline {
+:root[data-theme="dark"] .btn.btn-danger-outline:not(:disabled),
+:root[data-theme="dark"] .main-content .btn.btn-danger-outline:not(:disabled) {
   background: var(--color-surface-lowest);
   border-color: var(--color-error);
   color: var(--color-on-error-container);

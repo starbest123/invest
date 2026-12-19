@@ -11,6 +11,8 @@ import { DateField } from "../../components/DateField";
 import { formatDate } from "../../utils/format";
 import { DataTable } from "../../components/DataTable";
 import { useDialogA11y } from "../../hooks/useDialogA11y";
+import { Amount, LtrBdi } from "../../components/ui/Bdi";
+import { StatusIcon } from "../../components/ui/AlertIcon";
 
 export interface EntitlementsScreenProps {
   guard: SubmitGuard;
@@ -48,23 +50,12 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
   guard,
   isAdmin,
   entitlements,
-  choiceEntId,
-  setChoiceEntId,
-  choiceWithdraw,
-  setChoiceWithdraw,
-  choiceReinvest,
-  setChoiceReinvest,
   clearMessages,
   token,
   setSuccessMsg,
   setEntitlements,
   setErrorMsg,
-  payAmount,
-  setPayAmount,
   payDate,
-  setPayDate,
-  payEntId,
-  setPayEntId,
   reversePaymentTarget,
   setReversePaymentTarget,
   reversePaymentReason,
@@ -130,6 +121,9 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
     (s, e) => s + Number(e.partner_debt || 0),
     0
   );
+  const hasNegativeOrDebt = visibleEntitlements.some(
+    (e) => Number(e.amount || 0) < 0 || Number(e.partner_debt || 0) > 0
+  );
 
   const modalWNum = Number(modalWithdraw || 0);
   const modalRNum = Number(modalReinvest || 0);
@@ -163,10 +157,10 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
   };
 
   return (
-    <div>
+    <div className="screen-stack">
       <div className="page-header">
         <div>
-          <h2>الاستحقاقات والمدفوعات</h2>
+          <h1>الاستحقاقات والمدفوعات</h1>
           <p className="page-subtitle">
             توجيه استحقاقات الشركاء بين السحب النقدي وإعادة الضخ في رأس المال وتسجيل
             المدفوعات الفعلية
@@ -175,11 +169,13 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
       </div>
 
       {filterDistributionId && (
-        <div
-          className="alert-info"
-          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}
-        >
-          <span>عرض استحقاقات التوزيع المحدد فقط ({visibleEntitlements.length} استحقاق).</span>
+        <div className="alert-info profits-inline-banner" role="status">
+          <span className="profits-inline-banner-body">
+            <StatusIcon tone="info" />
+            <span>
+              عرض استحقاقات التوزيع المحدد فقط ({visibleEntitlements.length} استحقاق).
+            </span>
+          </span>
           {onClearDistributionFilter && (
             <button
               type="button"
@@ -192,46 +188,59 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
         </div>
       )}
 
-      <div className="panel entitlements-cards-panel">
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "0.75rem",
-            marginBottom: "0.75rem",
-          }}
-        >
-          <h3 style={{ margin: 0 }}>جدول الاستحقاقات</h3>
+      <div className="panel entitlements-cards-panel ent-table-panel">
+        <div className="ent-panel-head">
+          <h2 className="profits-panel-heading" style={{ margin: 0 }}>
+            جدول الاستحقاقات
+          </h2>
           {visibleEntitlements.length > 0 && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", fontSize: "0.85rem" }}>
-              <span className="badge badge-draft">
-                إجمالي المستحق: <bdi className="num-bidi">{formatDzd(summaryTotalEntitled)}</bdi>
+            <div className="ent-summary-strip">
+              <span className="badge badge-draft ent-summary-chip">
+                إجمالي المستحق: <Amount value={summaryTotalEntitled} />
               </span>
-              <span className="badge badge-draft">
-                المدفوع: <bdi className="num-bidi">{formatDzd(summaryTotalPaid)}</bdi>
+              <span className="badge badge-draft ent-summary-chip">
+                المدفوع: <Amount value={summaryTotalPaid} />
               </span>
-              <span className="badge badge-draft">
-                المُعاد ضخه: <bdi className="num-bidi">{formatDzd(summaryTotalReinvested)}</bdi>
+              <span className="badge badge-draft ent-summary-chip">
+                المُعاد ضخه: <Amount value={summaryTotalReinvested} />
               </span>
-              <span className="badge badge-approved">
-                المتبقي القابل للسحب: <bdi className="num-bidi">{formatDzd(summaryTotalRemaining)}</bdi>
+              <span className="badge badge-approved ent-summary-chip">
+                <StatusIcon tone="success" size={14} />
+                <span>
+                  المتبقي القابل للسحب: <Amount value={summaryTotalRemaining} />
+                </span>
               </span>
               {summaryTotalDebts > 0 && (
-                <span className="badge badge-incomplete">
-                  ديون على الشركاء: <bdi className="num-bidi">{formatDzd(summaryTotalDebts)}</bdi>
+                <span className="badge badge-loss ent-summary-chip">
+                  <StatusIcon tone="error" size={14} />
+                  <span>
+                    ديون على الشركاء: <Amount value={summaryTotalDebts} />
+                  </span>
                 </span>
               )}
             </div>
           )}
         </div>
+
+        {hasNegativeOrDebt && (
+          <div className="alert-info dist-alert-row" role="note" style={{ marginBottom: "0.75rem" }}>
+            <StatusIcon tone="info" />
+            <span>
+              تُجرى مقاصة الاستحقاقات السالبة (فروق النسخة التصحيحية وتسويات تسبيق الزكاة) ضمن
+              نفس الشريك والشركة الفرعية والسنة التجارية؛ وما زاد على المتبقي القابل للسحب يبقى
+              ديناً مستحقاً على الشريك.
+            </span>
+          </div>
+        )}
+
         <DataTable
           caption="استحقاقات الشركاء"
           loading={loading}
           error={error}
           onRetry={onRetry}
-          head={<>
+          emptyMessage="لا توجد استحقاقات مسجلة حالياً ضمن نطاق العرض."
+          head={
+            <>
               <th>الشريك</th>
               <th>الشركة</th>
               <th>السنة</th>
@@ -243,96 +252,148 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
               <th>المتبقي</th>
               <th>موعد السحب</th>
               {isAdmin && <th>الإجراءات</th>}
-
-          </>} colSpan={isAdmin ? 11 : 10}>
-            {visibleEntitlements.map((e) => {
-              const daysLeft = e.deadline
-                ? Math.ceil(
-                    (new Date(`${e.deadline}T00:00:00`).getTime() - Date.now()) /
-                      86400000
-                  )
-                : null;
-              const remNum = Number(e.remaining || 0);
-              const amtNum = Number(e.amount || 0);
-              const debtNum = Number(e.partner_debt || 0);
-              return (
-                <tr key={e.id}>
-                  <td data-label="الشريك">
-                    <strong>{e.participant_name}</strong>
-                  </td>
-                  <td data-label="الشركة">{e.subsidiary_name || "—"}</td>
-                  <td data-label="السنة">{e.fiscal_year}</td>
-                  <td data-label="المصدر">
-                    <span className={`badge ${e.component === "effort" ? "badge-submitted" : "badge-draft"}`}>
-                      {e.component === "effort"
-                        ? "جهد"
-                        : e.component === "money"
-                          ? "مال"
-                          : "—"}
+            </>
+          }
+          colSpan={isAdmin ? 11 : 10}
+        >
+          {visibleEntitlements.map((e) => {
+            const daysLeft = e.deadline
+              ? Math.ceil(
+                  (new Date(`${e.deadline}T00:00:00`).getTime() - Date.now()) /
+                    86400000
+                )
+              : null;
+            const remNum = Number(e.remaining || 0);
+            const amtNum = Number(e.amount || 0);
+            const debtNum = Number(e.partner_debt || 0);
+            return (
+              <tr key={e.id}>
+                <td data-label="الشريك">
+                  <strong>{e.participant_name}</strong>
+                </td>
+                <td data-label="الشركة">{e.subsidiary_name || "—"}</td>
+                <td data-label="السنة">
+                  <LtrBdi>{e.fiscal_year}</LtrBdi>
+                </td>
+                <td data-label="المصدر">
+                  <span
+                    className={`badge ${
+                      e.component === "effort" ? "badge-submitted" : "badge-draft"
+                    }`}
+                  >
+                    {e.component === "effort"
+                      ? "جهد"
+                      : e.component === "money"
+                        ? "مال"
+                        : "—"}
+                  </span>
+                </td>
+                <td data-label="النوع">{e.kind_display}</td>
+                <td data-label="المستحق">
+                  <div className="ent-amount-cell">
+                    <span className={amtNum < 0 ? "ent-amount-negative" : undefined}>
+                      <Amount value={e.amount} />
                     </span>
-                  </td>
-                  <td data-label="النوع">{e.kind_display}</td>
-                  <td data-label="المستحق"><bdi className="num-bidi">{formatDzd(e.amount)}</bdi></td>
-                  <td data-label="المدفوع"><bdi className="num-bidi">{formatDzd(e.paid)}</bdi></td>
-                  <td data-label="المُعاد ضخه"><bdi className="num-bidi">{formatDzd(e.reinvested)}</bdi></td>
-                  <td data-label="المتبقي">
-                    {debtNum > 0 ? (
-                      <span className="badge badge-incomplete">
-                        دين عليه: <bdi className="num-bidi">{formatDzd(debtNum)}</bdi>
+                    {amtNum < 0 && debtNum > 0 && (
+                      <span className="ent-subnote ent-subnote-error">
+                        <StatusIcon tone="error" size={14} />
+                        <span>استحقاق سالب — بقي منه دين على الشريك</span>
                       </span>
-                    ) : (
-                      <strong><bdi className="num-bidi">{formatDzd(e.remaining)}</bdi></strong>
                     )}
-                  </td>
-                  <td data-label="موعد السحب">
-                    <div>{formatDate(e.deadline)}</div>
+                    {amtNum < 0 && debtNum === 0 && (
+                      <span className="ent-subnote ent-subnote-info">
+                        <StatusIcon tone="info" size={14} />
+                        <span>استحقاق سالب — مُقاصّ ضمن نفس الشركة والسنة</span>
+                      </span>
+                    )}
+                  </div>
+                </td>
+                <td data-label="المدفوع">
+                  <Amount value={e.paid} />
+                </td>
+                <td data-label="المُعاد ضخه">
+                  <Amount value={e.reinvested} />
+                </td>
+                <td data-label="المتبقي">
+                  {debtNum > 0 ? (
+                    <span className="badge badge-loss ent-badge-inline">
+                      <StatusIcon tone="error" size={14} />
+                      <span>
+                        دين عليه: <Amount value={debtNum} />
+                      </span>
+                    </span>
+                  ) : (
+                    <strong>
+                      <Amount value={e.remaining} />
+                    </strong>
+                  )}
+                </td>
+                <td data-label="موعد السحب">
+                  <div className="ent-deadline-cell">
+                    <LtrBdi>{formatDate(e.deadline)}</LtrBdi>
                     {daysLeft !== null && remNum > 0 && (
                       <span
-                        className={`badge ${
+                        className={`badge ent-badge-inline ${
                           daysLeft <= 0
                             ? "badge-incomplete"
                             : daysLeft <= 30
                               ? "badge-submitted"
                               : "badge-draft"
                         }`}
-                        style={{ marginTop: "0.2rem" }}
                       >
-                        {daysLeft <= 0 ? "انتهت المهلة" : `متبقي ${daysLeft} يوماً`}
+                        {daysLeft <= 0 && <StatusIcon tone="warning" size={14} />}
+                        <span>
+                          {daysLeft <= 0 ? "انتهت المهلة" : `متبقي ${daysLeft} يوماً`}
+                        </span>
                       </span>
                     )}
+                  </div>
+                </td>
+                {isAdmin && (
+                  <td data-label="الإجراءات" data-export-ignore="true">
+                    {remNum > 0 ? (
+                      <div className="ent-action-row">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-small"
+                          onClick={() => openChoiceModal(e)}
+                        >
+                          توجيه
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-small"
+                          onClick={() => openPayModal(e)}
+                        >
+                          دفع
+                        </button>
+                      </div>
+                    ) : debtNum > 0 ? (
+                      <div className="ent-status-stack">
+                        <span className="badge badge-loss ent-badge-inline">
+                          <StatusIcon tone="error" size={14} />
+                          <span>دين على الشريك</span>
+                        </span>
+                        <span className="ent-status-caption">مستحق عليه</span>
+                      </div>
+                    ) : amtNum < 0 ? (
+                      <div className="ent-status-stack">
+                        <span className="badge badge-info-soft ent-badge-inline">
+                          <StatusIcon tone="info" size={14} />
+                          <span>مُقاصّ</span>
+                        </span>
+                        <span className="ent-status-caption">
+                          خُصم من استحقاقات نفس الشركة والسنة
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="muted">مسوّى</span>
+                    )}
                   </td>
-                  {isAdmin && (
-                    <td data-label="الإجراءات" data-export-ignore="true">
-                      {remNum > 0 ? (
-                        <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-small"
-                            onClick={() => openChoiceModal(e)}
-                          >
-                            توجيه
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-success btn-small"
-                            onClick={() => openPayModal(e)}
-                          >
-                            دفع
-                          </button>
-                        </div>
-                      ) : debtNum > 0 ? (
-                        <span className="badge badge-incomplete">دين على الشريك</span>
-                      ) : amtNum < 0 ? (
-                        <span className="muted">مُقاصّ</span>
-                      ) : (
-                        <span className="muted">مسوّى</span>
-                      )}
-                    </td>
-                  )}
-                </tr>
-              );
-            })}
-
+                )}
+              </tr>
+            );
+          })}
         </DataTable>
       </div>
 
@@ -353,12 +414,18 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
           >
             <div className="detail-modal-header">
               <div>
-                <h3 style={{ margin: 0 }}>
+                <h2 className="profits-panel-heading" style={{ margin: 0 }}>
                   توجيه استحقاق — {choiceModalEnt.participant_name} (
-                  {choiceModalEnt.component === "effort" ? "جهد" : choiceModalEnt.component === "money" ? "مال" : choiceModalEnt.kind_display})
-                </h3>
+                  {choiceModalEnt.component === "effort"
+                    ? "جهد"
+                    : choiceModalEnt.component === "money"
+                      ? "مال"
+                      : choiceModalEnt.kind_display}
+                  )
+                </h2>
                 <div className="muted">
-                  سنة {choiceModalEnt.fiscal_year} — المتبقي: <bdi className="num-bidi">{formatDzd(choiceModalEnt.remaining)}</bdi>
+                  سنة <LtrBdi>{choiceModalEnt.fiscal_year}</LtrBdi> — المتبقي:{" "}
+                  <Amount value={choiceModalEnt.remaining} />
                 </div>
               </div>
               <button
@@ -372,8 +439,9 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
               </button>
             </div>
             {choiceApiErr && (
-              <div className="alert-error modal-inline-error" role="alert">
-                {choiceApiErr}
+              <div className="alert-error modal-inline-error dist-alert-row" role="alert">
+                <StatusIcon tone="error" />
+                <span>{choiceApiErr}</span>
               </div>
             )}
             <div className="quick-choice-bar">
@@ -425,7 +493,11 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                     setModalWithdrawErr("");
                   }}
                 />
-                {modalWithdrawErr && <div className="field-error" role="alert">{modalWithdrawErr}</div>}
+                {modalWithdrawErr && (
+                  <div className="field-error" role="alert">
+                    {modalWithdrawErr}
+                  </div>
+                )}
               </div>
               <div className="form-field">
                 <label htmlFor="modal-choice-reinvest">إعادة ضخ في رأس المال (د.ج)</label>
@@ -450,42 +522,55 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                   }}
                 />
                 {choiceModalEnt.subsidiary_is_active === false && (
-                  <div className="muted" style={{ fontSize: "0.78rem", marginTop: "0.2rem" }}>
-                    الشركة مؤرشفة — إعادة الضخ ممنوعة، السحب النقدي متاح فقط.
+                  <div className="ent-archived-note">
+                    <StatusIcon tone="warning" size={14} />
+                    <span>الشركة مؤرشفة — إعادة الضخ ممنوعة، السحب النقدي متاح فقط.</span>
                   </div>
                 )}
-                {modalReinvestErr && <div className="field-error" role="alert">{modalReinvestErr}</div>}
+                {modalReinvestErr && (
+                  <div className="field-error" role="alert">
+                    {modalReinvestErr}
+                  </div>
+                )}
               </div>
             </div>
             {(modalChoiceExceeds || modalChoiceZeroBoth) && (
-              <div className="field-error" role="alert" style={{ marginBottom: "0.75rem" }}>
-                {modalChoiceExceeds
-                  ? `مجموع السحب وإعادة الضخ يتجاوز المتبقي (${formatDzd(choiceModalEnt.remaining)}).`
-                  : "أدخل مبلغاً أكبر من الصفر للسحب أو لإعادة الضخ."}
+              <div
+                className="field-error dist-alert-row"
+                role="alert"
+                style={{ marginBottom: "0.75rem" }}
+              >
+                <StatusIcon tone="error" size={16} />
+                <span>
+                  {modalChoiceExceeds
+                    ? `مجموع السحب وإعادة الضخ يتجاوز المتبقي (${formatDzd(choiceModalEnt.remaining)}).`
+                    : "أدخل مبلغاً أكبر من الصفر للسحب أو لإعادة الضخ."}
+                </span>
               </div>
             )}
             <div className="detail-modal-actions">
               <button
                 type="button"
                 className="btn btn-secondary"
-                disabled={guard.isBusy(`entitlement-choice-${choiceModalEnt.id}`)}
+                disabled={choiceBusy}
                 onClick={() => setChoiceModalEnt(null)}
               >
                 إلغاء
               </button>
               <button
                 type="button"
-                className="btn btn-success"
+                className="btn"
                 disabled={
                   Boolean(modalWithdrawErr) ||
                   Boolean(modalReinvestErr) ||
                   modalChoiceZeroBoth ||
                   modalChoiceExceeds ||
-                  guard.isBusy(`entitlement-choice-${choiceModalEnt.id}`)
+                  choiceBusy
                 }
                 onClick={() =>
                   guard.run(`entitlement-choice-${choiceModalEnt.id}`, async () => {
                     clearMessages();
+                    setChoiceApiErr("");
                     try {
                       await apiFetch(
                         `/api/entitlements/${choiceModalEnt.id}/choice/`,
@@ -507,7 +592,7 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                   })
                 }
               >
-                {guard.isBusy(`entitlement-choice-${choiceModalEnt.id}`) ? "جارٍ الحفظ..." : "تأكيد التوجيه"}
+                {choiceBusy ? "جارٍ الحفظ..." : "تأكيد التوجيه"}
               </button>
             </div>
           </div>
@@ -531,12 +616,18 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
           >
             <div className="detail-modal-header">
               <div>
-                <h3 style={{ margin: 0 }}>
+                <h2 className="profits-panel-heading" style={{ margin: 0 }}>
                   دفع استحقاق — {payModalEnt.participant_name} (
-                  {payModalEnt.component === "effort" ? "جهد" : payModalEnt.component === "money" ? "مال" : payModalEnt.kind_display})
-                </h3>
+                  {payModalEnt.component === "effort"
+                    ? "جهد"
+                    : payModalEnt.component === "money"
+                      ? "مال"
+                      : payModalEnt.kind_display}
+                  )
+                </h2>
                 <div className="muted">
-                  سنة {payModalEnt.fiscal_year} — المتبقي: <bdi className="num-bidi">{formatDzd(payModalEnt.remaining)}</bdi>
+                  سنة <LtrBdi>{payModalEnt.fiscal_year}</LtrBdi> — المتبقي:{" "}
+                  <Amount value={payModalEnt.remaining} />
                 </div>
               </div>
               <button
@@ -550,8 +641,9 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
               </button>
             </div>
             {payApiErr && (
-              <div className="alert-error modal-inline-error" role="alert">
-                {payApiErr}
+              <div className="alert-error modal-inline-error dist-alert-row" role="alert">
+                <StatusIcon tone="error" />
+                <span>{payApiErr}</span>
               </div>
             )}
             <div className="form-row">
@@ -576,7 +668,11 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                     setModalPayErr("");
                   }}
                 />
-                {modalPayErr && <div className="field-error" role="alert">{modalPayErr}</div>}
+                {modalPayErr && (
+                  <div className="field-error" role="alert">
+                    {modalPayErr}
+                  </div>
+                )}
               </div>
               <DateField
                 id="modal-pay-date"
@@ -599,35 +695,43 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
               </div>
             </div>
             {(modalPayExceeds || (modalPayInvalidAmt && !modalPayErr)) && (
-              <div className="field-error" role="alert" style={{ marginBottom: "0.75rem" }}>
-                {modalPayExceeds
-                  ? `مبلغ الدفعة يتجاوز المتبقي (${formatDzd(payModalEnt.remaining)}).`
-                  : "أدخل مبلغ دفعة أكبر من الصفر."}
+              <div
+                className="field-error dist-alert-row"
+                role="alert"
+                style={{ marginBottom: "0.75rem" }}
+              >
+                <StatusIcon tone="error" size={16} />
+                <span>
+                  {modalPayExceeds
+                    ? `مبلغ الدفعة يتجاوز المتبقي (${formatDzd(payModalEnt.remaining)}).`
+                    : "أدخل مبلغ دفعة أكبر من الصفر."}
+                </span>
               </div>
             )}
             <div className="detail-modal-actions">
               <button
                 type="button"
                 className="btn btn-secondary"
-                disabled={guard.isBusy(`payment-create-${payModalEnt.id}`)}
+                disabled={payBusy}
                 onClick={() => setPayModalEnt(null)}
               >
                 إلغاء
               </button>
               <button
                 type="button"
-                className="btn btn-success"
+                className="btn"
                 aria-describedby="modal-payment-save-reason"
                 disabled={
                   !modalPayDate ||
                   Boolean(modalPayErr) ||
                   modalPayInvalidAmt ||
                   modalPayExceeds ||
-                  guard.isBusy(`payment-create-${payModalEnt.id}`)
+                  payBusy
                 }
                 onClick={() =>
                   guard.run(`payment-create-${payModalEnt.id}`, async () => {
                     clearMessages();
+                    setPayApiErr("");
                     try {
                       await apiFetch(
                         "/api/payments/",
@@ -651,7 +755,7 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                   })
                 }
               >
-                {guard.isBusy(`payment-create-${payModalEnt.id}`) ? "جارٍ التسجيل..." : "تأكيد الدفع"}
+                {payBusy ? "جارٍ التسجيل..." : "تأكيد الدفع"}
               </button>
             </div>
             <SubmitReason
@@ -674,36 +778,38 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
           isBusy={guard.isBusy(`payment-reverse-${reversePaymentTarget.id}`)}
           onConfirm={() =>
             guard.run(`payment-reverse-${reversePaymentTarget.id}`, async () => {
-            clearMessages();
-            try {
-              await apiFetch(
-                `/api/payments/${reversePaymentTarget.id}/reverse/`,
-                {
-                  method: "POST",
-                  body: JSON.stringify({ reason: reversePaymentReason }),
-                },
-                token
-              );
-              setSuccessMsg("تم عكس الدفعة بنجاح.");
-              setReversePaymentTarget(null);
-              setReversePaymentReason("");
-              setEntitlements(await apiFetch("/api/entitlements/", {}, token));
-            } catch (err: any) {
-              setErrorMsg(err.message);
-            }
+              clearMessages();
+              try {
+                await apiFetch(
+                  `/api/payments/${reversePaymentTarget.id}/reverse/`,
+                  {
+                    method: "POST",
+                    body: JSON.stringify({ reason: reversePaymentReason }),
+                  },
+                  token
+                );
+                setSuccessMsg("تم عكس الدفعة بنجاح.");
+                setReversePaymentTarget(null);
+                setReversePaymentReason("");
+                setEntitlements(await apiFetch("/api/entitlements/", {}, token));
+              } catch (err: any) {
+                setErrorMsg(err.message);
+              }
             })
           }
         />
       )}
 
-      <div className="panel entitlements-cards-panel">
-        <h3>سجل الدفعات المسددة التفصيلي</h3>
+      <div className="panel entitlements-cards-panel ent-table-panel">
+        <h2 className="profits-panel-heading">سجل الدفعات المسددة التفصيلي</h2>
         <DataTable
           caption="دفعات الاستحقاقات"
           loading={loading}
           error={error}
           onRetry={onRetry}
-          head={<>
+          emptyMessage="لا توجد دفعات مسجلة حتى الآن."
+          head={
+            <>
               <th>الشريك</th>
               <th>السنة</th>
               <th>المبلغ</th>
@@ -711,29 +817,52 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
               <th>الطريقة</th>
               <th>الحالة</th>
               {isAdmin && <th>الإجراء</th>}
-
-          </>} colSpan={isAdmin ? 7 : 6}>
-            {visibleEntitlements.flatMap((e) =>
-              (e.payments || []).map((p: any) => (
+            </>
+          }
+          colSpan={isAdmin ? 7 : 6}
+        >
+          {visibleEntitlements.flatMap((e) =>
+            (e.payments || []).map((p: any) => {
+              const pAmt = Number(p.amount || 0);
+              return (
                 <tr key={p.id}>
-                  <td data-label="الشريك">{e.participant_name}</td>
-                  <td data-label="السنة">{e.fiscal_year}</td>
-                  <td data-label="المبلغ"><bdi className="num-bidi">{formatDzd(p.amount)}</bdi></td>
-                  <td data-label="تاريخ الدفع">{formatDate(p.paid_on)}</td>
+                  <td data-label="الشريك">
+                    <strong>{e.participant_name}</strong>
+                  </td>
+                  <td data-label="السنة">
+                    <LtrBdi>{e.fiscal_year}</LtrBdi>
+                  </td>
+                  <td data-label="المبلغ">
+                    <span className={pAmt < 0 ? "ent-amount-negative" : undefined}>
+                      <Amount value={p.amount} />
+                    </span>
+                  </td>
+                  <td data-label="تاريخ الدفع">
+                    <LtrBdi>{formatDate(p.paid_on)}</LtrBdi>
+                  </td>
                   <td data-label="الطريقة">{p.method || "—"}</td>
                   <td data-label="الحالة">
                     {p.reverses_id ? (
-                      <span className="badge badge-incomplete">قيد عكسي</span>
+                      <span className="badge badge-loss ent-badge-inline">
+                        <StatusIcon tone="error" size={14} />
+                        <span>قيد عكسي</span>
+                      </span>
                     ) : p.is_reversed ? (
-                      <span className="badge badge-superseded">معكوسة</span>
+                      <span className="badge badge-superseded ent-badge-inline">
+                        <StatusIcon tone="warning" size={14} />
+                        <span>معكوسة</span>
+                      </span>
                     ) : (
-                      <span className="badge badge-approved">مسددة</span>
+                      <span className="badge badge-approved ent-badge-inline">
+                        <StatusIcon tone="success" size={14} />
+                        <span>مسددة</span>
+                      </span>
                     )}
                   </td>
                   {isAdmin && (
                     <td data-label="الإجراء" data-export-ignore="true">
-                      {!p.is_reversed && Number(p.amount) > 0 && (
-                        <>
+                      {!p.is_reversed && pAmt > 0 && (
+                        <div className="ent-status-stack">
                           <button
                             type="button"
                             className="btn btn-danger-outline btn-small"
@@ -751,18 +880,19 @@ export const EntitlementsScreen: React.FC<EntitlementsScreenProps> = ({
                             عكس دفعة
                           </button>
                           {e.subsidiary_is_active === false && (
-                            <div className="muted" style={{ fontSize: "0.8rem", marginTop: "0.25rem" }}>
-                              الشركة مؤرشفة — ألغِ الأرشفة أولاً
+                            <div className="ent-archived-note">
+                              <StatusIcon tone="warning" size={14} />
+                              <span>الشركة مؤرشفة — ألغِ الأرشفة أولاً</span>
                             </div>
                           )}
-                        </>
+                        </div>
                       )}
                     </td>
                   )}
                 </tr>
-              ))
-            )}
-
+              );
+            })
+          )}
         </DataTable>
       </div>
     </div>
