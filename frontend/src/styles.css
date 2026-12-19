@@ -6365,3 +6365,389 @@ h1, h2, h3, h4 {
     justify-content: center;
   }
 }
+
+/* =====================================================================
+   Step 9: S13 Zakat Module
+   ===================================================================== */
+.zakat-readiness-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  justify-content: space-between;
+  align-items: center;
+}
+
+.zakat-readiness-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+.zakat-fy-field {
+  margin-bottom: 0;
+  min-width: 150px;
+}
+
+.zakat-readiness-sub {
+  font-size: var(--text-sm);
+  margin-top: var(--space-1);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.zakat-readiness-badges {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.zakat-alert-row {
+  margin-top: var(--space-4);
+  margin-bottom: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.zakat-alert-flex {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.zakat-alert-block {
+  margin-bottom: var(--space-4);
+}
+
+.zakat-alert-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.zakat-alert-list {
+  margin: var(--space-2) 0 0;
+  padding-inline-start: 1.35rem;
+}
+
+.zakat-checklist-section {
+  margin-bottom: var(--space-6);
+}
+
+.zakat-checklist-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.zakat-sub-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.zakat-sub-chip {
+  padding: var(--space-2) var(--space-4);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.zakat-nisab-section {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--color-outline-variant);
+}
+
+.zakat-nisab-row {
+  align-items: flex-end;
+}
+
+.zakat-nisab-meta {
+  font-size: var(--text-sm);
+  margin-top: var(--space-2);
+}
+
+.zakat-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.zakat-panel-head .profits-panel-heading {
+  margin-bottom: 0;
+}
+
+.zakat-archive-warn {
+  margin-top: var(--space-4);
+  margin-bottom: 0;
+}
+
+.zakat-group-wrap {
+  margin-top: var(--space-5);
+}
+
+.zakat-group-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.zakat-group-grid .card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.zakat-ratio-hint {
+  font-size: var(--text-xs);
+  margin-top: var(--space-1);
+}
+
+.main-content .card-value.zakat-deduction-val {
+  color: var(--color-on-error-container);
+}
+
+.zakat-impact-wrap {
+  margin-bottom: var(--space-4);
+}
+
+.zakat-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  border-bottom: 1px solid var(--color-outline-variant);
+  padding-bottom: var(--space-3);
+  margin-bottom: var(--space-6);
+  flex-wrap: wrap;
+}
+
+.zakat-card-head .profits-panel-heading {
+  margin-bottom: 0;
+}
+
+.zakat-breakdown-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.zakat-breakdown-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.zakat-own-hint {
+  font-size: var(--text-xs);
+  margin-top: var(--space-1);
+}
+
+.main-content .card.zakat-remaining-card {
+  background: var(--color-success-container);
+  border-color: var(--color-success);
+  color: var(--color-on-success-container);
+}
+
+.main-content .card.zakat-remaining-card .card-title,
+.main-content .card.zakat-remaining-card .card-value {
+  color: var(--color-on-success-container);
+}
+
+.zakat-table-panel .data-table,
+.zakat-advances-panel .data-table {
+  min-width: 0;
+  width: 100%;
+}
+
+.zakat-table-panel .data-table th,
+.zakat-table-panel .data-table td {
+  padding: 0.55rem 0.4rem;
+  font-size: var(--text-xs);
+}
+
+.zakat-table-panel .data-table td .num-amount,
+.zakat-advances-panel .data-table td .num-amount {
+  white-space: nowrap;
+}
+
+.zakat-table-panel tbody tr.zakat-row-selected td {
+  background: var(--color-primary-container);
+}
+
+.zakat-table-panel tbody tr.zakat-row-selected td:first-child {
+  border-inline-start: 3px solid var(--color-primary);
+}
+
+.zakat-adv-form {
+  margin-bottom: var(--space-6);
+}
+
+.zakat-adv-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: end;
+}
+
+.zakat-adv-grid .form-field {
+  margin-bottom: 0;
+}
+
+.zakat-adv-submit {
+  width: 100%;
+  justify-content: center;
+}
+
+.zakat-badge-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.zakat-field-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+@media (max-width: 1080px) {
+  .zakat-group-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .zakat-table-panel .table-scroll,
+  .zakat-advances-panel .table-scroll {
+    overflow-x: visible;
+  }
+
+  .zakat-table-panel table,
+  .zakat-table-panel tbody,
+  .zakat-advances-panel table,
+  .zakat-advances-panel tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .zakat-table-panel thead,
+  .zakat-advances-panel thead {
+    display: none;
+  }
+
+  .zakat-table-panel tbody tr,
+  .zakat-advances-panel tbody tr {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: var(--space-4);
+    margin-bottom: var(--space-3);
+    border: 1px solid var(--color-outline);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-lowest);
+  }
+
+  .zakat-table-panel tbody tr.zakat-row-selected {
+    border-color: var(--color-primary);
+    background: var(--color-primary-container);
+  }
+
+  .zakat-table-panel tbody tr.zakat-row-selected td,
+  .zakat-table-panel tbody tr.zakat-row-selected td:first-child {
+    background: transparent;
+    box-shadow: none;
+    border-inline-start: none;
+  }
+
+  .zakat-table-panel tbody td,
+  .zakat-table-panel .data-table td:first-child,
+  .zakat-advances-panel tbody td,
+  .zakat-advances-panel .data-table td:first-child {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: 0.2rem 0;
+    border: none;
+    width: 100%;
+    max-width: none;
+    position: static;
+    box-shadow: none;
+    background: transparent;
+    font-size: var(--text-sm);
+  }
+
+  .zakat-table-panel tbody td[data-label]::before,
+  .zakat-advances-panel tbody td[data-label]::before {
+    content: attr(data-label) ":";
+    font-weight: var(--weight-semibold);
+    color: var(--color-on-surface-variant);
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .zakat-adv-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .zakat-breakdown-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .zakat-group-grid,
+  .zakat-adv-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .zakat-fy-field,
+  .zakat-readiness-main {
+    width: 100%;
+  }
+
+  .zakat-panel-head .btn,
+  .zakat-checklist-head .btn,
+  .zakat-nisab-row .btn,
+  .zakat-approve-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .zakat-sub-chip {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .zakat-table-panel tbody td,
+  .zakat-table-panel .data-table td:first-child,
+  .zakat-advances-panel tbody td,
+  .zakat-advances-panel .data-table td:first-child {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+    padding-bottom: 0.45rem;
+    border-bottom: 1px solid var(--color-outline);
+  }
+
+  .zakat-table-panel tbody td:last-child,
+  .zakat-advances-panel tbody td:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+}

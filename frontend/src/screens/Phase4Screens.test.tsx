@@ -230,7 +230,16 @@ describe("Phase 4 — Assets, Loans, and Zakat UX", () => {
       "الميزانيات المعتمدة: 1 / 1"
     );
     expect(screen.getByRole("note")).toHaveTextContent("تنبيه شرعي:");
-    await waitFor(() => expect(screen.getByText("25,000.00 د.ج")).toBeInTheDocument());
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          (_content, el) =>
+            el?.tagName === "SPAN" &&
+            el.classList.contains("num-amount") &&
+            el.textContent?.replace(/\s+/g, " ").trim() === "25,000.00 د.ج"
+        )
+      ).toBeInTheDocument()
+    );
     vi.unstubAllGlobals();
   });
 
