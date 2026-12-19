@@ -9,6 +9,8 @@ import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { formatDate } from "../../utils/format";
 import { formatDzd, FieldError, StatusBadge, SubmitReason } from "../../components/SharedComponents";
 import { useDialogA11y } from "../../hooks/useDialogA11y";
+import { Amount, LtrBdi } from "../../components/ui/Bdi";
+import { StatusIcon } from "../../components/ui/AlertIcon";
 
 const ASSET_LIFE_ERROR = "مدة الاهتلاك يجب أن تكون عدداً صحيحاً لا يقل عن سنة واحدة.";
 
@@ -19,6 +21,21 @@ function normalizeAssetLife(raw: string): number | null {
   }
   const years = Number(text);
   return Number.isSafeInteger(years) && years >= 1 ? years : null;
+}
+
+function renderAssetNameWithBdi(name: string): React.ReactNode {
+  if (!name) return "—";
+  const parts = name.split(/([A-Za-z][A-Za-z0-9_-]{1,})/g);
+  if (parts.length === 1) return name;
+  return parts.map((part, idx) =>
+    /^[A-Za-z][A-Za-z0-9_-]{1,}$/.test(part) ? (
+      <LtrBdi key={idx} mono>
+        {part}
+      </LtrBdi>
+    ) : (
+      <React.Fragment key={idx}>{part}</React.Fragment>
+    )
+  );
 }
 
 export interface AssetsScreenProps {
@@ -216,11 +233,18 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
     ...(isSelectedValFyLocked ? ["هذه السنة معتمدة ومقفلة ولا يمكن تعديل تقييمها."] : []),
   ];
 
+  const totalOriginalValue = assets.reduce((acc, a) => acc + Number(a.original_value || 0), 0);
+  const totalAccumulated = assets.reduce(
+    (acc, a) => acc + Number(a.accumulated_depreciation || 0),
+    0
+  );
+  const totalNetValue = assets.reduce((acc, a) => acc + Number(a.net_value || 0), 0);
+
   return (
-    <div>
+    <div className="screen-stack">
       <div className="page-header">
         <div>
-          <h2>الأصول والاهتلاكات</h2>
+          <h1>الأصول والاهتلاكات</h1>
           <p className="page-subtitle">
             إدارة الأصول الثابتة (الاهتلاك السنوي الخطي أو التقييم السوقي السنوي للآلات) لتغذية
             بنود الاستثمارات في الميزانية تلقائياً
@@ -228,7 +252,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
         </div>
         <button
           type="button"
-          className="btn"
+          className="btn assets-header-cta"
           onClick={() => {
             clearMessages();
             setAddMethod("depreciation");
@@ -243,15 +267,21 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
         </button>
       </div>
 
-      <div className="alert-warning">
-        تنبيه تنظيمي: عمليات بيع الأصول أو إخراجها من الخدمة لا تُدار داخل هذا النظام، ويتم تسجيل
-        آثارها المالية خارج النظام.
+      <div className="alert-warning dist-alert-row" role="note" style={{ marginBottom: 0 }}>
+        <StatusIcon tone="warning" />
+        <span>
+          تنبيه تنظيمي: عمليات بيع الأصول أو إخراجها من الخدمة لا تُدار داخل هذا النظام، ويتم تسجيل
+          آثارها المالية خارج النظام.
+        </span>
       </div>
 
       {/* 3 Asset Summary KPI Cards */}
       {error && assets.length === 0 ? (
         <div className="screen-error-panel" role="alert">
-          <div className="screen-error-title">تعذر تحميل بيانات الأصول</div>
+          <div className="screen-error-title">
+            <StatusIcon tone="error" />
+            <span>تعذر تحميل بيانات الأصول</span>
+          </div>
           <p className="screen-error-desc">{error}</p>
           {onRetry && (
             <button type="button" className="btn btn-secondary" onClick={onRetry}>
@@ -260,40 +290,32 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
           )}
         </div>
       ) : loading && assets.length === 0 ? (
-        <div className="card-grid" aria-busy="true" aria-label="جارٍ تحميل ملخص الأصول">
+        <div className="assets-kpi-grid" aria-busy="true" aria-label="جارٍ تحميل ملخص الأصول">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="card skeleton-card">
+            <div key={i} className="assets-kpi-card skeleton-card">
               <div className="skeleton-line skeleton-line-sm" />
               <div className="skeleton-line skeleton-line-lg" />
             </div>
           ))}
         </div>
       ) : (
-        <div className="card-grid">
-          <div className="card">
-            <div className="card-title">إجمالي القيمة الأصلية للأصول</div>
-            <div className="card-value">
-              <bdi className="num-bidi">
-                {formatDzd(assets.reduce((acc, a) => acc + Number(a.original_value || 0), 0))}
-              </bdi>
+        <div className="assets-kpi-grid">
+          <div className="assets-kpi-card">
+            <div className="assets-kpi-label">إجمالي القيمة الأصلية للأصول</div>
+            <div className="assets-kpi-value">
+              <Amount value={totalOriginalValue} />
             </div>
           </div>
-          <div className="card">
-            <div className="card-title">إجمالي الاهتلاك المتراكم</div>
-            <div className="card-value" style={{ color: "var(--color-warning)" }}>
-              <bdi className="num-bidi">
-                {formatDzd(
-                  assets.reduce((acc, a) => acc + Number(a.accumulated_depreciation || 0), 0)
-                )}
-              </bdi>
+          <div className="assets-kpi-card is-accum">
+            <div className="assets-kpi-label">إجمالي الاهتلاك المتراكم</div>
+            <div className="assets-kpi-value">
+              <Amount value={totalAccumulated} />
             </div>
           </div>
-          <div className="card card-derived">
-            <div className="card-title">🔒 القيمة الصافية الحالية (تُغذي الميزانية)</div>
-            <div className="card-value">
-              <bdi className="num-bidi">
-                {formatDzd(assets.reduce((acc, a) => acc + Number(a.net_value || 0), 0))}
-              </bdi>
+          <div className="assets-kpi-card is-derived">
+            <div className="assets-kpi-label">🔒 القيمة الصافية الحالية (تُغذي الميزانية)</div>
+            <div className="assets-kpi-value">
+              <Amount value={totalNetValue} />
             </div>
           </div>
         </div>
@@ -307,8 +329,9 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
         busy={guard.isBusy("asset-create")}
       >
         {addError && (
-          <div className="alert-error" role="alert" style={{ marginBottom: "0.75rem" }}>
-            {addError}
+          <div className="alert-error dist-alert-row" role="alert" style={{ marginBottom: "0.75rem" }}>
+            <StatusIcon tone="error" />
+            <span>{addError}</span>
           </div>
         )}
         <div className="form-row">
@@ -422,7 +445,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             </div>
           )}
         </div>
-        <div style={{ marginTop: "0.75rem" }}>
+        <div className="assets-drawer-actions">
           <button
             type="button"
             className="btn"
@@ -438,6 +461,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             onClick={() =>
               guard.run("asset-create", async () => {
                 clearMessages();
+                setAddError("");
                 if (!assetName.trim()) {
                   setAssetNameError("اسم الأصل مطلوب ولا يمكن أن يكون فارغاً.");
                   return;
@@ -483,14 +507,17 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
               })
             }
           >
-            حفظ الأصل
+            {guard.isBusy("asset-create") ? "جارٍ الحفظ…" : "حفظ الأصل"}
           </button>
         </div>
         <SubmitReason id="asset-save-reason" reasons={assetReasons} />
         {isAddMarket ? (
-          <div className="alert-info" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
-            هذا الأصل يعتمد <strong>التقييم السوقي السنوي</strong>: لا يخضع للاهتلاك الخطي، ويمكنك
-            تحديد سعره السوقي لكل سنة مالية من زر «تقييم السنة» في الجدول.
+          <div className="alert-info dist-alert-row" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
+            <StatusIcon tone="info" />
+            <span>
+              هذا الأصل يعتمد <strong>التقييم السوقي السنوي</strong>: لا يخضع للاهتلاك الخطي، ويمكنك
+              تحديد سعره السوقي لكل سنة مالية من زر «تقييم السنة» في الجدول.
+            </span>
           </div>
         ) : (
           Number(assetValue || 0) > 0 &&
@@ -515,10 +542,14 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                 ? annualDep
                 : (annualDep * firstYearDays) / daysInPurchaseYear;
             return (
-              <div className="alert-info" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
-                معاينة الاهتلاك (قسط سنوي ثابت مع الوزن النسبي بالأيام): القسط السنوي{" "}
-                <strong>{formatDzd(annualDep)}</strong> · قسط سنة الشراء ({firstYearDays} من{" "}
-                {daysInPurchaseYear} يوماً) <strong>{formatDzd(firstYearDep)}</strong>
+              <div className="alert-info dist-alert-row" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
+                <StatusIcon tone="info" />
+                <span>
+                  معاينة الاهتلاك (قسط سنوي ثابت مع الوزن النسبي بالأيام): القسط السنوي{" "}
+                  <strong><Amount value={annualDep} /></strong> · قسط سنة الشراء (
+                  {firstYearDays} من {daysInPurchaseYear} يوماً){" "}
+                  <strong><Amount value={firstYearDep} /></strong>
+                </span>
               </div>
             );
           })()
@@ -530,23 +561,32 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
         open={Boolean(editingAsset)}
         onClose={() => setEditingAsset(null)}
         title="تعديل خصائص الأصل"
+        busy={Boolean(editingAsset && guard.isBusy(`asset-edit-${editingAsset.id}`))}
       >
         {editingAsset && (
           <div>
             {editError && (
-              <div className="alert-error" role="alert" style={{ marginBottom: "0.75rem" }}>
-                {editError}
+              <div className="alert-error dist-alert-row" role="alert" style={{ marginBottom: "0.75rem" }}>
+                <StatusIcon tone="error" />
+                <span>{editError}</span>
               </div>
             )}
-            <div className="alert-info" style={{ marginBottom: "0.75rem" }}>
-              <strong>{editingAsset.name}</strong> ({editingAsset.subsidiary_name}) — القيمة
-              الأصلية {formatDzd(editingAsset.original_value)} · تاريخ الشراء{" "}
-              {formatDate(editingAsset.acquired_on)}
+            <div className="alert-info dist-alert-row" style={{ marginBottom: "0.75rem" }}>
+              <StatusIcon tone="info" />
+              <span>
+                <strong>{renderAssetNameWithBdi(editingAsset.name)}</strong> (
+                {editingAsset.subsidiary_name}) — القيمة الأصلية{" "}
+                <Amount value={editingAsset.original_value} /> · تاريخ الشراء{" "}
+                <LtrBdi>{formatDate(editingAsset.acquired_on)}</LtrBdi>
+              </span>
             </div>
             {editingAsset.has_locked_years && (
-              <div className="alert-warning" style={{ marginBottom: "0.75rem" }}>
-                تنبيه: لهذا الأصل سنوات مالية معتمدة ومقفلة سابقاً؛ أي تعديل يسري على السنوات
-                المفتوحة القادمة فقط دون تغيير السجلات المعتمدة.
+              <div className="alert-warning dist-alert-row" style={{ marginBottom: "0.75rem" }}>
+                <StatusIcon tone="warning" />
+                <span>
+                  تنبيه: لهذا الأصل سنوات مالية معتمدة ومقفلة سابقاً؛ أي تعديل يسري على السنوات
+                  المفتوحة القادمة فقط دون تغيير السجلات المعتمدة.
+                </span>
               </div>
             )}
             <div className="form-row">
@@ -599,7 +639,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                 />
               </div>
             </div>
-            <div style={{ marginTop: "0.75rem", display: "flex", gap: "0.5rem" }}>
+            <div className="assets-drawer-actions">
               <button
                 type="button"
                 className="btn"
@@ -611,6 +651,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                 onClick={() =>
                   guard.run(`asset-edit-${editingAsset.id}`, async () => {
                     clearMessages();
+                    setEditError("");
                     try {
                       await apiFetch(
                         `/api/assets/${editingAsset.id}/`,
@@ -636,11 +677,12 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                   })
                 }
               >
-                حفظ التعديلات
+                {guard.isBusy(`asset-edit-${editingAsset.id}`) ? "جارٍ الحفظ…" : "حفظ التعديلات"}
               </button>
               <button
                 type="button"
                 className="btn btn-secondary"
+                disabled={guard.isBusy(`asset-edit-${editingAsset.id}`)}
                 onClick={() => setEditingAsset(null)}
               >
                 إلغاء
@@ -667,9 +709,10 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             onClick={(ev) => ev.stopPropagation()}
           >
             <div className="detail-modal-header">
-              <h3 style={{ margin: 0 }}>
-                التقييم السوقي السنوي: {valuationAsset.name} ({valuationAsset.subsidiary_name})
-              </h3>
+              <h2 className="profits-panel-heading" style={{ margin: 0 }}>
+                التقييم السوقي السنوي: {renderAssetNameWithBdi(valuationAsset.name)} (
+                {valuationAsset.subsidiary_name})
+              </h2>
               <button
                 type="button"
                 className="filters-close-btn"
@@ -682,8 +725,9 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             </div>
 
             {valError && (
-              <div className="alert-error" role="alert" style={{ marginTop: "0.75rem" }}>
-                {valError}
+              <div className="alert-error dist-alert-row" role="alert" style={{ marginTop: "0.75rem" }}>
+                <StatusIcon tone="error" />
+                <span>{valError}</span>
               </div>
             )}
 
@@ -752,12 +796,13 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                   !Number.isFinite(valNumeric) ||
                   valNumeric < 0 ||
                   isSelectedValFyLocked ||
-                  guard.isBusy(`asset-val-${valuationAsset.id}`)
+                  valBusy
                 }
                 aria-describedby="asset-val-reason"
                 onClick={() =>
                   guard.run(`asset-val-${valuationAsset.id}`, async () => {
                     clearMessages();
+                    setValError("");
                     try {
                       await apiFetch(
                         `/api/assets/${valuationAsset.id}/valuations/${valFyId}/`,
@@ -786,38 +831,44 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                   })
                 }
               >
-                حفظ التقييم
+                {valBusy ? "جارٍ الحفظ…" : "حفظ التقييم"}
               </button>
               <SubmitReason id="asset-val-reason" reasons={valReasons} />
             </div>
 
-            <DataTable
-              caption="سجل التقييمات السوقية"
-              colSpan={4}
-              isEmpty={(valuationAsset.valuations ?? []).length === 0}
-              emptyMessage="لم تُسجَّل قيم سوقية لهذا الأصل بعد (تُعتمد القيمة الأصلية مؤقتاً)."
-              head={
-                <>
-                  <th>السنة</th>
-                  <th>القيمة السوقية</th>
-                  <th>ملاحظة</th>
-                  <th>الحالة</th>
-                </>
-              }
-            >
-              {(valuationAsset.valuations ?? []).map((v: any) => (
-                <tr key={v.fiscal_year_id}>
-                  <td>{v.fiscal_year_label}</td>
-                  <td>
-                    <strong>{formatDzd(v.market_value)}</strong>
-                  </td>
-                  <td>{v.note || "—"}</td>
-                  <td>
-                    <StatusBadge status={v.is_locked ? "approved" : "draft"} />
-                  </td>
-                </tr>
-              ))}
-            </DataTable>
+            <div className="assets-modal-table-wrap">
+              <DataTable
+                caption="سجل التقييمات السوقية"
+                colSpan={4}
+                isEmpty={(valuationAsset.valuations ?? []).length === 0}
+                emptyMessage="لم تُسجَّل قيم سوقية لهذا الأصل بعد (تُعتمد القيمة الأصلية مؤقتاً)."
+                head={
+                  <>
+                    <th>السنة</th>
+                    <th>القيمة السوقية</th>
+                    <th>ملاحظة</th>
+                    <th>الحالة</th>
+                  </>
+                }
+              >
+                {(valuationAsset.valuations ?? []).map((v: any) => (
+                  <tr key={v.fiscal_year_id}>
+                    <td data-label="السنة">
+                      <LtrBdi>{v.fiscal_year_label}</LtrBdi>
+                    </td>
+                    <td data-label="القيمة السوقية">
+                      <strong>
+                        <Amount value={v.market_value} />
+                      </strong>
+                    </td>
+                    <td data-label="ملاحظة">{v.note || "—"}</td>
+                    <td data-label="الحالة">
+                      <StatusBadge status={v.is_locked ? "approved" : "draft"} />
+                    </td>
+                  </tr>
+                ))}
+              </DataTable>
+            </div>
 
             <div className="detail-modal-actions">
               <button
@@ -848,10 +899,10 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             onClick={(ev) => ev.stopPropagation()}
           >
             <div className="detail-modal-header">
-              <h3 style={{ margin: 0 }}>
-                جدول الاهتلاك السنوي للأصل: {selectedAssetSchedule.name} (
+              <h2 className="profits-panel-heading" style={{ margin: 0 }}>
+                جدول الاهتلاك السنوي للأصل: {renderAssetNameWithBdi(selectedAssetSchedule.name)} (
                 {selectedAssetSchedule.subsidiary_name})
-              </h3>
+              </h2>
               <button
                 type="button"
                 className="filters-close-btn"
@@ -861,31 +912,45 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                 ✕
               </button>
             </div>
-            <DataTable
-              caption="جدول اهتلاك الأصل"
-              colSpan={5}
-              isEmpty={(selectedAssetSchedule.schedule ?? []).length === 0}
-              emptyMessage="لا يوجد جدول اهتلاك لهذا الأصل."
-              head={
-                <>
-                  <th>السنة</th>
-                  <th>الأيام المحسوبة</th>
-                  <th>قسط السنة</th>
-                  <th>الاهتلاك المتراكم</th>
-                  <th>القيمة الصافية</th>
-                </>
-              }
-            >
-              {(selectedAssetSchedule.schedule ?? []).map((row: any) => (
-                <tr key={row.year}>
-                  <td>{row.year}</td>
-                  <td>{row.days_counted} يوم</td>
-                  <td>{formatDzd(row.amount)}</td>
-                  <td>{formatDzd(row.accumulated_after)}</td>
-                  <td>{formatDzd(row.net_after)}</td>
-                </tr>
-              ))}
-            </DataTable>
+            <div className="assets-modal-table-wrap">
+              <DataTable
+                caption="جدول اهتلاك الأصل"
+                colSpan={5}
+                isEmpty={(selectedAssetSchedule.schedule ?? []).length === 0}
+                emptyMessage="لا يوجد جدول اهتلاك لهذا الأصل."
+                head={
+                  <>
+                    <th>السنة</th>
+                    <th>الأيام المحسوبة</th>
+                    <th>قسط السنة</th>
+                    <th>الاهتلاك المتراكم</th>
+                    <th>القيمة الصافية</th>
+                  </>
+                }
+              >
+                {(selectedAssetSchedule.schedule ?? []).map((row: any) => (
+                  <tr key={row.year}>
+                    <td data-label="السنة">
+                      <LtrBdi>{row.year}</LtrBdi>
+                    </td>
+                    <td data-label="الأيام المحسوبة">
+                      <LtrBdi>{row.days_counted}</LtrBdi> يوم
+                    </td>
+                    <td data-label="قسط السنة">
+                      <Amount value={row.amount} />
+                    </td>
+                    <td data-label="الاهتلاك المتراكم">
+                      <Amount value={row.accumulated_after} />
+                    </td>
+                    <td data-label="القيمة الصافية">
+                      <strong>
+                        <Amount value={row.net_after} />
+                      </strong>
+                    </td>
+                  </tr>
+                ))}
+              </DataTable>
+            </div>
             <div className="detail-modal-actions">
               <button
                 type="button"
@@ -899,8 +964,8 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
         </div>
       )}
 
-      <div className="panel mobile-cards-panel">
-        <h3>سجل الأصول</h3>
+      <div className="panel mobile-cards-panel assets-table-panel">
+        <h2 className="profits-panel-heading">سجل الأصول</h2>
         <DataTable
           caption="سجل الأصول"
           colSpan={10}
@@ -931,55 +996,63 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
               !allowedSubsidiaryIds ||
               allowedSubsidiaryIds.includes(a.subsidiary_id);
             const canEdit = isAdmin || (hasSubAccess && !a.is_approved);
+            const isArchivedSub = a.subsidiary_is_active === false;
             return (
               <tr key={a.id}>
                 <td data-label="الشركة المالكة">{a.subsidiary_name}</td>
                 <td data-label="الأصل">
-                  <strong>{a.name}</strong>
+                  <strong>{renderAssetNameWithBdi(a.name)}</strong>
                 </td>
                 <td data-label="التصنيف">{a.category}</td>
-                <td data-label="القيمة الأصلية"><bdi className="num-bidi">{formatDzd(a.original_value)}</bdi></td>
-                <td data-label="تاريخ الشراء">{formatDate(a.acquired_on)}</td>
+                <td data-label="القيمة الأصلية">
+                  <Amount value={a.original_value} />
+                </td>
+                <td data-label="تاريخ الشراء">
+                  <LtrBdi>{formatDate(a.acquired_on)}</LtrBdi>
+                </td>
                 <td data-label="التقييم / السنوات">
                   {isMarket ? (
                     <span className="badge badge-draft">تقييم سوقي</span>
                   ) : (
-                    a.useful_life_years
+                    <LtrBdi>{a.useful_life_years}</LtrBdi>
                   )}
                 </td>
                 <td data-label="قسط السنة">
                   {isMarket && Number(a.year_depreciation || 0) === 0 ? (
                     <span className="muted">—</span>
                   ) : (
-                    <bdi className="num-bidi">{formatDzd(a.year_depreciation ?? "0.00")}</bdi>
+                    <Amount value={a.year_depreciation ?? "0.00"} />
                   )}
                 </td>
                 <td data-label="القيمة الصافية">
-                  <strong><bdi className="num-bidi">{formatDzd(a.net_value ?? a.original_value)}</bdi></strong>
-                  {isMarket && a.needs_valuation && !a.is_year_locked && (
-                    <div
-                      style={{
-                        fontSize: "0.74rem",
-                        color: "var(--color-warning)",
-                        marginTop: "0.15rem",
-                      }}
-                    >
-                      لم يُقيَّم لـ {a.fiscal_year_label || globalFyLabel}
-                    </div>
-                  )}
+                  <div className="ent-amount-cell">
+                    <strong>
+                      <Amount value={a.net_value ?? a.original_value} />
+                    </strong>
+                    {isMarket && a.needs_valuation && !a.is_year_locked && (
+                      <span className="assets-unvalued-note">
+                        <StatusIcon tone="warning" size={14} />
+                        <span>
+                          لم يُقيَّم لـ {a.fiscal_year_label || globalFyLabel}
+                        </span>
+                      </span>
+                    )}
+                  </div>
                 </td>
                 <td data-label="الحالة">
                   <StatusBadge status={a.is_approved ? "approved" : "draft"} />
                 </td>
                 <td data-label="الإجراءات" data-export-ignore="true">
-                  <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                  <div className="assets-action-group">
                     {isMarket ? (
                       hasSubAccess && (
                         <button
                           type="button"
-                          className="btn btn-secondary"
-                          style={{ padding: "0.2rem 0.55rem", fontSize: "0.76rem" }}
-                          disabled={a.subsidiary_is_active === false}
+                          className="btn btn-secondary btn-small"
+                          disabled={isArchivedSub}
+                          title={
+                            isArchivedSub ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً" : undefined
+                          }
                           onClick={() => openValuationModal(a)}
                         >
                           تقييم السنة
@@ -989,8 +1062,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                       (a.schedule ?? []).length > 0 && (
                         <button
                           type="button"
-                          className="btn btn-secondary"
-                          style={{ padding: "0.2rem 0.55rem", fontSize: "0.76rem" }}
+                          className="btn btn-secondary btn-small"
                           onClick={() => setSelectedAssetSchedule(a)}
                         >
                           عرض الجدول
@@ -1000,13 +1072,10 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                     {canEdit && (
                       <button
                         type="button"
-                        className="btn btn-secondary"
-                        style={{ padding: "0.2rem 0.55rem", fontSize: "0.76rem" }}
-                        disabled={a.subsidiary_is_active === false}
+                        className="btn btn-secondary btn-small"
+                        disabled={isArchivedSub}
                         title={
-                          a.subsidiary_is_active === false
-                            ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
-                            : undefined
+                          isArchivedSub ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً" : undefined
                         }
                         onClick={() => openEditDrawer(a)}
                       >
@@ -1014,35 +1083,28 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                       </button>
                     )}
                     {isAdmin && !a.is_approved && (
-                      <div>
-                        <button
-                          type="button"
-                          className="btn btn-success"
-                          style={{ padding: "0.2rem 0.55rem", fontSize: "0.76rem" }}
-                          disabled={
-                            guard.isBusy(`asset-approve-${a.id}`) ||
-                            a.subsidiary_is_active === false
-                          }
-                          title={
-                            a.subsidiary_is_active === false
-                              ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً"
-                              : undefined
-                          }
-                          onClick={() => {
-                            clearMessages();
-                            setApproveAssetTarget(a);
-                          }}
-                        >
-                          اعتماد
-                        </button>
-                        {a.subsidiary_is_active === false && (
-                          <div
-                            className="muted"
-                            style={{ fontSize: "0.76rem", marginTop: "0.2rem" }}
-                          >
-                            الشركة مؤرشفة — ألغِ الأرشفة أولاً
-                          </div>
-                        )}
+                      <button
+                        type="button"
+                        className="btn btn-success btn-small"
+                        disabled={
+                          guard.isBusy(`asset-approve-${a.id}`) || isArchivedSub
+                        }
+                        title={
+                          isArchivedSub ? "الشركة مؤرشفة — ألغِ الأرشفة أولاً" : undefined
+                        }
+                        onClick={() => {
+                          clearMessages();
+                          setApproveAssetTarget(a);
+                        }}
+                      >
+                        <StatusIcon tone="success" size={14} />
+                        <span>اعتماد</span>
+                      </button>
+                    )}
+                    {isArchivedSub && (
+                      <div className="ent-archived-note">
+                        <StatusIcon tone="warning" size={14} />
+                        <span>الشركة مؤرشفة — ألغِ الأرشفة أولاً</span>
                       </div>
                     )}
                   </div>

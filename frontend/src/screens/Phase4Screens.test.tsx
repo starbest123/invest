@@ -454,7 +454,14 @@ describe("Phase 4 — Assets, Loans, and Zakat UX", () => {
 
     // Locked year must NOT display unvalued warning and MUST show historical depreciation if > 0
     expect(screen.queryByText("لم يُقيَّم لـ 2026")).not.toBeInTheDocument();
-    expect(screen.getByText("30,000.00 د.ج")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        (_content, el) =>
+          el?.tagName === "SPAN" &&
+          el.classList.contains("num-amount") &&
+          el.textContent?.replace(/\s+/g, " ").trim() === "30,000.00 د.ج"
+      )
+    ).toBeInTheDocument();
 
     // Server error inside Edit Drawer renders visibly inside the dialog
     fireEvent.click(screen.getByRole("button", { name: "تعديل" }));
