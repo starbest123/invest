@@ -556,10 +556,17 @@ h4 {
 
 /* Parent Company Dark Hero Card */
 .parent-hero-card {
-  background: linear-gradient(135deg, var(--color-brand-hero-bg) 0%, var(--color-brand-hero-accent) 100%);
+  background: linear-gradient(
+    135deg,
+    var(--color-brand-hero-bg) 0%,
+    color-mix(in srgb, var(--color-brand-hero-bg) 72%, var(--color-brand-hero-accent)) 38%,
+    color-mix(in srgb, var(--color-brand-hero-bg) 32%, var(--color-brand-hero-accent)) 74%,
+    var(--color-brand-hero-accent) 100%
+  );
   color: var(--color-on-brand-hero);
   border-radius: var(--radius-lg);
   padding: var(--space-7) var(--space-8);
+  box-shadow: var(--shadow-primary);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2339,7 +2346,13 @@ h1, h2, h3, h4 {
 .stmt-pb-ribbon {
   margin: 0 -34px 16px;
   height: 7px;
-  background: linear-gradient(90deg, var(--color-brand-hero-bg) 0%, var(--color-brand-hero-accent) 100%);
+  background: linear-gradient(
+    90deg,
+    var(--color-brand-hero-bg) 0%,
+    color-mix(in srgb, var(--color-brand-hero-bg) 70%, var(--color-brand-hero-accent)) 36%,
+    color-mix(in srgb, var(--color-brand-hero-bg) 30%, var(--color-brand-hero-accent)) 72%,
+    var(--color-brand-hero-accent) 100%
+  );
 }
 
 .stmt-pb-invocation {
@@ -2603,7 +2616,13 @@ h1, h2, h3, h4 {
   gap: 12px;
   padding: 15px 18px;
   border-radius: var(--radius-md);
-  background: linear-gradient(135deg, var(--color-brand-hero-bg) 0%, var(--color-brand-hero-accent) 100%);
+  background: linear-gradient(
+    135deg,
+    var(--color-brand-hero-bg) 0%,
+    color-mix(in srgb, var(--color-brand-hero-bg) 72%, var(--color-brand-hero-accent)) 38%,
+    color-mix(in srgb, var(--color-brand-hero-bg) 32%, var(--color-brand-hero-accent)) 74%,
+    var(--color-brand-hero-accent) 100%
+  );
   color: var(--color-on-primary);
 }
 
@@ -4158,12 +4177,18 @@ h1, h2, h3, h4 {
 }
 
 .login-hero {
-  background: linear-gradient(135deg, var(--color-brand-hero-bg) 0%, var(--color-brand-hero-accent) 100%);
+  background: linear-gradient(
+    135deg,
+    var(--color-brand-hero-bg) 0%,
+    color-mix(in srgb, var(--color-brand-hero-bg) 72%, var(--color-brand-hero-accent)) 38%,
+    color-mix(in srgb, var(--color-brand-hero-bg) 32%, var(--color-brand-hero-accent)) 74%,
+    var(--color-brand-hero-accent) 100%
+  );
   color: var(--color-on-brand-hero);
   border-radius: var(--radius-lg);
   padding: var(--space-7) var(--space-6);
   text-align: center;
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-primary);
 }
 
 .login-hero-brand {
@@ -5303,6 +5328,7 @@ h1, h2, h3, h4 {
   background: var(--color-success-bg);
   border-color: var(--color-success-bg);
   color: var(--color-on-success);
+  box-shadow: var(--shadow-success);
 }
 
 .btn.btn-success:hover:not(:disabled),
@@ -5332,6 +5358,7 @@ h1, h2, h3, h4 {
   background: var(--color-error);
   border-color: var(--color-error);
   color: var(--color-on-error);
+  box-shadow: var(--shadow-danger);
 }
 
 :root[data-theme="dark"] .btn.btn-danger:not(:disabled),
@@ -5339,6 +5366,7 @@ h1, h2, h3, h4 {
   background: var(--color-error-hover);
   border-color: var(--color-error-hover);
   color: var(--color-on-error);
+  box-shadow: var(--shadow-danger);
 }
 
 .btn.btn-danger:hover:not(:disabled),
@@ -7665,4 +7693,57 @@ h1, h2, h3, h4 {
     width: 100%;
     justify-content: center;
   }
+}
+
+/* ============================================================================
+   Step 12 Final Polish: S02 Bottom Grid Zero-Scroll, Highlight Padding,
+   Hanging Punctuation, and Isolated Opacity Containers
+   ============================================================================ */
+
+/* Fix 4px inner table scroll in S02 bottom 2-column grid at 1440px */
+.exec-grid-2 .panel {
+  min-width: 0;
+}
+
+.exec-grid-2 .data-table {
+  min-width: 0;
+  width: 100%;
+}
+
+/* Subtle horizontal padding/margin for highlighted text and inline badges */
+mark {
+  padding-inline: 0.3em;
+  margin-inline: 0.1em;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+}
+
+p .badge,
+p .readonly-pill,
+p .exec-pill,
+.alert-info .badge,
+.alert-warning .badge,
+.alert-error .badge {
+  margin-inline: 0.15em;
+}
+
+/* Progressive enhancement for Arabic/Latin quotation marks */
+blockquote,
+.alert-info,
+.alert-warning,
+.alert-error,
+.ui-confirm-desc,
+.page-subtitle {
+  hanging-punctuation: first last;
+}
+
+/* Isolate overlapping fade/disabled containers without trapping overlays */
+.filters-panel,
+.notif-popover,
+.detail-modal-card,
+.wizard-modal-card,
+.admin-file-picker.is-disabled,
+.excel-sheet-tab.is-disabled {
+  isolation: isolate;
 }
