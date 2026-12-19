@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, getAccessToken } from "../../api";
 import { useDialogA11y } from "../../hooks/useDialogA11y";
+import { StatusIcon } from "../../components/ui/AlertIcon";
+import { LtrBdi } from "../../components/ui/Bdi";
 
 export type ExcelTargetType =
   | "companies"
@@ -810,26 +812,26 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
     const hasInvalidEffort = validationSummary.effortSummaryBySub.some((item) => !item.isValid);
     return (
       <div
-        className={hasInvalidEffort ? "alert-error" : "alert-info"}
+        className={`${hasInvalidEffort ? "alert-error" : "alert-info"} excel-effort-banner`}
         role="status"
         aria-label="ملخص نسب الجهد لكل فرعية"
-        style={{ marginBottom: "0.75rem" }}
       >
-        <div style={{ fontWeight: 700, marginBottom: "0.35rem" }}>
-          ملخص نسب الجهد لكل فرعية:
+        <div className="excel-effort-head">
+          <StatusIcon tone={hasInvalidEffort ? "error" : "info"} />
+          <span>ملخص نسب الجهد لكل فرعية:</span>
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+        <div className="excel-effort-chips">
           {validationSummary.effortSummaryBySub.map((item) => (
             <span
               key={item.name}
               className={`badge ${item.isValid ? "badge-approved" : "badge-pending"}`}
             >
-              {item.name}: {item.totalPct}% {item.isValid ? "✓" : "✗"}
+              {item.name}: <LtrBdi>{item.totalPct}%</LtrBdi> {item.isValid ? "✓" : "✗"}
             </span>
           ))}
         </div>
         {hasInvalidEffort && (
-          <div style={{ marginTop: "0.35rem", fontSize: "0.9em" }}>
+          <div className="excel-effort-warn">
             تنبيه: مجموع نسب الجهد لكل فرعية نشطة يجب أن يساوي 100% قبل الحفظ.
           </div>
         )}
@@ -847,32 +849,14 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
       <div
         role="tablist"
         aria-label="أوراق عمل ملف Excel"
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "0.5rem",
-          marginBottom: "1rem",
-          paddingBottom: "0.5rem",
-          borderBottom: "1px solid var(--color-outline-variant, #e2e8f0)",
-        }}
+        className="excel-sheet-tabs"
       >
         {list.map((s) => {
           const isSelected = s.sheet_name === activeSheet.sheet_name;
           return (
             <div
               key={s.sheet_name}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "0.35rem",
-                padding: "0.3rem 0.65rem",
-                borderRadius: "8px",
-                border: isSelected
-                  ? "2px solid var(--color-primary, #1e3a8a)"
-                  : "1px solid var(--color-outline-variant, #cbd5e1)",
-                background: isSelected ? "var(--color-primary-container, #eff6ff)" : "transparent",
-                opacity: s.enabled ? 1 : 0.6,
-              }}
+              className={`excel-sheet-tab${isSelected ? " is-selected" : ""}${s.enabled ? "" : " is-disabled"}`}
             >
               {!onlyEnabled && (
                 <input
@@ -887,14 +871,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
                 type="button"
                 role="tab"
                 aria-selected={isSelected}
-                style={{
-                  background: "none",
-                  border: "none",
-                  padding: 0,
-                  cursor: "pointer",
-                  fontWeight: isSelected ? 700 : 500,
-                  color: "inherit",
-                }}
+                className="excel-sheet-tab-btn"
                 onClick={() => {
                   setErrorMsg("");
                   setActiveSheetName(s.sheet_name);
@@ -921,8 +898,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
     >
       <div
         ref={dialogRef}
-        className="detail-modal-card wizard-modal-card"
-        style={{ maxWidth: "940px", width: "95%" }}
+        className="detail-modal-card wizard-modal-card excel-modal-card"
         role="dialog"
         aria-modal="true"
         aria-label="معالج الاستيراد عبر Excel"
@@ -930,8 +906,8 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
       >
         <div className="wizard-modal-head">
           <div>
-            <h3 style={{ margin: 0 }}>استيراد البيانات عبر Excel (.xlsx)</h3>
-            <p className="page-subtitle" style={{ margin: "0.25rem 0 0" }}>
+            <h2 className="profits-panel-heading">استيراد البيانات عبر Excel (.xlsx)</h2>
+            <p className="page-subtitle excel-modal-sub">
               الخطوة {step} من 3:{" "}
               {step === 1
                 ? "اختيار الأوراق المفعّلة ونوع البيانات وربط الأعمدة يدوياً"
@@ -952,8 +928,9 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
         </div>
 
         {errorMsg && (
-          <div className="alert-error" role="alert" style={{ margin: "0.75rem 0" }}>
-            {errorMsg}
+          <div className="alert-error admin-alert-flex" role="alert">
+            <StatusIcon tone="error" />
+            <span>{errorMsg}</span>
           </div>
         )}
 
@@ -1210,11 +1187,9 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
                             {row.match_reason}
                           </small>
                           {rowIssues.map((iss, i) => (
-                            <div
-                              key={i}
-                              style={{ color: "var(--color-error, #b91c1c)", fontSize: "0.82rem", marginTop: "0.2rem" }}
-                            >
-                              {iss}
+                            <div key={i} className="excel-row-issue">
+                              <StatusIcon tone="error" />
+                              <span>{iss}</span>
                             </div>
                           ))}
                         </td>

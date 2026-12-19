@@ -4,6 +4,8 @@ import { SubmitGuard } from "../../hooks/useSubmitGuard";
 import { FieldError, StatusBadge } from "../../components/SharedComponents";
 import { DataTable } from "../../components/DataTable";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
+import { LtrBdi } from "../../components/ui/Bdi";
+import { StatusIcon } from "../../components/ui/AlertIcon";
 import { useDialogA11y } from "../../hooks/useDialogA11y";
 
 export interface AdminUsersScreenProps {
@@ -55,6 +57,8 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
   const [resetPwdValue, setResetPwdValue] = useState("");
   const [resetPwdReason, setResetPwdReason] = useState("");
   const [resetPwdErr, setResetPwdErr] = useState("");
+  const [showNewUserPassword, setShowNewUserPassword] = useState(false);
+  const [showResetPwdValue, setShowResetPwdValue] = useState(false);
 
   const resetPwdBusy = Boolean(
     resetPwdTarget && guard.isBusy(`user-reset-pwd-${resetPwdTarget.id}`)
@@ -66,6 +70,7 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
       setResetPwdValue("");
       setResetPwdReason("");
       setResetPwdErr("");
+      setShowResetPwdValue(false);
     },
     resetPwdBusy
   );
@@ -90,7 +95,7 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
             <div>
               <div className="page-header">
                 <div>
-                  <h2>حسابات شركاء الجهد</h2>
+                  <h1 className="page-title">حسابات شركاء الجهد</h1>
                   <p className="page-subtitle">
                     إنشاء وإدارة حسابات الدخول لشركاء الجهد المرتبطين بشركاتهم الفرعية
                   </p>
@@ -98,13 +103,14 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
               </div>
 
               <div className="panel">
-                <h3>إنشاء حساب شريك جهد جديد</h3>
+                <h2 className="profits-panel-heading">إنشاء حساب شريك جهد جديد</h2>
                 {eligibleEffortPartners.length === 0 && (
-                  <div className="alert-info" style={{ marginBottom: "0.75rem" }}>
-                    جميع شركاء الجهد المسجلين مرتبطون بحسابات دخول حالياً.
+                  <div className="alert-info admin-alert-flex">
+                    <StatusIcon tone="info" />
+                    <span>جميع شركاء الجهد المسجلين مرتبطون بحسابات دخول حالياً.</span>
                   </div>
                 )}
-                <div className="form-row">
+                <div className="admin-users-create-grid">
                   <div className="form-field">
                     <label htmlFor="new-user-person">الشخص (شريك الجهد)</label>
                     <select
@@ -132,6 +138,8 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
                     <input
                       id="new-user-username"
                       dir="ltr"
+                      autoComplete="username"
+                      spellCheck={false}
                       value={newUserUsername}
                       aria-invalid={usernameError ? true : undefined}
                       aria-describedby={usernameError ? "new-user-username-error" : undefined}
@@ -146,25 +154,37 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
                   </div>
                   <div className="form-field">
                     <label htmlFor="new-user-password">كلمة المرور</label>
-                    <input
-                      id="new-user-password"
-                      type="password"
-                      dir="ltr"
-                      autoComplete="new-password"
-                      value={newUserPassword}
-                      aria-invalid={passwordError ? true : undefined}
-                      aria-describedby={passwordError ? "new-user-password-error" : undefined}
-                      className={passwordError ? "input-invalid" : undefined}
-                      onChange={(e) => {
-                        setNewUserPassword(e.target.value);
-                        setPasswordError("");
-                      }}
-                    />
+                    <div className="password-input-wrap">
+                      <input
+                        id="new-user-password"
+                        type={showNewUserPassword ? "text" : "password"}
+                        dir="ltr"
+                        spellCheck={false}
+                        autoComplete="new-password"
+                        value={newUserPassword}
+                        aria-invalid={passwordError ? true : undefined}
+                        aria-describedby={passwordError ? "new-user-password-error" : undefined}
+                        className={passwordError ? "input-invalid" : undefined}
+                        onChange={(e) => {
+                          setNewUserPassword(e.target.value);
+                          setPasswordError("");
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="password-toggle-btn"
+                        aria-pressed={showNewUserPassword}
+                        aria-label={showNewUserPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
+                        onClick={() => setShowNewUserPassword((v) => !v)}
+                      >
+                        {showNewUserPassword ? "إخفاء" : "إظهار"}
+                      </button>
+                    </div>
                     {passwordError && <FieldError id="new-user-password-error">{passwordError}</FieldError>}
                   </div>
                   <button
                     type="button"
-                    className="btn"
+                    className="btn admin-users-submit"
                     disabled={guard.isBusy("user-create")}
                     onClick={() => {
                       clearMessages();
@@ -200,6 +220,7 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
                         setNewUserPersonId("");
                         setNewUserUsername("");
                         setNewUserPassword("");
+                        setShowNewUserPassword(false);
                         setAppUsers(await apiFetch("/api/users/", {}, token));
                       } catch (err: any) {
                         setErrorMsg(err.message);
@@ -212,13 +233,15 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
                 </div>
               </div>
 
-              <div className="panel">
-                <h3>حسابات النظام الحالية</h3>
+              <div className="panel admin-table-panel">
+                <h2 className="profits-panel-heading">حسابات النظام الحالية</h2>
                 <DataTable
                   caption="حسابات المستخدمين"
                   loading={loading}
                   error={error}
                   onRetry={onRetry}
+                  isEmpty={appUsers.length === 0}
+                  emptyMessage="لا توجد حسابات مستخدمين مسجلة بعد."
                   head={<>
                       <th>اسم المستخدم</th>
                       <th>الدور</th>
@@ -229,17 +252,17 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
                   </>} colSpan={5}>
                     {appUsers.map((au) => (
                       <tr key={au.id}>
-                        <td dir="ltr" style={{ textAlign: "right" }}>
-                          <strong>{au.username}</strong>
+                        <td data-label="اسم المستخدم">
+                          <strong><LtrBdi>{au.username}</LtrBdi></strong>
                         </td>
-                        <td>{au.role === "admin" ? "مدير النظام" : "شريك جهد"}</td>
-                        <td>{au.person_name || "—"}</td>
-                        <td>
+                        <td data-label="الدور">{au.role === "admin" ? "مدير النظام" : "شريك جهد"}</td>
+                        <td data-label="الشخص المرتبط">{au.person_name || "—"}</td>
+                        <td data-label="الحالة">
                           <StatusBadge status={au.is_active ? "active" : "inactive"} />
                         </td>
-                        <td data-export-ignore="true">
+                        <td data-label="الإجراءات" data-export-ignore="true">
                           {au.role !== "admin" ? (
-                            <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                            <div className="admin-user-actions">
                               <button
                                 type="button"
                                 className={`btn btn-small ${au.is_active ? "btn-danger-outline" : "btn-secondary"}`}
@@ -260,6 +283,7 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
                                   setResetPwdValue("");
                                   setResetPwdReason("");
                                   setResetPwdErr("");
+                                  setShowResetPwdValue(false);
                                   setResetPwdTarget(au);
                                 }}
                               >
@@ -341,44 +365,59 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
                 >
                   <div
                     ref={resetPwdDialogRef}
-                    className="detail-modal-card wizard-modal-card"
-                    style={{ maxWidth: "460px" }}
+                    className="detail-modal-card wizard-modal-card admin-reset-pwd-modal"
                     role="dialog"
                     aria-modal="true"
                     aria-label="تعيين كلمة مرور جديدة للحساب"
                     onClick={(ev) => ev.stopPropagation()}
                   >
                     <div className="wizard-modal-head">
-                      <h3 style={{ margin: 0 }}>
-                        تعيين كلمة مرور — {resetPwdTarget.username}
-                      </h3>
+                      <h2 className="profits-panel-heading">
+                        تعيين كلمة مرور — <LtrBdi>{resetPwdTarget.username}</LtrBdi>
+                      </h2>
                       <button
                         type="button"
                         className="filters-close-btn"
                         disabled={resetPwdBusy}
-                        onClick={() => setResetPwdTarget(null)}
+                        onClick={() => {
+                          setShowResetPwdValue(false);
+                          setResetPwdTarget(null);
+                        }}
                         aria-label="إغلاق"
                       >
                         ✕
                       </button>
                     </div>
                     {resetPwdErr && (
-                      <div className="alert-error modal-inline-error" role="alert">
-                        {resetPwdErr}
+                      <div className="alert-error modal-inline-error admin-alert-flex" role="alert">
+                        <StatusIcon tone="error" />
+                        <span>{resetPwdErr}</span>
                       </div>
                     )}
-                    <div className="form-field" style={{ marginBottom: "0.75rem" }}>
+                    <div className="form-field admin-modal-field">
                       <label htmlFor="admin-reset-pwd">كلمة المرور الجديدة</label>
-                      <input
-                        id="admin-reset-pwd"
-                        type="password"
-                        dir="ltr"
-                        autoComplete="new-password"
-                        value={resetPwdValue}
-                        onChange={(e) => setResetPwdValue(e.target.value)}
-                      />
+                      <div className="password-input-wrap">
+                        <input
+                          id="admin-reset-pwd"
+                          type={showResetPwdValue ? "text" : "password"}
+                          dir="ltr"
+                          spellCheck={false}
+                          autoComplete="new-password"
+                          value={resetPwdValue}
+                          onChange={(e) => setResetPwdValue(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="password-toggle-btn"
+                          aria-pressed={showResetPwdValue}
+                          aria-label={showResetPwdValue ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
+                          onClick={() => setShowResetPwdValue((v) => !v)}
+                        >
+                          {showResetPwdValue ? "إخفاء" : "إظهار"}
+                        </button>
+                      </div>
                     </div>
-                    <div className="form-field" style={{ marginBottom: "0.75rem" }}>
+                    <div className="form-field admin-modal-field">
                       <label htmlFor="admin-reset-pwd-reason">سبب التعيين (إلزامي)</label>
                       <input
                         id="admin-reset-pwd-reason"
@@ -393,7 +432,10 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
                         type="button"
                         className="btn btn-secondary"
                         disabled={resetPwdBusy}
-                        onClick={() => setResetPwdTarget(null)}
+                        onClick={() => {
+                          setShowResetPwdValue(false);
+                          setResetPwdTarget(null);
+                        }}
                       >
                         إلغاء
                       </button>
@@ -423,6 +465,7 @@ export const AdminUsersScreen: React.FC<AdminUsersScreenProps> = ({
                               setResetPwdTarget(null);
                               setResetPwdValue("");
                               setResetPwdReason("");
+                              setShowResetPwdValue(false);
                             } catch (err: any) {
                               setResetPwdErr(err?.message || "تعذر تعيين كلمة المرور.");
                             }

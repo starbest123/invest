@@ -1931,7 +1931,7 @@ export const App: React.FC<{
           )}
 
           {(screen === "S16" || screen === "S17") && isAdmin && (
-            <div className="tabs-bar" aria-label="إدارة النظام" style={{ marginBottom: "1rem" }}>
+            <div className="tabs-bar admin-hub-tabs" aria-label="إدارة النظام">
               <button
                 type="button"
                 aria-pressed={adminSectionTab === "settings"}

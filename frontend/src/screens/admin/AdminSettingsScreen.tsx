@@ -6,6 +6,8 @@ import { DateField } from "../../components/DateField";
 import { formatDate } from "../../utils/format";
 import { DataTable } from "../../components/DataTable";
 import { ImpactSummary, SubmitReason } from "../../components/SharedComponents";
+import { LtrBdi } from "../../components/ui/Bdi";
+import { StatusIcon } from "../../components/ui/AlertIcon";
 
 const RATE_KEYS = new Set([
   "zakat_rate",
@@ -114,6 +116,7 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
   const [resetPreviewError, setResetPreviewError] = useState("");
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [resetPassword, setResetPassword] = useState("");
+  const [showResetPassword, setShowResetPassword] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState("");
   const [resetReason, setResetReason] = useState("");
 
@@ -200,7 +203,7 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
     <div>
       <div className="page-header">
         <div>
-          <h2>الإعدادات وإصدارات القواعد</h2>
+          <h1 className="page-title">الإعدادات وإصدارات القواعد</h1>
           <p className="page-subtitle">
             إدارة محددات ومعاملات الحسابات المعتمدة وصلاحيات النظام (سجل إلحاقي بتواريخ سريان 🔒)
           </p>
@@ -208,14 +211,18 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
       </div>
 
       <div className="panel">
-        <h3>إصدار قاعدة جديدة (إلحاقي 🔒)</h3>
+        <h2 className="profits-panel-heading">إصدار قاعدة جديدة (إلحاقي 🔒)</h2>
         {activeRule && (
-          <div className="alert-info" style={{ marginBottom: "0.75rem" }}>
-            <strong>القيمة السارية حالياً لـ «{translateRuleKey(ruleKey)}»: </strong>
-            <span>{formatRuleValue(activeRule.value, ruleKey)}</span>
-            <span className="muted" style={{ marginInlineStart: "0.5rem" }}>
-              (الإصدار {activeRule.version} · منذ {formatDate(activeRule.effective_from)})
-            </span>
+          <div className="alert-info admin-alert-flex">
+            <StatusIcon tone="info" />
+            <div>
+              <strong>القيمة السارية حالياً لـ «{translateRuleKey(ruleKey)}»: </strong>
+              <span className="num-tabular">{formatRuleValue(activeRule.value, ruleKey)}</span>
+              <span className="muted admin-rule-meta">
+                (الإصدار <LtrBdi>{activeRule.version}</LtrBdi> · منذ{" "}
+                <LtrBdi>{formatDate(activeRule.effective_from)}</LtrBdi>)
+              </span>
+            </div>
           </div>
         )}
         <ImpactSummary
@@ -227,7 +234,7 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
                 : ruleVal || "—"
           } يسري اعتباراً من ${ruleDate || "—"}.`}
         />
-        <div className="form-row">
+        <div className="admin-rule-grid">
           <div className="form-field">
             <label htmlFor="rule-key">الإعداد</label>
             <select
@@ -259,6 +266,7 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
                 <input
                   id="rule-month"
                   type="number"
+                  dir="ltr"
                   min="1"
                   max="12"
                   value={mdMonth}
@@ -270,6 +278,7 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
                 <input
                   id="rule-day"
                   type="number"
+                  dir="ltr"
                   min="1"
                   max="31"
                   value={mdDay}
@@ -306,6 +315,7 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
               <input
                 id="rule-val"
                 type={ruleKey === "nisab" || isGraceDays ? "number" : "text"}
+                dir={ruleKey === "nisab" || isGraceDays ? "ltr" : undefined}
                 step={isGraceDays ? "1" : "0.01"}
                 min="0"
                 value={ruleVal}
@@ -322,7 +332,7 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
           />
           <button
             type="button"
-            className="btn"
+            className="btn admin-rule-submit"
             disabled={!ruleDate || !hasValidValue || guard.isBusy("settings-create")}
             aria-describedby="settings-save-reason"
             onClick={() =>
@@ -355,13 +365,15 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
         <SubmitReason id="settings-save-reason" reasons={reasons} />
       </div>
 
-      <div className="panel mobile-cards-panel">
-        <h3>سجل إصدارات الإعدادات</h3>
+      <div className="panel admin-table-panel">
+        <h2 className="profits-panel-heading">سجل إصدارات الإعدادات</h2>
         <DataTable
           caption="إصدارات قواعد الإعدادات"
           loading={loading}
           error={error}
           onRetry={onRetry}
+          isEmpty={settingsList.length === 0}
+          emptyMessage="لا توجد إصدارات قواعد مسجلة بعد."
           head={
             <>
               <th>المفتاح</th>
@@ -377,40 +389,43 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
               <td data-label="المفتاح">
                 <strong>{translateRuleKey(s.key)}</strong>
               </td>
-              <td data-label="القيمة">{formatRuleValue(s.value, s.key)}</td>
-              <td data-label="الإصدار">{s.version}</td>
-              <td data-label="تاريخ السريان">{formatDate(s.effective_from)}</td>
+              <td data-label="القيمة" className="num-tabular">
+                {formatRuleValue(s.value, s.key)}
+              </td>
+              <td data-label="الإصدار">
+                <LtrBdi>{s.version}</LtrBdi>
+              </td>
+              <td data-label="تاريخ السريان">
+                <LtrBdi>{formatDate(s.effective_from)}</LtrBdi>
+              </td>
             </tr>
           ))}
         </DataTable>
       </div>
 
-      <div
-        className="panel"
-        style={{
-          marginTop: "1.5rem",
-          borderColor: "var(--color-danger)",
-          borderWidth: "1px",
-          borderStyle: "solid",
-        }}
-      >
-        <h3 style={{ color: "var(--color-danger)" }}>
-          منطقة الخطر — إعادة ضبط بيانات النظام
-        </h3>
+      <div className="panel admin-danger-panel">
+        <h2 className="profits-panel-heading admin-danger-heading">
+          <StatusIcon tone="error" />
+          <span>منطقة الخطر — إعادة ضبط بيانات النظام</span>
+        </h2>
         <p className="page-subtitle">
           تتيح هذه الأداة تصفير البيانات التشغيلية أو إعادة ضبط المصنع مع أخذ نسخة
           احتياطية JSON تلقائياً قبل التنفيذ.
         </p>
 
         {resetPreview && resetPreview.allowed === false && (
-          <div className="alert-error" role="alert" style={{ marginBottom: "1rem" }}>
-            إعادة ضبط البيانات معطّلة في هذه البيئة (ALLOW_SYSTEM_RESET=false).
+          <div className="alert-error admin-alert-flex" role="alert">
+            <StatusIcon tone="error" />
+            <span>إعادة ضبط البيانات معطّلة في هذه البيئة (ALLOW_SYSTEM_RESET=false).</span>
           </div>
         )}
 
         {resetPreviewError && (
-          <div className="alert-error" role="alert" style={{ marginBottom: "1rem", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-            <span>{resetPreviewError}</span>
+          <div className="alert-error admin-alert-row" role="alert">
+            <span className="admin-alert-inline">
+              <StatusIcon tone="error" />
+              <span>{resetPreviewError}</span>
+            </span>
             <button
               type="button"
               className="btn btn-secondary btn-small"
@@ -421,8 +436,8 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
           </div>
         )}
 
-        <div className="form-row">
-          <div className="form-field">
+        <div className="admin-danger-controls">
+          <div className="form-field admin-reset-mode-field">
             <label htmlFor="reset-mode">نمط إعادة الضبط</label>
             <select
               id="reset-mode"
@@ -430,6 +445,7 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
               onChange={(e) => {
                 setResetMode(e.target.value as "operational" | "factory");
                 setShowResetConfirm(false);
+                setShowResetPassword(false);
               }}
             >
               <option value="operational">
@@ -473,6 +489,7 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
             }
             onClick={() => {
               clearMessages();
+              setShowResetPassword(false);
               setShowResetConfirm((prev) => !prev);
             }}
           >
@@ -480,53 +497,62 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
           </button>
         </div>
 
-        {resetPreview && (
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
-              gap: "1rem",
-              marginTop: "1rem",
-            }}
-          >
-            <div className="card" style={{ padding: "0.85rem" }}>
-              <strong>سيتم حذفه ({resetPreview.total_records_to_delete} سجل):</strong>
-              <ul style={{ marginTop: "0.5rem", paddingInlineStart: "1.2rem" }}>
-                {Object.entries(resetPreview.will_delete || {}).map(([k, v]) => (
-                  <li key={k}>
-                    {RESET_RECORD_LABELS[k] || k}: <strong>{String(v)}</strong>
-                  </li>
-                ))}
-              </ul>
+        {resetPreviewLoading ? (
+          <div className="admin-reset-loading" role="status" aria-live="polite">
+            جارٍ تحميل معاينة السجلات المتأثرة...
+          </div>
+        ) : resetPreview &&
+          (resetPreview.total_records_to_delete != null ||
+            Object.keys(resetPreview.will_delete || {}).length > 0 ||
+            Object.keys(resetPreview.will_preserve || {}).length > 0) ? (
+          <div className="admin-reset-preview-grid">
+            <div className="card admin-reset-preview-card">
+              <strong>
+                {resetPreview.total_records_to_delete != null
+                  ? `سيتم حذفه (${resetPreview.total_records_to_delete} سجل):`
+                  : "سيتم حذفه:"}
+              </strong>
+              {Object.keys(resetPreview.will_delete || {}).length === 0 ? (
+                <p className="muted admin-reset-empty">لا توجد سجلات للحذف في هذا النمط.</p>
+              ) : (
+                <ul className="admin-reset-list">
+                  {Object.entries(resetPreview.will_delete || {}).map(([k, v]) => (
+                    <li key={k}>
+                      {RESET_RECORD_LABELS[k] || k}:{" "}
+                      <strong><LtrBdi>{String(v)}</LtrBdi></strong>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
-            <div className="card" style={{ padding: "0.85rem" }}>
+            <div className="card admin-reset-preview-card">
               <strong>سيبقى محفوظاً:</strong>
-              <ul style={{ marginTop: "0.5rem", paddingInlineStart: "1.2rem" }}>
-                {Object.entries(resetPreview.will_preserve || {}).map(([k, v]) => (
-                  <li key={k}>
-                    {RESET_RECORD_LABELS[k] || k}: <strong>{String(v)}</strong>
-                  </li>
-                ))}
-              </ul>
+              {Object.keys(resetPreview.will_preserve || {}).length === 0 ? (
+                <p className="muted admin-reset-empty">لا توجد تفاصيل معاينة متاحة.</p>
+              ) : (
+                <ul className="admin-reset-list">
+                  {Object.entries(resetPreview.will_preserve || {}).map(([k, v]) => (
+                    <li key={k}>
+                      {RESET_RECORD_LABELS[k] || k}:{" "}
+                      <strong><LtrBdi>{String(v)}</LtrBdi></strong>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
-        )}
+        ) : null}
 
         {showResetConfirm && resetPreview?.allowed !== false && (
-          <div
-            style={{
-              marginTop: "1rem",
-              padding: "1rem",
-              borderRadius: "8px",
-              background: "rgba(220, 38, 38, 0.06)",
-              border: "1px solid rgba(220, 38, 38, 0.3)",
-            }}
-          >
-            <p style={{ marginBottom: "0.75rem", fontWeight: 600 }}>
-              تحذير: هذه العملية غير قابلة للتراجع. سيتم تنزيل نسخة احتياطية JSON تلقائياً
-              قبل تنفيذ المسح.
+          <div className="admin-danger-confirm">
+            <p className="admin-danger-confirm-lead">
+              <StatusIcon tone="error" />
+              <span>
+                تحذير: هذه العملية غير قابلة للتراجع. سيتم تنزيل نسخة احتياطية JSON تلقائياً
+                قبل تنفيذ المسح.
+              </span>
             </p>
-            <div className="form-row">
+            <div className="admin-danger-confirm-grid">
               <div className="form-field">
                 <label htmlFor="reset-reason">سبب إعادة الضبط (للتوثيق)</label>
                 <input
@@ -539,14 +565,26 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
               </div>
               <div className="form-field">
                 <label htmlFor="reset-password">كلمة مرور المدير</label>
-                <input
-                  id="reset-password"
-                  type="password"
-                  dir="ltr"
-                  autoComplete="current-password"
-                  value={resetPassword}
-                  onChange={(e) => setResetPassword(e.target.value)}
-                />
+                <div className="password-input-wrap">
+                  <input
+                    id="reset-password"
+                    type={showResetPassword ? "text" : "password"}
+                    dir="ltr"
+                    spellCheck={false}
+                    autoComplete="current-password"
+                    value={resetPassword}
+                    onChange={(e) => setResetPassword(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle-btn"
+                    aria-pressed={showResetPassword}
+                    aria-label={showResetPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
+                    onClick={() => setShowResetPassword((v) => !v)}
+                  >
+                    {showResetPassword ? "إخفاء" : "إظهار"}
+                  </button>
+                </div>
               </div>
               <div className="form-field">
                 <label htmlFor="reset-confirm-text">
@@ -562,7 +600,7 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
               </div>
               <button
                 type="button"
-                className="btn btn-danger"
+                className="btn btn-danger admin-danger-exec-btn"
                 disabled={
                   !resetReason.trim() ||
                   !resetPassword ||
@@ -602,6 +640,7 @@ export const AdminSettingsScreen: React.FC<AdminSettingsScreenProps> = ({
                       );
 
                       setShowResetConfirm(false);
+                      setShowResetPassword(false);
                       setResetPassword("");
                       setResetConfirmText("");
                       setResetReason("");
