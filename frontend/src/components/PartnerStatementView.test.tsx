@@ -120,10 +120,20 @@ describe("PartnerStatementView", () => {
     expect(screen.getByText("الأرباح مقابل الجهد")).toBeInTheDocument();
     expect(screen.getByText("مجموع الأرباح (أرباح المال والجهد)")).toBeInTheDocument();
 
+    const expectAmount = (expected: string) =>
+      expect(
+        screen.getByText(
+          (_content, el) =>
+            el?.tagName === "SPAN" &&
+            el.classList.contains("num-amount") &&
+            el.textContent?.replace(/\s+/g, " ").trim() === expected
+        )
+      ).toBeInTheDocument();
+
     // Summary stack: Grand total, Zakat, New capital deducting programmed payments
-    expect(screen.getByText("1,342,821.92 د.ج")).toBeInTheDocument();
-    expect(screen.getByText("26,000.00 د.ج")).toBeInTheDocument();
-    expect(screen.getByText("1,222,821.92 د.ج")).toBeInTheDocument();
+    expectAmount("1,342,821.92 د.ج");
+    expectAmount("26,000.00 د.ج");
+    expectAmount("1,222,821.92 د.ج");
     expect(screen.getByText(/بعد طرح مجموع الدفعات المبرمجة/)).toBeInTheDocument();
 
     // Payments table & signature block
@@ -296,7 +306,14 @@ describe("PartnerStatementView", () => {
       expect(screen.getByLabelText("كشف حساب الشريك للطباعة")).toBeInTheDocument();
       expect(onReadyChange).toHaveBeenLastCalledWith(true);
     });
-    expect(screen.getByText("1,342,821.92 د.ج")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        (_content, el) =>
+          el?.tagName === "SPAN" &&
+          el.classList.contains("num-amount") &&
+          el.textContent?.replace(/\s+/g, " ").trim() === "1,342,821.92 د.ج"
+      )
+    ).toBeInTheDocument();
   });
 
   it("disables the print button in ReportsScreen on error/loading and enables printing once live statement loads", async () => {

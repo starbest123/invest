@@ -1,7 +1,9 @@
 import React from "react";
 import { apiFetch } from "../api";
 import { currentFiscalYearLabel, FiscalYearOption } from "../utils/fiscalDefaults";
-import { formatDate, formatMoney } from "../utils/format";
+import { formatDate } from "../utils/format";
+import { Amount, LtrBdi, Pct } from "./ui/Bdi";
+import { StatusIcon } from "./ui/AlertIcon";
 
 export interface PartnerStatementPayment {
   id: number | string;
@@ -434,8 +436,9 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
       <div className="statement-wrapper">
         {toolbar}
         <div className="panel">
-          <div className="banner banner-error" role="alert" style={{ marginBottom: "0.75rem" }}>
-            {error}
+          <div className="banner banner-error reports-alert-flex" role="alert">
+            <StatusIcon tone="error" />
+            <span>{error}</span>
           </div>
           <button
             type="button"
@@ -506,16 +509,16 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
             </div>
             <p className="stmt-pb-group-line">
               كشف حساب في <strong>شركات Group KDS</strong> للسنة التجارية{" "}
-              <strong>{stmt.fiscal_year.label}</strong>
+              <strong><LtrBdi>{stmt.fiscal_year.label}</LtrBdi></strong>
             </p>
           </div>
           <div className="stmt-pb-doc-meta">
-            <div className="stmt-pb-brand-mark">Group KDS</div>
+            <div className="stmt-pb-brand-mark"><LtrBdi>Group KDS</LtrBdi></div>
             <div>
-              رقم الكشف: <strong className="exec-num">{stmt.statement_number}</strong>
+              رقم الكشف: <strong><LtrBdi mono>{stmt.statement_number}</LtrBdi></strong>
             </div>
             <div>
-              تاريخ الاستخراج: <strong className="exec-num">{formatDate(stmt.issued_on)}</strong>
+              تاريخ الاستخراج: <strong><LtrBdi>{formatDate(stmt.issued_on)}</LtrBdi></strong>
             </div>
           </div>
         </header>
@@ -526,21 +529,21 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
           <article className="stmt-pb-card" aria-label="حركة رأس المال">
             <div className="stmt-pb-card-head">
               <h4>حركة رأس المال</h4>
-              <span>السنة التجارية {stmt.fiscal_year.label}</span>
+              <span>السنة التجارية <LtrBdi>{stmt.fiscal_year.label}</LtrBdi></span>
             </div>
             <div className="stmt-pb-card-body">
               <div className="stmt-pb-line">
                 <span className="stmt-pb-label">رأس المال الافتتاحي في بداية السنة</span>
-                <span className="stmt-pb-val">{formatMoney(stmt.capital.opening_capital)}</span>
+                <span className="stmt-pb-val"><Amount value={stmt.capital.opening_capital} /></span>
               </div>
               <div className="stmt-pb-line">
                 <span className="stmt-pb-label">مداخيل رأس المال وسط السنة</span>
-                <span className="stmt-pb-val">{formatMoney(stmt.capital.midyear_additions)}</span>
+                <span className="stmt-pb-val"><Amount value={stmt.capital.midyear_additions} /></span>
               </div>
               <div className="stmt-pb-line">
                 <span className="stmt-pb-label">مجموع السحوبات وسط السنة</span>
                 <span className="stmt-pb-val">
-                  {formatMoney(stmt.capital.midyear_withdrawals)}
+                  <Amount value={stmt.capital.midyear_withdrawals} />
                 </span>
               </div>
               <div className="stmt-pb-line is-total">
@@ -548,11 +551,11 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
                   مجموع رأس المال المستثمر
                   {unallocatedNum > 0 && (
                     <span className="stmt-pb-sub">
-                      رصيد غير مخصص في صندوق الأم: {formatMoney(unallocatedNum)}
+                      رصيد غير مخصص في صندوق الأم: <Amount value={unallocatedNum} />
                     </span>
                   )}
                 </span>
-                <span className="stmt-pb-val">{formatMoney(stmt.capital.invested_capital)}</span>
+                <span className="stmt-pb-val"><Amount value={stmt.capital.invested_capital} /></span>
               </div>
               {hasMidyear && (
                 <div className="stmt-pb-line is-weighted">
@@ -560,7 +563,7 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
                     رأس المال الموزون
                     <span className="stmt-pb-sub">موزون بأيام السريان خلال السنة</span>
                   </span>
-                  <span className="stmt-pb-val">{formatMoney(stmt.capital.weighted_capital)}</span>
+                  <span className="stmt-pb-val"><Amount value={stmt.capital.weighted_capital} /></span>
                 </div>
               )}
             </div>
@@ -576,7 +579,7 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
               <div className="stmt-pb-line">
                 <span className="stmt-pb-label">الأرباح مقابل المال</span>
                 <span className={`stmt-pb-val ${moneyProfitNum < 0 ? "stmt-val-negative" : ""}`}>
-                  {formatMoney(stmt.profits.money_profit)}
+                  <Amount value={stmt.profits.money_profit} />
                 </span>
               </div>
               <div className="stmt-pb-line">
@@ -584,13 +587,13 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
                 <span
                   className={`stmt-pb-roi-pill ${moneyProfitNum < 0 ? "is-negative" : ""}`}
                 >
-                  {roiFormatted}
+                  <Pct text={roiFormatted} />
                 </span>
               </div>
               {hasEffort && (
                 <div className="stmt-pb-line">
                   <span className="stmt-pb-label">الأرباح مقابل الجهد</span>
-                  <span className="stmt-pb-val">{formatMoney(stmt.profits.effort_profit)}</span>
+                  <span className="stmt-pb-val"><Amount value={stmt.profits.effort_profit} /></span>
                 </div>
               )}
               <div className="stmt-pb-line is-total">
@@ -598,7 +601,7 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
                   {hasEffort ? "مجموع الأرباح (أرباح المال والجهد)" : "مجموع الأرباح"}
                 </span>
                 <span className={`stmt-pb-val ${totalResultNum < 0 ? "stmt-val-negative" : ""}`}>
-                  {formatMoney(stmt.profits.total_result)}
+                  <Amount value={stmt.profits.total_result} />
                 </span>
               </div>
             </div>
@@ -611,11 +614,11 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
             <div>
               <div className="stmt-pb-box-title">المجموع</div>
               <div className="stmt-pb-box-hint">
-                رأس المال المستثمر ({formatMoney(stmt.capital.invested_capital)}) + مجموع النتيجة (
-                {formatMoney(stmt.profits.total_result)})
+                رأس المال المستثمر (<Amount value={stmt.capital.invested_capital} />) + مجموع النتيجة (
+                <Amount value={stmt.profits.total_result} />)
               </div>
             </div>
-            <div className="stmt-pb-grand-amount">{formatMoney(stmt.grand_total)}</div>
+            <div className="stmt-pb-grand-amount"><Amount value={stmt.grand_total} /></div>
           </div>
 
           <div className="stmt-pb-zakat-box">
@@ -624,9 +627,13 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
               <div className="stmt-pb-box-hint">
                 {stmt.zakat ? (
                   <>
-                    الوعاء الزكوي: {formatMoney(stmt.zakat.base)}
-                    {Number(stmt.zakat.advances_share) > 0 &&
-                      ` · تسبيقات: ${formatMoney(stmt.zakat.advances_share)} · المتبقي: ${formatMoney(stmt.zakat.remaining)}`}
+                    الوعاء الزكوي: <Amount value={stmt.zakat.base} />
+                    {Number(stmt.zakat.advances_share) > 0 && (
+                      <>
+                        {" · "}تسبيقات: <Amount value={stmt.zakat.advances_share} />
+                        {" · "}المتبقي: <Amount value={stmt.zakat.remaining} />
+                      </>
+                    )}
                     {" — يُخرجها الشريك بنفسه خارج النظام ولا تُخصم من الرصيد"}
                   </>
                 ) : (
@@ -635,7 +642,7 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
               </div>
             </div>
             <div className="stmt-pb-zakat-amount">
-              {stmt.zakat ? formatMoney(stmt.zakat.due) : "لم تُحسب بعد"}
+              {stmt.zakat ? <Amount value={stmt.zakat.due} /> : "لم تُحسب بعد"}
             </div>
           </div>
 
@@ -644,15 +651,18 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
               <div className="stmt-pb-box-title">رأس المال الجديد</div>
               {totalProgrammedNum > 0 && (
                 <div className="stmt-pb-box-hint">
-                  بعد طرح مجموع الدفعات المبرمجة ({formatMoney(totalProgrammedNum)}
-                  {totalPaymentsNum > 0 && totalPaymentsNum !== totalProgrammedNum
-                    ? ` — المسدد منها حتى الآن: ${formatMoney(totalPaymentsNum)}`
-                    : ""}
+                  بعد طرح مجموع الدفعات المبرمجة (<Amount value={totalProgrammedNum} />
+                  {totalPaymentsNum > 0 && totalPaymentsNum !== totalProgrammedNum ? (
+                    <>
+                      {" — المسدد منها حتى الآن: "}
+                      <Amount value={totalPaymentsNum} />
+                    </>
+                  ) : null}
                   )
                 </div>
               )}
             </div>
-            <div className="stmt-pb-new-cap-amount">{formatMoney(stmt.new_capital)}</div>
+            <div className="stmt-pb-new-cap-amount"><Amount value={stmt.new_capital} /></div>
           </div>
         </div>
 
@@ -663,26 +673,34 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
             <div className="stmt-pb-pay-chips">
               {totalProgrammedNum > 0 && (
                 <span className="statement-remaining-chip">
-                  مجموع الدفعات المبرمجة: <strong>{formatMoney(totalProgrammedNum)}</strong>
+                  مجموع الدفعات المبرمجة: <strong><Amount value={totalProgrammedNum} /></strong>
                 </span>
               )}
               {remainingProgrammedNum > 0 ? (
                 <span className="statement-remaining-chip">
-                  المتبقي للتسديد من المبرمجة: <strong>{formatMoney(remainingProgrammedNum)}</strong>
+                  المتبقي للتسديد من المبرمجة: <strong><Amount value={remainingProgrammedNum} /></strong>
                 </span>
               ) : remainingProfitNum > 0 ? (
                 <span className="statement-remaining-chip">
-                  المتبقي من أرباح السنة: <strong>{formatMoney(remainingProfitNum)}</strong>
+                  المتبقي من أرباح السنة: <strong><Amount value={remainingProfitNum} /></strong>
                 </span>
               ) : null}
               {partnerDebtNum > 0 && (
-                <span className="statement-remaining-chip" style={{ color: "var(--color-danger, #b91c1c)" }}>
-                  دين مستحق على الشريك: <strong>{formatMoney(partnerDebtNum)}</strong>
-                  {subsidiaryDebtsList.length > 0
-                    ? ` (${subsidiaryDebtsList
-                        .map((d) => `${d.subsidiary_name || "فرعية"}: ${formatMoney(d.amount)}`)
-                        .join(" · ")})`
-                    : ""}
+                <span className="statement-remaining-chip stmt-debt-chip">
+                  <StatusIcon tone="error" />
+                  {" "}دين مستحق على الشريك: <strong><Amount value={partnerDebtNum} /></strong>
+                  {subsidiaryDebtsList.length > 0 && (
+                    <>
+                      {" ("}
+                      {subsidiaryDebtsList.map((d, idx) => (
+                        <React.Fragment key={`${d.subsidiary_id ?? d.subsidiary_name}-${idx}`}>
+                          {idx > 0 ? " · " : ""}
+                          {d.subsidiary_name || "فرعية"}: <Amount value={d.amount} />
+                        </React.Fragment>
+                      ))}
+                      {")"}
+                    </>
+                  )}
                 </span>
               )}
             </div>
@@ -695,11 +713,11 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
                 : "لا توجد دفعات مسجلة لهذه السنة التجارية."}
             </p>
           ) : (
-            <div className="table-scroll">
+            <div className="table-scroll statement-payments-wrap">
               <table className="data-table statement-payments-table">
                 <thead>
                   <tr>
-                    <th style={{ width: "44px" }}>#</th>
+                    <th className="stmt-col-idx">#</th>
                     <th>تاريخ الدفعة</th>
                     <th>المبلغ</th>
                     <th>طريقة الدفع</th>
@@ -712,11 +730,17 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
                       key={pmt.id ?? idx}
                       className={pmt.is_reversed ? "stmt-payment-reversed" : undefined}
                     >
-                      <td className="exec-num">{idx + 1}</td>
-                      <td>{formatDate(pmt.paid_on)}</td>
-                      <td className="exec-num">{formatMoney(pmt.amount)}</td>
-                      <td>{pmt.method || "—"}</td>
-                      <td>
+                      <td data-label="#">
+                        <LtrBdi>{idx + 1}</LtrBdi>
+                      </td>
+                      <td data-label="تاريخ الدفعة">
+                        <LtrBdi>{formatDate(pmt.paid_on)}</LtrBdi>
+                      </td>
+                      <td data-label="المبلغ">
+                        <Amount value={pmt.amount} />
+                      </td>
+                      <td data-label="طريقة الدفع">{pmt.method || "—"}</td>
+                      <td data-label="ملاحظة">
                         {pmt.note || "—"}
                         {pmt.reverses_id ? " (قيد عكسي)" : pmt.is_reversed ? " (ملغاة)" : ""}
                       </td>
@@ -728,8 +752,8 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
                     <td colSpan={2}>
                       <strong>إجمالي الدفعات المسددة</strong>
                     </td>
-                    <td className="exec-num">
-                      <strong>{formatMoney(stmt.payments_summary.total_payments)}</strong>
+                    <td data-label="إجمالي الدفعات المسددة">
+                      <strong><Amount value={stmt.payments_summary.total_payments} /></strong>
                     </td>
                     <td colSpan={2} />
                   </tr>
@@ -742,7 +766,8 @@ export const PartnerStatementView: React.FC<PartnerStatementViewProps> = ({
         {/* 6. التذييل وخانة التوقيع */}
         <footer className="stmt-pb-signatures">
           <div className="statement-trace">
-            شركات Group KDS — وثيقة مستخرجة من السجلات الرسمية · المرجع: {stmt.statement_number}
+            شركات Group KDS — وثيقة مستخرجة من السجلات الرسمية · المرجع:{" "}
+            <LtrBdi mono>{stmt.statement_number}</LtrBdi>
           </div>
           <div className="stmt-pb-sig-box">
             <div className="stmt-pb-sig-line" />

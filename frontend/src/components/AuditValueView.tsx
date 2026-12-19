@@ -16,8 +16,9 @@ const cellStyle: React.CSSProperties = { padding: "0.28rem 0.5rem", verticalAlig
 const headStyle: React.CSSProperties = {
   ...cellStyle,
   fontWeight: 600,
-  textAlign: "right",
-  color: "var(--color-on-surface-variant)",
+  textAlign: "start",
+  color: "inherit",
+  opacity: 0.9,
   whiteSpace: "nowrap",
 };
 const tableStyle: React.CSSProperties = {

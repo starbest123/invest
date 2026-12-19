@@ -1804,7 +1804,7 @@ export const App: React.FC<{
               S14 + S15. التقارير والتدقيق (التقارير الجاهزة | كشف الشريك A4 | سجل التدقيق)
           =================================================================== */}
           {(screen === "S14" || screen === "S15") && (
-            <div className="tabs-bar" role="tablist" aria-label="التقارير والتدقيق" style={{ marginBottom: "1rem" }}>
+            <div className="tabs-bar reports-hub-tabs" role="tablist" aria-label="التقارير والتدقيق">
               <button
                 type="button"
                 role="tab"

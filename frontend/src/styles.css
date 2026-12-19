@@ -2961,7 +2961,8 @@ h1, h2, h3, h4 {
   }
 
   .statement-toolbar,
-  .statement-print-hide {
+  .statement-print-hide,
+  .banner-error {
     display: none !important;
   }
 
@@ -6749,5 +6750,443 @@ h1, h2, h3, h4 {
   .zakat-advances-panel tbody td:last-child {
     border-bottom: none;
     padding-bottom: 0;
+  }
+}
+
+/* =====================================================================
+   Step 10: S14 Reports & Partner Statement + S15 Audit Log
+   ===================================================================== */
+.reports-hub-tabs {
+  margin-bottom: var(--space-6);
+}
+
+.reports-header-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.reports-alert-flex {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.reports-group-block {
+  margin-bottom: var(--space-5);
+}
+
+.reports-group-block:last-child {
+  margin-bottom: 0;
+}
+
+.reports-group-title {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  color: var(--color-on-surface-variant);
+  margin-bottom: var(--space-2);
+}
+
+.reports-catalog-grid.is-cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 0;
+}
+
+.reports-catalog-grid.is-cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 0;
+}
+
+.reports-catalog-grid.is-cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 0;
+}
+
+.report-card-title {
+  color: var(--color-primary-text);
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+}
+
+.report-card-desc {
+  color: var(--color-on-surface-variant);
+  font-size: var(--text-xs);
+}
+
+.reports-filters-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--space-4);
+}
+
+.reports-filters-grid .form-field {
+  margin-bottom: 0;
+}
+
+.reports-filters-reset {
+  margin-top: var(--space-3);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.reports-preview-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--color-outline-variant);
+  padding-bottom: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.reports-preview-head .profits-panel-heading {
+  margin-bottom: 0;
+}
+
+.reports-preview-badges {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.reports-badge-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.reports-preview-table .data-table,
+.audit-table-panel .data-table {
+  min-width: 0;
+  width: 100%;
+}
+
+.reports-preview-table .data-table td .num-amount {
+  white-space: nowrap;
+}
+
+/* S14b Partner Statement polish */
+.stmt-debt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+  background: var(--color-error-container);
+  color: var(--color-on-error-container);
+  border-color: var(--color-error);
+}
+
+.stmt-debt-chip strong {
+  color: var(--color-on-error-container);
+}
+
+.stmt-col-idx {
+  width: 44px;
+}
+
+.statement-payments-table td .num-amount {
+  white-space: nowrap;
+}
+
+/* S15 Audit Log polish */
+.audit-readonly-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.audit-filters-grid {
+  display: grid;
+  grid-template-columns: 2fr 1.15fr 1fr 1fr 1fr;
+  gap: var(--space-3);
+  align-items: end;
+}
+
+.audit-filters-grid .form-field {
+  margin-bottom: 0;
+}
+
+.audit-diff-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--color-outline-variant);
+  padding-bottom: var(--space-2);
+  margin-bottom: var(--space-5);
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.audit-diff-modal-head .profits-panel-heading {
+  margin-bottom: 0;
+}
+
+.audit-diff-meta {
+  font-size: var(--text-xs);
+  color: var(--color-on-surface-variant);
+}
+
+.audit-diff-box-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: var(--weight-bold);
+  border-bottom: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  padding-bottom: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.diff-box-old table th,
+.diff-box-old table td,
+.diff-box-new table th,
+.diff-box-new table td {
+  background: transparent;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.diff-box-old table tr:last-child th,
+.diff-box-old table tr:last-child td,
+.diff-box-new table tr:last-child th,
+.diff-box-new table tr:last-child td {
+  border-bottom: none;
+}
+
+.audit-pagination-bar {
+  margin-top: var(--space-4);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.audit-pagination-info {
+  font-size: var(--text-sm);
+  color: var(--color-on-surface-variant);
+}
+
+@media screen and (max-width: 1120px) {
+  .audit-filters-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .audit-filters-grid .audit-filter-search {
+    grid-column: 1 / -1;
+  }
+}
+
+@media screen and (max-width: 1080px) {
+  .reports-catalog-grid.is-cols-4,
+  .reports-catalog-grid.is-cols-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .reports-preview-table .table-scroll,
+  .audit-table-panel .table-scroll {
+    overflow-x: visible;
+  }
+
+  .reports-preview-table table,
+  .reports-preview-table tbody,
+  .audit-table-panel table,
+  .audit-table-panel tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .reports-preview-table thead,
+  .audit-table-panel thead {
+    display: none;
+  }
+
+  .reports-preview-table tbody tr,
+  .audit-table-panel tbody tr {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: var(--space-4);
+    margin-bottom: var(--space-3);
+    border: 1px solid var(--color-outline);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-lowest);
+  }
+
+  .reports-preview-table tbody td,
+  .reports-preview-table .data-table td:first-child,
+  .audit-table-panel tbody td,
+  .audit-table-panel .data-table td:first-child {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: 0.2rem 0;
+    border: none;
+    width: 100%;
+    max-width: none;
+    position: static;
+    box-shadow: none;
+    background: transparent;
+    font-size: var(--text-sm);
+  }
+
+  .reports-preview-table tbody td[data-label]::before,
+  .audit-table-panel tbody td[data-label]::before {
+    content: attr(data-label) ":";
+    font-weight: var(--weight-semibold);
+    color: var(--color-on-surface-variant);
+    flex-shrink: 0;
+  }
+}
+
+@media screen and (max-width: 640px) {
+  .reports-hub-tabs {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: var(--space-2);
+    border-bottom: none;
+  }
+
+  .reports-hub-tabs .tab-btn {
+    flex: 1 1 auto;
+    border: 1px solid var(--color-outline);
+    border-radius: var(--radius-md);
+    padding: var(--space-2) var(--space-3);
+    text-align: center;
+  }
+
+  .reports-hub-tabs .tab-btn.active {
+    border-color: var(--color-primary);
+    background: var(--color-primary-container);
+  }
+
+  .reports-header-actions {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .reports-header-actions .btn,
+  .reports-filters-reset .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .reports-catalog-grid.is-cols-2,
+  .reports-catalog-grid.is-cols-3,
+  .reports-catalog-grid.is-cols-4,
+  .audit-filters-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .reports-preview-table tbody td,
+  .reports-preview-table .data-table td:first-child,
+  .audit-table-panel tbody td,
+  .audit-table-panel .data-table td:first-child {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+    padding-bottom: 0.45rem;
+    border-bottom: 1px solid var(--color-outline);
+  }
+
+  .reports-preview-table tbody td:last-child,
+  .audit-table-panel tbody td:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .audit-table-panel tbody td .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  /* Statement payments table -> clean stacked cards ONLY on mobile screen (never @media print) */
+  .statement-payments-wrap {
+    overflow-x: visible;
+  }
+
+  .statement-payments-table,
+  .statement-payments-table tbody,
+  .statement-payments-table tfoot {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .statement-payments-table thead {
+    display: none;
+  }
+
+  .statement-payments-table tbody tr,
+  .statement-payments-table tfoot tr {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: var(--space-3);
+    margin-bottom: var(--space-2);
+    border: 1px solid var(--color-outline);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-lowest);
+  }
+
+  .statement-payments-table.data-table tbody td,
+  .statement-payments-table.data-table tfoot td,
+  .statement-payments-table.data-table tbody td:first-child,
+  .statement-payments-table.data-table tfoot td:first-child,
+  .statement-payments-table.data-table tr.exec-tfoot-row td,
+  .statement-payments-table.data-table tr.exec-tfoot-row td:first-child {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: 0.2rem 0;
+    border: none;
+    width: 100%;
+    max-width: none;
+    position: static;
+    box-shadow: none;
+    background: transparent;
+    font-size: var(--text-sm);
+  }
+
+  .statement-payments-table tfoot td:empty {
+    display: none;
+  }
+
+  .statement-payments-table tbody td[data-label]::before {
+    content: attr(data-label) ":";
+    font-weight: var(--weight-semibold);
+    color: var(--color-on-surface-variant);
+    flex-shrink: 0;
+  }
+
+  .statement-toolbar-field {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .statement-toolbar-field select {
+    width: 100%;
+  }
+
+  .stmt-pb-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .stmt-pb-doc-meta {
+    text-align: start;
+  }
+
+  .audit-pagination-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .audit-pagination-info {
+    text-align: center;
   }
 }

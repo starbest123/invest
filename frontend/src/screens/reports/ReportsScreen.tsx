@@ -3,6 +3,28 @@ import React from "react";
 import { apiDownloadBlob } from "../../api";
 import { DataTable } from "../../components/DataTable";
 import { PartnerStatementView } from "../../components/PartnerStatementView";
+import { LtrBdi } from "../../components/ui/Bdi";
+import { StatusIcon } from "../../components/ui/AlertIcon";
+
+function renderReportCellValue(val: unknown): React.ReactNode {
+  if (typeof val !== "string") return val as React.ReactNode;
+  const trimmed = val.trim();
+  const dzdMatch = trimmed.match(/^(-?[\d,]+(?:\.\d+)?)\s*د\.ج$/);
+  if (dzdMatch) {
+    return (
+      <span className="num-amount">
+        <bdi dir="ltr" className="num-tabular">
+          {dzdMatch[1]}
+        </bdi>{" "}
+        د.ج
+      </span>
+    );
+  }
+  if (/^-?[\d,]+(?:\.\d+)?%?$/.test(trimmed) || /^\d{4}\/\d{2}\/\d{2}(?:\s+\d{2}:\d{2})?$/.test(trimmed)) {
+    return <LtrBdi>{trimmed}</LtrBdi>;
+  }
+  return val;
+}
 
 type ReportFilterKey = "company" | "participant" | "fy" | "month" | "kind" | "status";
 
@@ -121,6 +143,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   const [exporting, setExporting] = React.useState<"excel" | "pdf" | null>(null);
   const [exportError, setExportError] = React.useState("");
   const [statementReady, setStatementReady] = React.useState(false);
+
+  React.useEffect(() => {
+    setExportError("");
+  }, [activeTab]);
   const activeFilters = REPORT_FILTERS_MAP[selectedReportType] ?? [
     "company",
     "participant",
@@ -166,14 +192,16 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             <div>
               <div className={`page-header${activeTab === "statement" ? " statement-print-hide" : ""}`}>
                 <div>
-                  <h2>{activeTab === "statement" ? "كشف حساب الشريك (A4)" : "التقارير والتصدير"}</h2>
+                  <h1 className="page-title">
+                    {activeTab === "statement" ? "كشف حساب الشريك (A4)" : "التقارير والتصدير"}
+                  </h1>
                   <p className="page-subtitle">
                     {activeTab === "statement"
                       ? "كشف حساب احترافي مبسّط وقابل للطباعة لكل شريك في شركات Group KDS"
                       : "إصدار ومعاينة وتصدير التقارير المالية والإدارية الـ 13 المصنفة بفلاتر سياقية"}
                   </p>
                 </div>
-                <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <div className="reports-header-actions">
                   {activeTab === "statement" ? (
                     <button
                       type="button"
@@ -209,8 +237,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               </div>
 
               {exportError && (
-                <div className="banner banner-error" role="alert" style={{ marginBottom: "0.75rem" }}>
-                  {exportError}
+                <div className="banner banner-error reports-alert-flex" role="alert">
+                  <StatusIcon tone="error" />
+                  <span>{exportError}</span>
                 </div>
               )}
 
@@ -238,46 +267,41 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               <>
               {/* Categorized 13 Reports Catalog (no duplicate select) */}
               <div className="panel">
-                {REPORT_GROUPS.map((grp) => (
-                  <div key={grp.group} style={{ marginBottom: "0.9rem" }}>
-                    <div
-                      style={{
-                        fontSize: "0.82rem",
-                        fontWeight: 700,
-                        color: "var(--color-on-surface-variant)",
-                        marginBottom: "0.45rem",
-                      }}
-                    >
-                      {grp.group}
+                {REPORT_GROUPS.map((grp) => {
+                  const colMod =
+                    grp.items.length === 2
+                      ? "is-cols-2"
+                      : grp.items.length === 4
+                        ? "is-cols-4"
+                        : "is-cols-3";
+                  return (
+                    <div key={grp.group} className="reports-group-block">
+                      <div className="reports-group-title">{grp.group}</div>
+                      <div className={`reports-catalog-grid ${colMod}`}>
+                        {grp.items.map((opt) => (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            aria-pressed={selectedReportType === opt.key}
+                            className={`report-card-btn ${
+                              selectedReportType === opt.key ? "active" : ""
+                            }`}
+                            onClick={() => handleSelectReport(opt.key)}
+                          >
+                            <strong className="report-card-title">{opt.label}</strong>
+                            <span className="report-card-desc">{opt.desc}</span>
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                    <div className="reports-catalog-grid" style={{ marginBottom: 0 }}>
-                      {grp.items.map((opt) => (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          aria-pressed={selectedReportType === opt.key}
-                          className={`report-card-btn ${
-                            selectedReportType === opt.key ? "active" : ""
-                          }`}
-                          onClick={() => handleSelectReport(opt.key)}
-                        >
-                          <strong style={{ color: "var(--color-primary)", fontSize: "0.86rem" }}>
-                            {opt.label}
-                          </strong>
-                          <span style={{ color: "var(--color-on-surface-variant)", fontSize: "0.75rem" }}>
-                            {opt.desc}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {/* Contextual Filters for the selected report only */}
               {activeFilters.length > 0 && (
               <div className="panel">
-                <div className="form-row" style={{ marginBottom: 0 }}>
+                <div className="reports-filters-grid">
                   {hasFilter("company") && (
                   <div className="form-field">
                     <label htmlFor="rep-f-comp">الشركة</label>
@@ -398,11 +422,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                   repFilterMonth ||
                   repFilterKind ||
                   repFilterStatus) && (
-                  <div style={{ marginTop: "0.65rem", display: "flex", justifyContent: "flex-end" }}>
+                  <div className="reports-filters-reset">
                     <button
                       type="button"
-                      className="btn btn-secondary"
-                      style={{ padding: "0.25rem 0.7rem", fontSize: "0.8rem" }}
+                      className="btn btn-secondary btn-small"
                       onClick={() => {
                         setRepFilterCompany("");
                         setRepFilterParticipant("");
@@ -422,7 +445,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               {/* Live Report Preview Table */}
               {error && !reportData ? (
                 <div className="screen-error-panel" role="alert">
-                  <div className="screen-error-title">تعذر تحميل بيانات التقرير</div>
+                  <div className="screen-error-title reports-alert-flex">
+                    <StatusIcon tone="error" />
+                    <span>تعذر تحميل بيانات التقرير</span>
+                  </div>
                   <p className="screen-error-desc">{error}</p>
                   {onRetry && (
                     <button type="button" className="btn btn-secondary" onClick={onRetry}>
@@ -439,24 +465,20 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                   </div>
                 </div>
               ) : reportData && (
-                <div className="panel">
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      borderBottom: "1px solid var(--color-outline-variant)",
-                      paddingBottom: "0.5rem",
-                      marginBottom: "0.75rem",
-                    }}
-                  >
-                    <h3 style={{ margin: 0 }}>معاينة فورية: {reportData.title}</h3>
-                    <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
-                      <span className="badge badge-draft">{(reportData.rows ?? []).length} صف</span>
-                      <span className="badge badge-approved">قراءة فقط من السجلات الأصلية</span>
+                <div className="panel reports-preview-panel">
+                  <div className="reports-preview-head">
+                    <h2 className="profits-panel-heading">معاينة فورية: {reportData.title}</h2>
+                    <div className="reports-preview-badges">
+                      <span className="badge badge-draft num-tabular">
+                        {(reportData.rows ?? []).length} صف
+                      </span>
+                      <span className="badge badge-approved reports-badge-icon">
+                        <StatusIcon tone="success" />
+                        <span>قراءة فقط من السجلات الأصلية</span>
+                      </span>
                     </div>
                   </div>
-                  <div className="mobile-cards-panel">
+                  <div className="reports-preview-table">
                   <DataTable
                     caption={reportData.title || "معاينة التقرير"}
                     colSpan={(reportData.columns ?? []).length || 1}
@@ -474,15 +496,11 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                   >
                     {(reportData.rows ?? []).map((row: any, rIdx: number) => (
                       <tr key={rIdx}>
-                        {(reportData.columns ?? []).map((col: any) => {
-                          const val = row[col.key];
-                          const isNeg = typeof val === "string" && /^-/.test(val.trim());
-                          return (
-                            <td key={col.key} data-label={col.label}>
-                              {isNeg ? <bdi className="num-bidi">{val}</bdi> : val}
-                            </td>
-                          );
-                        })}
+                        {(reportData.columns ?? []).map((col: any) => (
+                          <td key={col.key} data-label={col.label}>
+                            {renderReportCellValue(row[col.key])}
+                          </td>
+                        ))}
                       </tr>
                     ))}
                   </DataTable>
